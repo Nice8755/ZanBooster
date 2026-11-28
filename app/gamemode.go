@@ -55,6 +55,7 @@ type gmSettings struct {
 	TexLow bool  `json:"texLow,omitempty"` // ลดความละเอียดพื้นผิวรถ 512
 	Bg     *bool `json:"bg,omitempty"`     // ลดความสำคัญโปรแกรมเบื้องหลังตอนเล่น (ไม่ได้ตั้ง = เปิด)
 	Sum    *bool `json:"sum,omitempty"`    // สรุปหลังเล่นจบ (ไม่ได้ตั้ง = เปิด)
+	All    *bool `json:"all,omitempty"`    // 4.20.14 ใช้กับทุกเกม ไม่ใช่แค่ FiveM (ไม่ได้ตั้ง = เปิด)
 }
 
 type gmStatus struct {
@@ -442,7 +443,7 @@ func (a *app) gameWatcher(publish func(string), quit func() bool, idleExit func(
 		a.boostPriority()
 		gameModeStateLock.Lock()
 		cfg := a.gmConfig()
-		gp, name := gtaProcess()
+		gp, name, isFM := playingGame(cfg.All == nil || *cfg.All)
 		if gp != 0 {
 			lastGame = time.Now()
 		} else if idleExit(time.Since(lastGame)) {
@@ -476,10 +477,17 @@ func (a *app) gameWatcher(publish func(string), quit func() bool, idleExit func(
 			if priv := processPrivateMB(gp); vp > 92 || priv > 10240 {
 				lastWarn = time.Now()
 				m := fmt.Sprintf("การ์ดจอ VRAM เต็ม %.0f%% รีแรมช่วยไม่ได้ ลด Texture Quality ลง 1 ขั้น", vp)
-				if priv > 10240 {
+				if priv > 10240 && isFM {
 					m = fmt.Sprintf("FiveM ใช้แรมไป %.1f GB แล้ว (สคริปต์เซิร์ฟสะสม) รีแรมช่วยไม่ได้แล้ว", priv/1024)
+				} else if priv > 10240 {
+					m = fmt.Sprintf("%s ใช้แรมไป %.1f GB แล้ว", name, priv/1024)
 				}
-				go toastNotify("Zan Booster · FPS อาจตก", m+" · ถ้ากระตุกให้กด \"รีเกมแล้วเข้าเซิร์ฟเดิม\" ใน Zan Booster")
+				if isFM {
+					m += " · ถ้ากระตุกให้กด \"รีเกมแล้วเข้าเซิร์ฟเดิม\" ใน Zan Booster"
+				} else {
+					m += " · ถ้ากระตุก ลองปิดแล้วเปิดเกมใหม่"
+				}
+				go toastNotify("Zan Booster · FPS อาจตก", m)
 			}
 		}
 		if gp == 0 || !cfg.On {
@@ -487,7 +495,7 @@ func (a *app) gameWatcher(publish func(string), quit func() bool, idleExit func(
 				stop()
 			}
 		} else {
-			if gp == pid && !seenMarked && time.Since(gameSince) > 30*time.Second {
+			if gp == pid && isFM && !seenMarked && time.Since(gameSince) > 30*time.Second {
 				// เกมเปิดมาได้แล้ว = ไฟล์ของ build นี้ครบ จดไว้ให้หน้าเซิร์ฟขึ้น ✓
 				seenMarked = true
 				var bs []int

@@ -158,9 +158,9 @@ func (a *app) benchRun(secs, delay int, label string) {
 		a.benchEmit(map[string]any{"t": "count", "n": i})
 		time.Sleep(time.Second)
 	}
-	pid, game := gtaProcess()
+	pid, game, _ := playingGame(true) // 4.20.14: วัดได้ทุกเกม (FiveM ก่อน ไม่มีก็เกมที่เปิดเต็มจออยู่)
 	if pid == 0 {
-		fail("ยังไม่ได้เปิดเกม FiveM เข้าเซิร์ฟก่อนแล้วค่อยกดวัด")
+		fail("ยังไม่เจอเกม เปิดเกมให้เต็มจอก่อน แล้วสลับเข้าเกมตอนนับถอยหลัง")
 		return
 	}
 	cmd := exec.Command(pm, "--process_id", strconv.Itoa(int(pid)), "--output_stdout", "--no_console_stats",

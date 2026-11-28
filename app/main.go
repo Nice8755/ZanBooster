@@ -376,6 +376,7 @@ type stats struct {
 	RAMUsed  float64 `json:"ramUsed"`
 	RAMTotal float64 `json:"ramTotal"`
 	FiveM    bool    `json:"fivem"`
+	Game     string  `json:"game,omitempty"` // 4.20.14 เกมอื่นที่กำลังเล่น (ไม่ใช่ FiveM)
 	GPU      float64 `json:"gpu"`
 	GPUTemp  float64 `json:"gpuTemp"`
 	CPUTemp  float64 `json:"cpuTemp"` // °C (0 = เครื่องไม่รายงาน)
@@ -442,6 +443,11 @@ var (
 
 func (a *app) stats() stats {
 	s := stats{CPU: a.cpuUsage(), FiveM: fivemRunning(), GPUTemp: gpuTempC(), CPUTemp: cpuTempC()}
+	if !s.FiveM {
+		if p, n, _ := playingGame(true); p != 0 {
+			s.Game = n
+		}
+	}
 	statsPdhMu.Lock()
 	if statsPdh == nil {
 		statsPdh = openPdh()

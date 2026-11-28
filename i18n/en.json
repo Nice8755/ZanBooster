@@ -1,4 +1,8 @@
 {
+"%s เปิดอยู่": "%s is running",
+"เปิดเกมก่อน (FiveM หรือเกมไหนก็ได้) แล้วกดอีกครั้ง": "Open a game first (FiveM or any other game), then press again",
+"ใช้กับทุกเกม": "Use for all games",
+"ไม่ใช่แค่ FiveM: เกมดังอย่าง VALORANT, CS2, Apex, Fortnite, Roblox และเกมที่เปิดเต็มจอจาก Steam / Epic / Riot ได้ค่าพวกนี้ด้วย ปิด = ใช้กับ FiveM อย่างเดียว": "Not just FiveM: popular games like VALORANT, CS2, Apex, Fortnite and Roblox, plus full-screen games from Steam / Epic / Riot get these settings too. Off = FiveM only",
 "โปรแกรมมีจุดพัง ส่งรายงานให้ทีมงานเอง": "Send error reports to the team automatically",
 "ส่งแค่ข้อความ error เวอร์ชัน และหน้าที่เปิดอยู่ ไม่มีรหัสเครื่องหรือข้อมูลส่วนตัว": "Only the error text, app version and current page are sent. No machine ID or personal data",
 "หมวกซานต้า": "Santa hat",
