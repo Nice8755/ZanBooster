@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.10",
-    "sha256": "d720593ba3064ca107b70c450be312cdd72f8422a4820f60bce1a4f653c1c033",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/faa884ead13708f32c445b0bbd6aeb9f78d5b8a9/ZanBooster.exe",
-    "notes": "แจ้งเมื่อ Windows คืนค่าที่บูสต์ไว้ · เว็บภาษาอังกฤษ"
+    "version": "4.20.12",
+    "sha256": "456783bb6cda099bd40669d6d42be1ea3aa6a1a8ef8e3fa9790a502d74e015c9",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f64d6e4bc744453f3874f844f016c7a905003dd8/ZanBooster.exe",
+    "notes": "มาสคอตแต่งตัวได้ 14 ชุด · ธีมพาสเทลพื้นสว่าง · แจ้งเตือนหน้ามาสคอต"
   },
   "vip": {
     "version": "4.20.10",
