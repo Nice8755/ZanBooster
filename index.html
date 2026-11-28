@@ -215,6 +215,8 @@ window.WL = (() => { let l = null; try { l = localStorage.getItem('zbWebLang'); 
   b.onclick = e => { e.preventDefault(); const n = WL === 'en' ? 'th' : 'en'; try { localStorage.setItem('zbWebLang', n); localStorage.setItem('zb_lang', n); } catch (x) { } location.reload(); };
   if (WL !== 'en') return;
   document.documentElement.lang = 'en';
+  document.querySelectorAll('img[src="site/cover.jpg"]').forEach(i => i.src = 'site/cover-en.jpg');
+  document.head.insertAdjacentHTML('beforeend', '<style>.fcover{background:linear-gradient(180deg,rgba(6,7,15,.35),rgba(6,7,15,.85)),url(site/cover-en.jpg) center/cover!important}</style>');
   let D = {}; const TH = /[\u0E00-\u0E7F]/;
   const one = t => { const k = t.trim(); if (!k || !TH.test(k)) return null; let v = D[k];
     if (v == null) { let m; if ((m = k.match(/^เวอร์ชันล่าสุด v(.+)$/))) v = 'Latest v' + m[1]; else if ((m = k.match(/^(.+) กลางวัน$/))) v = m[1] + ' (day)'; else if ((m = k.match(/^(.+) กลางคืน$/))) v = m[1] + ' (night)'; }

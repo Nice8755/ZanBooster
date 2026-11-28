@@ -25,29 +25,31 @@ small{display:block;color:var(--muted);margin-top:14px;font-size:12px}
 <body>
 <div class="c">
   <img src="../logo.png" alt="">
-  <h1 id="t">กำลังเปิด Zan Booster...</h1>
-  <p id="d">ถ้าเครื่องถามว่าจะเปิด Zan Booster ไหม กด "เปิด"</p>
+  <h1 id="t" data-en="Opening Zan Booster...">กำลังเปิด Zan Booster...</h1>
+  <p id="d" data-en="If your PC asks whether to open Zan Booster, click Open">ถ้าเครื่องถามว่าจะเปิด Zan Booster ไหม กด "เปิด"</p>
   <div class="s" id="s"></div>
-  <a class="b p" id="open" href="#">เปิด Zan Booster แล้วเข้าเซิร์ฟ</a>
-  <a class="b" id="dl" href="https://discord.gg/pCCqStQwmp">ยังไม่มีโปรแกรม? รับฟรีในดิส ZAN HUB</a>
-  <small style="margin-top:6px">เปิดแล้ว Windows ขึ้นหน้าต่างสีฟ้า: กด More info → Run anyway</small>
-  <a class="b" id="plain" href="#">เข้าแบบปกติ (ไม่ใช้โปรแกรม)</a>
-  <small>Zan Booster ตั้ง build · Pure mode · Pool size ของเซิร์ฟให้ก่อนเปิดเกม ไม่ต้องรีเกมหลายรอบ · <a href="../../" style="color:var(--c1)">ดูโปรแกรม</a></small>
+  <a class="b p" id="open" href="#" data-en="Open Zan Booster and join">เปิด Zan Booster แล้วเข้าเซิร์ฟ</a>
+  <a class="b" id="dl" href="https://discord.gg/pCCqStQwmp" data-en="No app yet? Get it free on the ZAN HUB Discord">ยังไม่มีโปรแกรม? รับฟรีในดิส ZAN HUB</a>
+  <small style="margin-top:6px" data-en="Windows shows a blue window when you open it? Click More info → Run anyway">เปิดแล้ว Windows ขึ้นหน้าต่างสีฟ้า: กด More info → Run anyway</small>
+  <a class="b" id="plain" href="#" data-en="Join normally (without the app)">เข้าแบบปกติ (ไม่ใช้โปรแกรม)</a>
+  <small><span data-en="Zan Booster sets the server's build, Pure mode and pool size before the game opens, so you don't restart the game again and again">Zan Booster ตั้ง build · Pure mode · Pool size ของเซิร์ฟให้ก่อนเปิดเกม ไม่ต้องรีเกมหลายรอบ</span> · <a href="../../" style="color:var(--c1)" data-en="About the app">ดูโปรแกรม</a></small>
 </div>
 <script>
 (() => {
+  const EN = (() => { let l = null; try { l = localStorage.getItem('zbWebLang'); } catch (e) { } return l === 'en' || l === 'th' ? l === 'en' : !/^th/i.test(navigator.language || ''); })(), T = (th, en) => EN ? en : th;
+  if (EN) { document.documentElement.lang = 'en'; document.querySelectorAll('[data-en]').forEach(e => e.textContent = e.dataset.en); document.querySelectorAll('[data-enp]').forEach(e => e.placeholder = e.dataset.enp); }
   // รับเฉพาะ IP:Port หรือโค้ด cfx.re/join (ตัวอักษรที่ปลอดภัยเท่านั้น)
   let s = new URLSearchParams(location.search).get('s') || '';
   s = s.trim().replace(/^https?:\/\/(www\.)?cfx\.re\/join\//i, '').replace(/^cfx\.re\/join\//i, '');
   const ok = /^[A-Za-z0-9.:\-]{3,80}$/.test(s);
   const $ = id => document.getElementById(id);
-  if (!ok) { $('t').textContent = 'ลิงก์นี้ไม่ถูกต้อง'; $('d').textContent = 'ขอลิงก์ใหม่จากแอดมินเซิร์ฟ'; ['open', 'plain', 's'].forEach(i => $(i).style.display = 'none'); return; }
+  if (!ok) { $('t').textContent = T('ลิงก์นี้ไม่ถูกต้อง', 'This link is not valid'); $('d').textContent = T('ขอลิงก์ใหม่จากแอดมินเซิร์ฟ', 'Ask the server admins for a new link'); ['open', 'plain', 's'].forEach(i => $(i).style.display = 'none'); return; }
   $('s').textContent = s;
   const zan = 'zanbooster://join/' + s;
   const plain = 'fivem://connect/' + (/^[a-z0-9]{4,8}$/i.test(s) ? 'cfx.re/join/' + s : s);
   $('open').href = zan; $('plain').href = plain;
   setTimeout(() => { location.href = zan; }, 300);
-  setTimeout(() => { $('t').textContent = 'เข้าเซิร์ฟผ่าน Zan Booster'; $('d').textContent = 'ถ้าโปรแกรมไม่เปิด กดปุ่มด้านล่าง หรือรับโปรแกรมในดิสก่อน'; }, 2500);
+  setTimeout(() => { $('t').textContent = T('เข้าเซิร์ฟผ่าน Zan Booster', 'Join with Zan Booster'); $('d').textContent = T('ถ้าโปรแกรมไม่เปิด กดปุ่มด้านล่าง หรือรับโปรแกรมในดิสก่อน', 'If the app didn\'t open, use the buttons below, or get the app on Discord first'); }, 2500);
 })();
 </script>
 </body>

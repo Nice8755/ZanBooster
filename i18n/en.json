@@ -1,4 +1,13 @@
 {
+"โปรแกรมมีจุดพัง ส่งรายงานให้ทีมงานเอง": "Send error reports to the team automatically",
+"ส่งแค่ข้อความ error เวอร์ชัน และหน้าที่เปิดอยู่ ไม่มีรหัสเครื่องหรือข้อมูลส่วนตัว": "Only the error text, app version and current page are sent. No machine ID or personal data",
+"หมวกซานต้า": "Santa hat",
+"ธีมคริสต์มาสมาแล้ว": "The Christmas theme is here",
+"สุขสันต์วันคริสต์มาส!": "Merry Christmas!",
+"ดึกแล้ว อย่าลืมพักนะ": "It's late, get some rest",
+"อรุณสวัสดิ์!": "Good morning!",
+"หวัดดี!": "Hey there!",
+"คืนนี้เข้าเซิร์ฟไหนดี": "Which server tonight?",
 "พื้นสว่าง": "LIGHT",
 "แบบเดิม": "Classic",
 "แว่นดำ": "Shades",

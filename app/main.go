@@ -175,6 +175,7 @@ func main() {
 	must(w.Bind("fivemRunning", fivemRunningAny))
 	must(w.Bind("gameSessions", a.gameSessions))
 	must(w.Bind("crashCheck", a.crashCheck))
+	must(w.Bind("errReport", a.errReport))
 	must(w.Bind("upscaleOp", a.upscaleAsync))
 	must(w.Bind("openNvcp", a.openNvcp))
 	must(w.Bind("dldsrInfo", a.dldsrInfo))
