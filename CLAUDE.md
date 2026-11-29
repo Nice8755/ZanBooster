@@ -72,3 +72,4 @@
 - รายงาน error อัตโนมัติ (4.20.13): หน้าจอจับ error → `errSend` → Go `errReport` (app/errreport.go) ส่งเข้า REPORT_WEBHOOK แค่ข้อความ/เวอร์ชัน/หน้า ไม่มีรหัสเครื่อง · จำกัดรอบละ 5 วันละ 3 ต่อเครื่อง ข้อความเดิมครั้งเดียวต่อเวอร์ชัน · ลูกค้าปิดได้ (`settings.errRep`)
 - คริสต์มาส: หิมะ `snowPaint` + หมวกซานต้า (ZM_SKINS season) โชว์ 1 ธ.ค.–6 ม.ค. (`xmasOn`) · ธีม xmas อยู่ใน themes/themes.json (from/to)
 - ทุกเกม (4.20.14): `playingGame(all)` ใน app/gamedetect.go = FiveM ก่อน → เกมดังตามชื่อไฟล์ (`knownGames`) → หน้าต่างเต็มจอในโฟลเดอร์เกม (Steam/Epic/Riot/...) · โหมดเล่นเกม/วัด FPS/สรุปหลังเล่นใช้ตัวนี้ · ของเฉพาะ FiveM (build, เซิร์ฟ, กราฟิก, ReShade) ยังใช้ gtaProcess · ปิดได้ `gm.all=false` · หน้าจอ: `otherGame` = ชื่อเกมอื่นที่เปิดอยู่
+- หน้าโลโก้ตามธีม (4.20.15): themeApply จำสีไว้ใน localStorage `zbSplash` สคริปต์ในหน้าโลโก้อ่านแล้วตั้งตัวแปร `--sa/--sb/--sc/--sbg1/--sbg2/--stx/--ssub` (ไม่มีค่า = สีเดิม) ห้ามเอาสคริปต์นี้ไปไว้หลังโค้ดหลัก
