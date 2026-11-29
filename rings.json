@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.17",
-    "sha256": "11e842e94f35886137dd71b04fb973c3fb7acc6e8901bc79396b311171e04f18",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/14a3fc732b49b564e07f546f9da563f36a197b76/ZanBooster.exe",
-    "notes": "ปุ่มบูสต์พรีเมียมเปลี่ยนสีตามธีม"
+    "version": "4.20.18",
+    "sha256": "13e65d20546621d4c3453bb0f984f0468a1fc4f4527e500187a7874f64fc4c29",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/9a5d6d311c8a088c4ae49274de6d42f04c8066e6/ZanBooster.exe",
+    "notes": "ของร่วงตามธีมทุกธีม · ของเด้งตอนกดทุกธีม · กดมาสคอตได้แล้ว"
   },
   "vip": {
     "version": "4.20.14",
