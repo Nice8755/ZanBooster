@@ -9,9 +9,9 @@
     "notes": "กล่องไม่ใสเกินไป · แถบหมวดกรอบเข้มขึ้น"
   },
   "vip": {
-    "version": "4.20.19",
-    "sha256": "388d5d879f3f9b9738864cf1cae9ee23e81861724f2f54b62baf408bb8e169e8",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d780006925a041375c2e1f035b40824139b8fc58/ZanBooster.exe",
-    "notes": "แก้เลือกธีมไม่ได้ · แก้หน้าเด้ง · แก้ป้าย NEW"
+    "version": "4.20.22",
+    "sha256": "cd40529521fb2ced7cada07b8ddc39ff101e7307222ef17ae68c9c2d19d828be",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/67663e160dbcbc380b492fdf1a70986316e63cd2/ZanBooster.exe",
+    "notes": "กล่องไม่ใสเกินไป · แถบหมวดกรอบเข้มขึ้น"
   }
 }
