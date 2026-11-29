@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.23",
-    "sha256": "e4bb627887988a2ebe7279c8d42b55d7d332dcb164dc9ed1a0d724fc02d3e2f7",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/dcb1c71c52c91a96c88d527c63ef4d6942cf6c80/ZanBooster.exe",
-    "notes": "ฉากเปิดโปรแกรมกดข้ามได้"
+    "version": "4.20.24",
+    "sha256": "82a1ff6e7a14e04bc47e3711622dec384fc328ffe67cd4a08e8a66437488fa9d",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/03ae20c6392fed4070ee6cfdd6c1b891cdfb94d1/ZanBooster.exe",
+    "notes": "ลบพรีเซ็ต ReShade ชุดเก่าที่กลับมาเอง · ฉากเปิดกดข้ามได้"
   },
   "vip": {
     "version": "4.20.22",
