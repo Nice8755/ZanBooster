@@ -9,9 +9,9 @@
     "notes": "ลบพรีเซ็ต ReShade ชุดเก่าที่กลับมาเอง · ฉากเปิดกดข้ามได้"
   },
   "vip": {
-    "version": "4.20.22",
-    "sha256": "cd40529521fb2ced7cada07b8ddc39ff101e7307222ef17ae68c9c2d19d828be",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/67663e160dbcbc380b492fdf1a70986316e63cd2/ZanBooster.exe",
-    "notes": "กล่องไม่ใสเกินไป · แถบหมวดกรอบเข้มขึ้น"
+    "version": "4.20.24",
+    "sha256": "82a1ff6e7a14e04bc47e3711622dec384fc328ffe67cd4a08e8a66437488fa9d",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/03ae20c6392fed4070ee6cfdd6c1b891cdfb94d1/ZanBooster.exe",
+    "notes": "ฉากเปิดกดข้ามได้ · ลบพรีเซ็ต ReShade ชุดเก่าที่กลับมาเอง"
   }
 }
