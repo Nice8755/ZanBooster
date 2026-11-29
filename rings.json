@@ -9,9 +9,9 @@
     "notes": "ของร่วงตามธีมทุกธีม · ของเด้งตอนกดทุกธีม · กดมาสคอตได้แล้ว"
   },
   "vip": {
-    "version": "4.20.14",
-    "sha256": "195112b6251c069cae955dd900d2971901769f831ed8672c0ed752e678b15fdb",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f67a48fb73c036ad2600f24839412d109bb9319d/ZanBooster.exe",
-    "notes": "ใช้ได้กับทุกเกม ไม่ล็อกแค่ FiveM"
+    "version": "4.20.18",
+    "sha256": "13e65d20546621d4c3453bb0f984f0468a1fc4f4527e500187a7874f64fc4c29",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/9a5d6d311c8a088c4ae49274de6d42f04c8066e6/ZanBooster.exe",
+    "notes": "ฉากเปิดโปรแกรมตามธีม · ของร่วงและของเด้งทุกธีม · ปุ่มบูสต์พรีเมียมตามธีม · ใช้ได้ทุกเกม"
   }
 }
