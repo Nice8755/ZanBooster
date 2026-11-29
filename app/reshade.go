@@ -686,15 +686,7 @@ func zanIdx(k string) int { return atoi(strings.TrimPrefix(k, "p")) }
 func zanShortcutData(plugins string) (keys, paths string) {
 	var ks, ps []string
 	vk := func(v int) { ks = append(ks, strconv.Itoa(v), "0", "0", "0") }
-	for i := 1; i <= len(zanPresets); i++ {
-		if i <= 12 {
-			vk(i + 0x7b)
-		} else {
-			vk(i + 0x81)
-		}
-		ps = append(ps, filepath.Join(plugins, zanPresets["p"+strconv.Itoa(i)].File))
-	}
-	for i := 1; i <= 3; i++ {
+	for i := 1; i <= 3; i++ { // 4.20.24: ไม่ผูกปุ่มกับพรีเซ็ตชุดเก่า p1-p12 แล้ว
 		vk(0x89 + i)
 		ps = append(ps, filepath.Join(plugins, "Zan_My_"+strconv.Itoa(i)+".ini"))
 	}
@@ -763,13 +755,7 @@ func zanWriteFiles(plugins string) {
 		zanMyCapture(plugins)
 	}
 	zanGradeWrite(plugins)
-	for k, p := range zanPresets {
-		f := filepath.Join(plugins, p.File)
-		if u, err := windows.UTF16PtrFromString(f); err == nil {
-			windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL)
-		}
-		_ = os.WriteFile(f, zanUserBody(k, p.Body), 0o644)
-	}
+	zanOldRemove(plugins) // 4.20.24: พรีเซ็ตชุดเก่า p1-p12 (Zan_Preset_01-12.ini) เลิกใช้แล้ว ไม่เขียนลงเครื่องอีก ลบที่ค้างอยู่
 	zanMyWrite(plugins)
 	zanDNWrite(plugins)
 }
@@ -991,6 +977,30 @@ func (a *app) zanSetLight(dir, v string) reshadeState {
 
 const zanNeedInstall = `เอฟเฟกต์ Zan ใช้ได้เฉพาะ ReShade ที่ติดตั้งผ่าน Zan Booster กด "ติดตั้งใหม่" ในหน้านี้ก่อน (ปิดเกมก่อนกด)`
 
+// zanOldRemove: ลบไฟล์พรีเซ็ตชุดเก่า (Zan_Preset_01-12.ini) ทั้งในโฟลเดอร์ plugins และโฟลเดอร์พรีเซ็ตที่ ReShade ตั้งไว้
+// ถ้า ReShade ยังเลือกพรีเซ็ตเก่าอยู่ เปลี่ยนเป็น Zan_Custom.ini (ชุดใหม่) ถ้ามี
+func zanOldRemove(plugins string) {
+	ini := filepath.Join(plugins, "ReShade.ini")
+	dirs := []string{plugins}
+	if p := u8IniGet(ini, "GENERAL", "PresetPath"); p != "" && filepath.IsAbs(p) && !strings.EqualFold(filepath.Dir(p), plugins) {
+		dirs = append(dirs, filepath.Dir(p))
+	}
+	for _, d := range dirs {
+		m, _ := filepath.Glob(filepath.Join(d, "Zan_Preset_*.ini"))
+		for _, f := range m {
+			if u, err := windows.UTF16PtrFromString(f); err == nil {
+				windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL)
+			}
+			os.Remove(f)
+		}
+	}
+	if cur := filepath.Base(u8IniGet(ini, "GENERAL", "PresetPath")); strings.HasPrefix(strings.ToLower(cur), "zan_preset_") {
+		if c := filepath.Join(plugins, "Zan_Custom.ini"); fileExists(c) {
+			reshadeSetPreset(plugins, c)
+		}
+	}
+}
+
 // zanExitCleanup: ตอนปิดโปรแกรม ถ้าเกมไม่ได้เปิดอยู่ ลบไฟล์ Zan ออก
 func zanExitCleanup() {
 	if fivemRunningAny() {
@@ -1052,17 +1062,15 @@ func (a *app) zanFlush(dir string) {
 		os.Remove(m.Backup)
 		m.Backup, m.UserPre = "", ""
 		a.zanMemoSet(m)
-		if p, ok := zanPresets[m.Key]; ok { // ตรงตัวเก่า: ตั้งพรีเซ็ตเฉพาะตอนคืนสำรอง ไม่ทับพรีเซ็ตที่ผู้ใช้เลือกเอง (เช่น Zan_Custom.ini)
-			reshadeSetPreset(plugins, filepath.Join(plugins, p.File))
-		}
 	}
 	ini := filepath.Join(plugins, "ReShade.ini")
 	if strings.EqualFold(filepath.Base(u8IniGet(ini, "GENERAL", "PresetPath")), "Zan_Active.ini") {
-		if p, ok := zanPresets[m.Key]; ok {
-			reshadeSetPreset(plugins, filepath.Join(plugins, p.File))
+		if c := filepath.Join(plugins, "Zan_Custom.ini"); fileExists(c) {
+			reshadeSetPreset(plugins, c)
 		}
 		os.Remove(filepath.Join(plugins, "Zan_Active.ini"))
 	}
+	zanOldRemove(plugins)
 	if isReshadeDll(filepath.Join(plugins, "dxgi.dll")) {
 		zanSetup(plugins)
 	}
