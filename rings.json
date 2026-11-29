@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.19",
-    "sha256": "388d5d879f3f9b9738864cf1cae9ee23e81861724f2f54b62baf408bb8e169e8",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d780006925a041375c2e1f035b40824139b8fc58/ZanBooster.exe",
-    "notes": "แก้เลือกธีมไม่ได้ · แก้หน้าเด้ง · แก้ป้าย NEW"
+    "version": "4.20.20",
+    "sha256": "c5d8d3a408a63c68d08c4ee7ee3a6c719456b04372518f73d9ec8080078b643a",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b479d3973a18ec030ad628f908a6d6b20fbbbe23/ZanBooster.exe",
+    "notes": "แถบหมวดด้านบนกรอบเข้มเท่าการ์ด"
   },
   "vip": {
     "version": "4.20.19",
