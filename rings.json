@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.14",
-    "sha256": "195112b6251c069cae955dd900d2971901769f831ed8672c0ed752e678b15fdb",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f67a48fb73c036ad2600f24839412d109bb9319d/ZanBooster.exe",
-    "notes": "ใช้ได้กับทุกเกม ไม่ล็อกแค่ FiveM"
+    "version": "4.20.15",
+    "sha256": "a58eea4c220b17a6ce23cf4e999324224db9041b98d3775e0bc468d2a6fde85a",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4c85f74065ead461fa744b4723df2ea5ce817cf9/ZanBooster.exe",
+    "notes": "หน้าโลโก้ตอนเปิดโปรแกรมเปลี่ยนตามธีม"
   },
   "vip": {
     "version": "4.20.14",
