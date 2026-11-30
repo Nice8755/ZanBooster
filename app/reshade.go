@@ -985,9 +985,14 @@ func zanOldRemove(plugins string) {
 	if p := u8IniGet(ini, "GENERAL", "PresetPath"); p != "" && filepath.IsAbs(p) && !strings.EqualFold(filepath.Dir(p), plugins) {
 		dirs = append(dirs, filepath.Dir(p))
 	}
+	cur := u8IniGet(ini, "GENERAL", "PresetPath")
+	keep := strings.HasPrefix(strings.ToLower(filepath.Base(cur)), "zan_preset_") && !fileExists(filepath.Join(plugins, "Zan_Custom.ini"))
 	for _, d := range dirs {
 		m, _ := filepath.Glob(filepath.Join(d, "Zan_Preset_*.ini"))
 		for _, f := range m {
+			if keep && strings.EqualFold(filepath.Base(f), filepath.Base(cur)) {
+				continue // 4.20.26: ยังไม่มีพรีเซ็ตชุดใหม่ให้สลับ เก็บตัวที่ใช้อยู่ไว้ก่อน (หน้าโปรแกรมใส่ชุดใหม่ให้ตอนเกมปิด)
+			}
 			if u, err := windows.UTF16PtrFromString(f); err == nil {
 				windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL)
 			}
