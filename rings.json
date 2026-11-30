@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.26",
-    "sha256": "e3c09ad3e570d998711c877dd190a96418501a7597565218d6d3c53e8cd5a483",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a99e6acb0c2a8005919415a833b189396d4e3419/ZanBooster.exe",
-    "notes": "แก้พรีเซ็ต ReShade ใช้ไม่ได้"
+    "version": "4.20.27",
+    "sha256": "11c9a8bf10b85cdb339754bb5f44d1a41cba679ed001a90da12f5f7735adcba0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/6f4ed61e2e3e8df772fda4e29238b3dc29d3870c/ZanBooster.exe",
+    "notes": "ไดรเวอร์ที่ขาด กดแล้วไปโหลดจากเว็บผู้ผลิตโดยตรง"
   },
   "vip": {
     "version": "4.20.25",
