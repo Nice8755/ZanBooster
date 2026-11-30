@@ -1236,6 +1236,48 @@ function Do-Health {
         else { Add 'audio' 'เสียง' 'ok' ($a.out -join ', ') '' }
         $r[$r.Count - 1].act = 'audio'; $r[$r.Count - 1].actTxt = 'ซ่อมเสียง'
     } catch { }
+
+    # 4.20.25 ไดรเวอร์: อุปกรณ์ที่ยังไม่มีไดรเวอร์/มีปัญหา (ไม่นับที่ผู้ใช้ปิดเองหรือถอดออกแล้ว)
+    try {
+        $bad = @(Get-CimInstance Win32_PnPEntity -EA 0 | Where-Object { $_.ConfigManagerErrorCode -and @(0, 22, 45) -notcontains [int]$_.ConfigManagerErrorCode })
+        if ($bad.Count) {
+            $nm = @($bad | Select-Object -First 4 | ForEach-Object {
+                $n = $_.Name; if (-not $n) { $n = "$($_.PNPClass) $(($_.DeviceID -split '\\')[1])".Trim() }
+                if ([int]$_.ConfigManagerErrorCode -eq 28) { "$n (ยังไม่มีไดรเวอร์)" } else { "$n (มีปัญหา โค้ด $($_.ConfigManagerErrorCode))" } })
+            $more = $(if ($bad.Count -gt 4) { " และอีก $($bad.Count - 4) ตัว" } else { '' })
+            Add 'drvmiss' 'ไดรเวอร์ที่ยังไม่ลง' 'warn' (($nm -join ' · ') + $more) 'กดหาไดรเวอร์ แล้วดูที่ "อัปเดตเพิ่มเติม" > ไดรเวอร์ ถ้า Windows ไม่เจอ ให้โหลดจากเว็บของเมนบอร์ดหรือโน้ตบุ๊กรุ่นของคุณ'
+            $r[$r.Count - 1].act = 'drvupd'; $r[$r.Count - 1].actTxt = 'หาไดรเวอร์'
+        } else { Add 'drvmiss' 'ไดรเวอร์อุปกรณ์' 'ok' 'ทุกอุปกรณ์มีไดรเวอร์และทำงานปกติ' '' }
+    } catch { }
+
+    # การ์ดจอยังใช้ไดรเวอร์พื้นฐานของ Windows (ยังไม่ได้ลงไดรเวอร์จริง)
+    try {
+        foreach ($v in @(Get-CimInstance Win32_VideoController -EA 0 | Where-Object { $_.Name -match 'Microsoft Basic (Display|Render)' })) {
+            $id = "$($v.PNPDeviceID)"
+            $u = $(if ($id -match 'VEN_10DE') { 'https://www.nvidia.com/Download/index.aspx' } elseif ($id -match 'VEN_1002') { 'https://www.amd.com/en/support/download/drivers.html' } elseif ($id -match 'VEN_8086') { 'https://www.intel.com/content/www/us/en/download-center/home.html' } else { '' })
+            Add 'gpudrv' 'ยังไม่ได้ลงไดรเวอร์การ์ดจอ' 'heavy' 'Windows ใช้ไดรเวอร์พื้นฐานอยู่ เกมจะกระตุกหนักหรือเปิดไม่ขึ้น' 'โหลดไดรเวอร์จากเว็บผู้ผลิตการ์ดจอแล้วติดตั้ง จากนั้นรีสตาร์ทเครื่อง'
+            if ($u) { $r[$r.Count - 1].act = "url:$u"; $r[$r.Count - 1].actTxt = 'โหลดไดรเวอร์' } else { $r[$r.Count - 1].act = 'drvupd'; $r[$r.Count - 1].actTxt = 'หาไดรเวอร์' }
+            break
+        }
+    } catch { }
+
+    # Visual C++ Runtime (เกมเกือบทุกเกมต้องใช้) · ทั้ง x64 และ x86
+    try {
+        $miss = @(foreach ($ar in 'x64', 'x86') {
+            $ok = $false
+            foreach ($k in "HKLM:\SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\$ar", "HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\14.0\VC\Runtimes\$ar") { if ((Get-ItemProperty $k -EA 0).Installed -eq 1) { $ok = $true } }
+            if (-not $ok) { $ar } })
+        if ($miss.Count) { Add 'vcrt' 'Visual C++ Runtime' 'warn' ("ยังไม่มีตัว " + ($miss -join ' และ ')) 'หลายเกมเปิดไม่ขึ้นหรือเด้งถ้าไม่มี โหลดจาก Microsoft แล้วลงทั้งตัว x64 และ x86'; $r[$r.Count - 1].act = 'url:https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist'; $r[$r.Count - 1].actTxt = 'โหลดจาก Microsoft' }
+        else { Add 'vcrt' 'Visual C++ Runtime' 'ok' 'มีครบทั้ง x64 และ x86' '' }
+    } catch { }
+
+    # DirectX 9 (ไฟล์เสริมที่เกมเก่าและ GTA V ใช้)
+    try {
+        if (-not (Test-Path "$env:WINDIR\System32\d3dx9_43.dll") -and -not (Test-Path "$env:WINDIR\SysWOW64\d3dx9_43.dll")) {
+            Add 'dx9' 'DirectX 9 (ไฟล์เสริม)' 'info' 'ยังไม่มีไฟล์ DirectX 9 ที่บางเกมต้องใช้' 'ถ้าเกมขึ้นว่าไม่เจอไฟล์ d3dx9 ให้ลง DirectX End-User Runtime จาก Microsoft'
+            $r[$r.Count - 1].act = 'url:https://www.microsoft.com/download/details.aspx?id=35'; $r[$r.Count - 1].actTxt = 'โหลดจาก Microsoft'
+        } else { Add 'dx9' 'DirectX 9 (ไฟล์เสริม)' 'ok' 'มีครบ' '' }
+    } catch { }
     Emit @{ t = 'result'; action = 'Health'; items = $r.ToArray() }
 }
 
