@@ -1237,16 +1237,34 @@ function Do-Health {
         $r[$r.Count - 1].act = 'audio'; $r[$r.Count - 1].actTxt = 'ซ่อมเสียง'
     } catch { }
 
-    # 4.20.25 ไดรเวอร์: อุปกรณ์ที่ยังไม่มีไดรเวอร์/มีปัญหา (ไม่นับที่ผู้ใช้ปิดเองหรือถอดออกแล้ว)
+    # 4.20.27 ไดรเวอร์: อุปกรณ์ที่ยังไม่มีไดรเวอร์/มีปัญหา (ไม่นับที่ผู้ใช้ปิดเองหรือถอดออกแล้ว) · ปุ่มพาไปโหลดจากเว็บผู้ผลิตตรง ๆ ให้ผู้ใช้ติดตั้งเอง
     try {
         $bad = @(Get-CimInstance Win32_PnPEntity -EA 0 | Where-Object { $_.ConfigManagerErrorCode -and @(0, 22, 45) -notcontains [int]$_.ConfigManagerErrorCode })
         if ($bad.Count) {
-            $nm = @($bad | Select-Object -First 4 | ForEach-Object {
-                $n = $_.Name; if (-not $n) { $n = "$($_.PNPClass) $(($_.DeviceID -split '\\')[1])".Trim() }
-                if ([int]$_.ConfigManagerErrorCode -eq 28) { "$n (ยังไม่มีไดรเวอร์)" } else { "$n (มีปัญหา โค้ด $($_.ConfigManagerErrorCode))" } })
-            $more = $(if ($bad.Count -gt 4) { " และอีก $($bad.Count - 4) ตัว" } else { '' })
-            Add 'drvmiss' 'ไดรเวอร์ที่ยังไม่ลง' 'warn' (($nm -join ' · ') + $more) 'กดหาไดรเวอร์ แล้วดูที่ "อัปเดตเพิ่มเติม" > ไดรเวอร์ ถ้า Windows ไม่เจอ ให้โหลดจากเว็บของเมนบอร์ดหรือโน้ตบุ๊กรุ่นของคุณ'
-            $r[$r.Count - 1].act = 'drvupd'; $r[$r.Count - 1].actTxt = 'หาไดรเวอร์'
+            $vend = @{}
+            $nm = @(foreach ($d in $bad) {
+                $id = "$($d.DeviceID)"; $hw = ($id -split '\\')[1]
+                $v = $(if ($id -match '^ACPI\\INT|VEN_8086') { 'intel' } elseif ($id -match '^ACPI\\AMD|VEN_1022|VEN_1002') { 'amd' } elseif ($id -match 'VEN_10DE') { 'nvidia' } elseif ($id -match 'VEN_10EC') { 'realtek' } else { 'board' })
+                $vend[$v] = 1 + [int]$vend[$v]
+                $n = $d.Name
+                if (-not $n) { $n = $(if ($v -eq 'intel') { "ชิปเซ็ต Intel ($hw)" } elseif ($v -eq 'amd') { "ชิปเซ็ต AMD ($hw)" } else { "อุปกรณ์เมนบอร์ด ($hw)" }) }
+                if ([int]$d.ConfigManagerErrorCode -eq 28) { "$n ยังไม่มีไดรเวอร์" } else { "$n มีปัญหา (โค้ด $($d.ConfigManagerErrorCode))" } })
+            $show = @($nm | Select-Object -First 4); $more = $(if ($nm.Count -gt 4) { " และอีก $($nm.Count - 4) ตัว" } else { '' })
+            $bb = Get-CimInstance Win32_BaseBoard -EA 0 | Select-Object -First 1
+            $mk = "$($bb.Manufacturer)"; $model = "$($bb.Product)".Trim()
+            $boardUrl = $(if ($mk -match 'ASUS') { 'https://www.asus.com/support/download-center/' } elseif ($mk -match 'Micro-Star|MSI') { 'https://www.msi.com/support/download' } elseif ($mk -match 'Gigabyte') { 'https://www.gigabyte.com/Support' } elseif ($mk -match 'ASRock') { 'https://www.asrock.com/support/index.asp' } elseif ($mk -match 'Lenovo') { 'https://pcsupport.lenovo.com/' } elseif ($mk -match 'HP|Hewlett') { 'https://support.hp.com/drivers' } elseif ($mk -match 'Dell') { 'https://www.dell.com/support/home' } elseif ($mk -match 'Acer') { 'https://www.acer.com/support' } else { 'https://www.google.com/search?q=' + [uri]::EscapeDataString("$mk $model driver download") })
+            # ผู้ผลิตที่ขาดเยอะสุดก่อน (ชิปเซ็ต Intel/AMD ใช้ตัวช่วยตรวจของผู้ผลิตที่หาไดรเวอร์ทั้งหมดให้)
+            $top = @($vend.Keys | Sort-Object { -$vend[$_] })[0]
+            $go = switch ($top) {
+                'intel'   { @('https://www.intel.com/content/www/us/en/support/detect.html', 'โหลดจาก Intel') }
+                'amd'     { @('https://www.amd.com/en/support/download/drivers.html', 'โหลดจาก AMD') }
+                'nvidia'  { @('https://www.nvidia.com/en-us/software/nvidia-app/', 'โหลดจาก NVIDIA') }
+                'realtek' { @($boardUrl, 'โหลดจากเว็บเมนบอร์ด') }
+                default   { @($boardUrl, 'โหลดจากเว็บเมนบอร์ด') } }
+            $tip = $(if ($top -eq 'intel') { 'กดโหลดจาก Intel แล้วกด Download now จะได้ตัวช่วยของ Intel ที่หาไดรเวอร์ชิปเซ็ตที่ขาดให้ ติดตั้งตามขั้นตอนแล้วรีสตาร์ทเครื่อง' } elseif ($top -eq 'amd') { 'กดโหลดจาก AMD แล้วเลือก Auto-Detect หรือรุ่นชิปเซ็ตของเมนบอร์ด ติดตั้งแล้วรีสตาร์ทเครื่อง' } else { "โหลดไดรเวอร์ชิปเซ็ตจากเว็บผู้ผลิตเมนบอร์ด$(if ($model) { " รุ่น $model" }) ติดตั้งแล้วรีสตาร์ทเครื่อง" })
+            if ($vend.Count -gt 1 -and $top -ne 'board' -and $model) { $tip += " · ที่เหลือโหลดจากเว็บเมนบอร์ดรุ่น $model" }
+            Add 'drvmiss' 'ไดรเวอร์ที่ยังไม่ลง' 'warn' (($show -join ' · ') + $more) $tip
+            $r[$r.Count - 1].act = 'url:' + $go[0]; $r[$r.Count - 1].actTxt = $go[1]
         } else { Add 'drvmiss' 'ไดรเวอร์อุปกรณ์' 'ok' 'ทุกอุปกรณ์มีไดรเวอร์และทำงานปกติ' '' }
     } catch { }
 
@@ -1254,9 +1272,9 @@ function Do-Health {
     try {
         foreach ($v in @(Get-CimInstance Win32_VideoController -EA 0 | Where-Object { $_.Name -match 'Microsoft Basic (Display|Render)' })) {
             $id = "$($v.PNPDeviceID)"
-            $u = $(if ($id -match 'VEN_10DE') { 'https://www.nvidia.com/Download/index.aspx' } elseif ($id -match 'VEN_1002') { 'https://www.amd.com/en/support/download/drivers.html' } elseif ($id -match 'VEN_8086') { 'https://www.intel.com/content/www/us/en/download-center/home.html' } else { '' })
+            $u = $(if ($id -match 'VEN_10DE') { 'https://www.nvidia.com/en-us/software/nvidia-app/' } elseif ($id -match 'VEN_1002') { 'https://www.amd.com/en/support/download/drivers.html' } elseif ($id -match 'VEN_8086') { 'https://www.intel.com/content/www/us/en/download-center/home.html' } else { '' })
             Add 'gpudrv' 'ยังไม่ได้ลงไดรเวอร์การ์ดจอ' 'heavy' 'Windows ใช้ไดรเวอร์พื้นฐานอยู่ เกมจะกระตุกหนักหรือเปิดไม่ขึ้น' 'โหลดไดรเวอร์จากเว็บผู้ผลิตการ์ดจอแล้วติดตั้ง จากนั้นรีสตาร์ทเครื่อง'
-            if ($u) { $r[$r.Count - 1].act = "url:$u"; $r[$r.Count - 1].actTxt = 'โหลดไดรเวอร์' } else { $r[$r.Count - 1].act = 'drvupd'; $r[$r.Count - 1].actTxt = 'หาไดรเวอร์' }
+            if ($u) { $r[$r.Count - 1].act = "url:$u"; $r[$r.Count - 1].actTxt = 'โหลดไดรเวอร์' }
             break
         }
     } catch { }
