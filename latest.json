@@ -1,6 +1,6 @@
 {
-  "version": "4.20.25",
-  "sha256": "295c2011c5b083f735e3e48418637dafd66964dd9ae9c68ec75608e5461a90b7",
+  "version": "4.20.27",
+  "sha256": "11c9a8bf10b85cdb339754bb5f44d1a41cba679ed001a90da12f5f7735adcba0",
   "file": "release/ZanBooster.exe",
-  "notes": "ตรวจเครื่องหาไดรเวอร์ที่ยังไม่ลง · Visual C++ · DirectX"
+  "notes": "ไดรเวอร์ที่ขาด กดแล้วไปโหลดจากเว็บผู้ผลิต · แก้พรีเซ็ต ReShade ใช้ไม่ได้"
 }
