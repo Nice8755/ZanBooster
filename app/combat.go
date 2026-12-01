@@ -22,7 +22,29 @@ var combatKeys = []struct {
 	{"VSync", "0", "VSync", func(v string) bool { return v != "" && v != "0" }},
 }
 
-func gfxFile() string { return filepath.Join(os.Getenv("APPDATA"), "CitizenFX", "gta5_settings.xml") }
+// gfxFile (4.20.29): ไฟล์กราฟิกของบัญชีที่เล่นเกมจริง · โปรแกรมรันแบบแอดมิน ถ้าแอดมินคนละบัญชีกับคนเล่น APPDATA จะชี้ผิดคน
+// หาในทุกบัญชีของเครื่อง เลือกไฟล์ที่ FiveM เขียนล่าสุด
+func gfxFile() string {
+	def := filepath.Join(os.Getenv("APPDATA"), "CitizenFX", "gta5_settings.xml")
+	best, bt := "", int64(0)
+	cands := []string{def}
+	if ds, err := os.ReadDir(filepath.Join(os.Getenv("SystemDrive")+`\`, "Users")); err == nil {
+		for _, d := range ds {
+			if d.IsDir() {
+				cands = append(cands, filepath.Join(os.Getenv("SystemDrive")+`\`, "Users", d.Name(), "AppData", "Roaming", "CitizenFX", "gta5_settings.xml"))
+			}
+		}
+	}
+	for _, c := range cands {
+		if fi, err := os.Stat(c); err == nil && fi.ModTime().Unix() > bt {
+			best, bt = c, fi.ModTime().Unix()
+		}
+	}
+	if best == "" {
+		return def
+	}
+	return best
+}
 
 func combatRe(key string) *regexp.Regexp {
 	return regexp.MustCompile(`(<` + key + `\s+value=")([^"]*)(")`)
