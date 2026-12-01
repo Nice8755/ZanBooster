@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.28",
-    "sha256": "fd2b17f1e170a2d595cd7a57cc203cdb902a11eede45ba725f29dded20a22a23",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/073d22c58fe406c9b14f67310e9d1af13b541c59/ZanBooster.exe",
-    "notes": "แถบนอกการ์ดทึบขึ้น อ่านง่าย"
+    "version": "4.20.29",
+    "sha256": "8f595944930c74e7730b323abb7ba33815f8a8532276bd5cf4785d856e5795f0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/115e2d4226f2ce553218b66ab3aa8cd1fdb73803/ZanBooster.exe",
+    "notes": "ปรับภาพ FiveM ใช้ได้จริงทุกบัญชี · เปลี่ยนชื่อหน้า"
   },
   "vip": {
     "version": "4.20.28",
