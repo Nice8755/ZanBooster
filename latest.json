@@ -1,6 +1,6 @@
 {
-  "version": "4.20.27",
-  "sha256": "11c9a8bf10b85cdb339754bb5f44d1a41cba679ed001a90da12f5f7735adcba0",
+  "version": "4.20.28",
+  "sha256": "fd2b17f1e170a2d595cd7a57cc203cdb902a11eede45ba725f29dded20a22a23",
   "file": "release/ZanBooster.exe",
-  "notes": "ไดรเวอร์ที่ขาด กดแล้วไปโหลดจากเว็บผู้ผลิต · แก้พรีเซ็ต ReShade ใช้ไม่ได้"
+  "notes": "แถบนอกการ์ดทึบขึ้น อ่านง่าย"
 }
