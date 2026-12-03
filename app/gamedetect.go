@@ -26,11 +26,21 @@ var knownGames = map[string]string{
 	"rocketleague.exe": "Rocket League", "destiny2.exe": "Destiny 2", "deltaforceclient-win64-shipping.exe": "Delta Force",
 	"minecraft.windows.exe": "Minecraft", "bf2042.exe": "Battlefield 2042", "ragemp_v.exe": "RAGE:MP", "altv.exe": "alt:V",
 	"wutheringwaves-win64-shipping.exe": "Wuthering Waves", "naraka.exe": "NARAKA", "pointblank.exe": "Point Blank", "rov.exe": "RoV",
+	// 4.20.58 เพิ่มเกม + โปรแกรมจำลองมือถือ (Free Fire / PUBG Mobile / ROV บนคอม)
+	"lostark.exe": "Lost Ark", "blackdesert64.exe": "Black Desert", "warframe.x64.exe": "Warframe", "discovery.exe": "THE FINALS",
+	"pathofexile_x64.exe": "Path of Exile", "helldivers2.exe": "HELLDIVERS 2", "palworld-win64-shipping.exe": "Palworld",
+	"cyberpunk2077.exe": "Cyberpunk 2077", "bg3.exe": "Baldur's Gate 3", "bg3_dx11.exe": "Baldur's Gate 3", "witcher3.exe": "The Witcher 3",
+	"stalker2-win64-shipping.exe": "S.T.A.L.K.E.R. 2", "hd-player.exe": "BlueStacks", "androidemulatorex.exe": "GameLoop",
+	"dnplayer.exe": "LDPlayer", "mumuplayer.exe": "MuMu Player", "mumunxdevice.exe": "MuMu Player",
 }
 
 var (
 	gameDirRx       = regexp.MustCompile(`(?i)\\(steamapps\\common|epic games|riot games|xboxgames|ubisoft game launcher\\games|ea games|gog galaxy\\games|battle\.net|games)\\`)
 	notGameRx       = regexp.MustCompile(`(?i)launch|crash|anticheat|easyanticheat|battleye|setup|unins|update|redist|helper|service|report|steamwebhelper|cefsubprocess|overlay|^steam\.exe$|^battle\.net\.exe$`)
+	// 4.20.58 โปรแกรมทั่วไปที่ชอบเปิดเต็มจอ (ดูหนัง/เว็บ/งาน) ไม่ใช่เกม
+	notAppRx = regexp.MustCompile(`(?i)^(chrome|msedge|firefox|opera|opera_gx|brave|vivaldi|whale|iexplore|vlc|potplayer.*|mpc-h[ct].*|mpv|wmplayer|video\.ui|microsoft\.media\.player|photos|powerpnt|winword|excel|acrobat|acrord32|obs64|obs32|discord|spotify|zanbooster|explorer|applicationframehost|searchhost|searchapp|shellexperiencehost|startmenuexperiencehost|lockapp|textinputhost|teams|ms-teams|zoom|code|devenv|mstsc|vmware|virtualbox.*|parsecd|moonlight|anydesk|teamviewer|line|telegram|whatsapp|netflix|notepad|cmd|powershell|windowsterminal|taskmgr)\.exe$`)
+	// โฟลเดอร์/ไฟล์ที่บอกว่าเป็นเกม (Unreal / Unity) ถึงไม่ได้ลงในโฟลเดอร์เกมของ launcher
+	engineRx = regexp.MustCompile(`(?i)\\binaries\\win64\\|-win64-shipping\.exe$|\\game[s]?\\|\\garena\\|\\steamlibrary\\`)
 	pGetWindowRect  = user32.NewProc("GetWindowRect")
 	pMonitorFromWin = user32.NewProc("MonitorFromWindow")
 	pGetMonitorInfo = user32.NewProc("GetMonitorInfoW")
@@ -114,7 +124,11 @@ func playingGame(all bool) (uint32, string, bool) {
 		return 0, "", false
 	}
 	path := procImagePath(pid)
-	if path == "" || !gameDirRx.MatchString(path) || strings.Contains(strings.ToLower(path), `\windows\`) {
+	if path == "" || notAppRx.MatchString(exe) || strings.Contains(strings.ToLower(path), `\windows\`) {
+		return 0, "", false
+	}
+	// 4.20.58 เดิมนับเฉพาะเกมในโฟลเดอร์ของ Steam/Epic/Riot → ตอนนี้รวมเกม Unreal/Unity และโฟลเดอร์ชื่อ Game(s)/Garena ด้วย
+	if !gameDirRx.MatchString(path) && !engineRx.MatchString(path) && !fileExists(filepath.Join(filepath.Dir(path), "UnityPlayer.dll")) {
 		return 0, "", false
 	}
 	title := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))

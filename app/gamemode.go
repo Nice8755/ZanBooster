@@ -536,7 +536,10 @@ func (a *app) gameWatcher(publish func(string), quit func() bool, idleExit func(
 				pid = gp
 				gameSince, seenMarked = time.Now(), false
 				st.Game = name
-				if cfg.Aff && pMask != 0 {
+				if cfg.Aff && pMask != 0 && !isFM {
+					// 4.20.58 เกมอื่นไม่แตะตัวเกมเลย (หลายเกมมีระบบกันโกงในเครื่อง) ได้แค่ค่าทั้งเครื่อง: แผนพลังงาน จังหวะนาฬิกา แรม ลดแอปเบื้องหลัง
+					st.Aff = "เกมนี้ไม่ตั้งแกนให้ (ไม่แตะตัวเกม กันระบบกันโกง)"
+				} else if cfg.Aff && pMask != 0 {
 					if err := setAffinity(gp, pMask); err == nil {
 						st.Aff, st.AffOK = fmt.Sprintf("เกมใช้แกนตัวแรง %d แกน (%d เธรด)", pc, th), true
 					} else {
