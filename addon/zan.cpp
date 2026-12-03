@@ -16,6 +16,11 @@
 #include <reshade.hpp>
 #include <windows.h>
 #include <mutex>
+#include <shared_mutex>
+#include <condition_variable>
+#include <thread>
+#include <deque>
+#include <unordered_set>
 #include <atomic>
 #include <memory>
 #include <chrono>
@@ -402,8 +407,101 @@ uint64_t g_gen = 1, g_doneGen = 0; // g_gen เพิ่มทุกครั้
 bool g_scan = false;
 int g_live = 0, g_liveRep = 0; // จำนวนรูปที่จดไว้และอยู่ในเกมตอนนี้ / ที่สลับให้อยู่
 
-std::mutex g_repMtx; // ล็อกแยก: ใช้ตอนเกมผูกรูป (บ่อยมาก) ไม่ต้องรอล็อกใหญ่
+std::shared_mutex g_repMtx; // ล็อกแยก: ตอนเกมผูกรูป (บ่อยมาก หลายเธรด) อ่านพร้อมกันได้ ไม่ต้องรอกัน
 std::unordered_map<uint64_t, resource_view> g_viewRep;
+
+// ===== 4.20.42 ทำลายถนน Zan เบื้องหลัง + จำไว้ใช้ซ้ำ (เดิมทำตอนเกมโหลด/วาด → กระตุกนาน) =====
+// ลายถนน/ทางเดินของ Zan (surf) ใช้เวลานานต่อรูป → ให้เธรดเบื้องหลัง (ความสำคัญต่ำ) ทำ แล้วเก็บผลไว้ใน g_cache
+// เกมโหลดรูปเดิมซ้ำ (ขับวนกลับมา) = หยิบจาก g_cache แต่งตอนโหลดได้ทันที ไม่ต้องสลับตอนวาด
+// แบบสี (LUT) / สีชมพู / รูปเดิม เร็วอยู่แล้ว ทำทันทีเหมือนเดิม
+using sub_bufs = std::vector<std::vector<uint8_t>>;
+struct cache_ent { std::shared_ptr<const sub_bufs> d; size_t bytes = 0; };
+struct job { uint64_t key = 0, styleGen = 0; std::shared_ptr<orig_tex> o; style_req q; };
+constexpr size_t CACHE_CAP = size_t(384) << 20;
+std::mutex g_cacheMtx;
+std::condition_variable g_cv;
+std::unordered_map<uint64_t, cache_ent> g_cache;
+std::deque<uint64_t> g_cacheOrder;
+size_t g_cacheBytes = 0;
+std::deque<job> g_jobs;
+std::unordered_set<uint64_t> g_jobKeys;
+bool g_stop = false;
+std::thread g_worker;
+std::atomic<uint64_t> g_styleGen{ 1 }; // เปลี่ยนแบบ = งานเก่าที่ยังไม่ได้ทำ ทิ้งได้
+std::atomic<int> g_jobsLeft{ 0 };
+
+uint64_t cache_key(uint64_t hash, uint64_t sig) { return hash ^ (sig * 0x9E3779B97F4A7C15ull) ^ (sig >> 29); }
+
+std::shared_ptr<const sub_bufs> cache_get(uint64_t key)
+{
+	std::lock_guard<std::mutex> lock(g_cacheMtx);
+	auto it = g_cache.find(key);
+	return it == g_cache.end() ? nullptr : it->second.d;
+}
+
+void worker_main()
+{
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // ไม่แย่ง CPU เกม
+	for (;;) {
+		job j;
+		{
+			std::unique_lock<std::mutex> lock(g_cacheMtx);
+			g_cv.wait(lock, [] { return g_stop || !g_jobs.empty(); });
+			if (g_stop) return;
+			j = std::move(g_jobs.front());
+			g_jobs.pop_front();
+		}
+		std::shared_ptr<sub_bufs> out;
+		if (j.styleGen == g_styleGen.load()) { // แบบยังเป็นแบบนี้อยู่ไหม (กดสลับประเทศเร็ว ๆ ไม่ต้องทำของเก่า)
+			out = std::make_shared<sub_bufs>();
+			style_subs(j.o->src(), j.q, j.o->hash, *out);
+		}
+		std::lock_guard<std::mutex> lock(g_cacheMtx);
+		g_jobKeys.erase(j.key);
+		g_jobsLeft = int(g_jobs.size());
+		if (!out) continue;
+		size_t b = 0;
+		for (auto &v : *out) b += v.size();
+		if (g_cache.count(j.key) == 0) {
+			g_cache[j.key] = { out, b };
+			g_cacheOrder.push_back(j.key);
+			g_cacheBytes += b;
+		}
+		while (g_cacheBytes > CACHE_CAP && !g_cacheOrder.empty()) { // ลืมของเก่าสุด
+			auto it = g_cache.find(g_cacheOrder.front());
+			g_cacheOrder.pop_front();
+			if (it == g_cache.end()) continue;
+			g_cacheBytes -= std::min(g_cacheBytes, it->second.bytes);
+			g_cache.erase(it);
+		}
+	}
+}
+
+void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &q)
+{
+	std::lock_guard<std::mutex> lock(g_cacheMtx);
+	if (g_stop || g_jobKeys.count(key) || g_cache.count(key)) return;
+	if (!g_worker.joinable()) g_worker = std::thread(worker_main);
+	g_jobKeys.insert(key);
+	g_jobs.push_back({ key, g_styleGen.load(), o, q });
+	g_jobsLeft = int(g_jobs.size());
+	g_cv.notify_one();
+}
+
+void worker_stop() // ตอนปิดเกม (นอก loader lock)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_cacheMtx);
+		g_stop = true;
+		g_jobs.clear(); g_jobKeys.clear();
+	}
+	g_cv.notify_all();
+	if (g_worker.joinable()) g_worker.join();
+	std::lock_guard<std::mutex> lock(g_cacheMtx);
+	g_stop = false; // เกมสร้างการ์ดจอใหม่ได้ (เปลี่ยนโหมดจอ) → เริ่มเธรดใหม่ได้
+}
+
+void on_destroy_device(device *) { worker_stop(); }
 std::atomic<int> g_repN{ 0 }; // 0 = ไม่มีรูปที่สลับ → ตอนเกมผูกรูปออกทันที (แทบไม่กินเครื่อง)
 
 thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
@@ -418,7 +516,7 @@ void rep_drop(device *dev, orig_tex &o) // เรียกตอนถือ g_m
 {
 	if (o.repViews.empty() && o.rep.handle == 0) return;
 	{
-		std::lock_guard<std::mutex> lock(g_repMtx);
+		std::unique_lock<std::shared_mutex> lock(g_repMtx);
 		for (auto &rv : o.repViews) g_viewRep.erase(rv.first);
 		g_repN = int(g_viewRep.size());
 	}
@@ -431,15 +529,14 @@ void rep_drop(device *dev, orig_tex &o) // เรียกตอนถือ g_m
 
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u);
 
-// สร้างรูปที่สลับให้ตามแบบ want (เรียกตอนถือ g_mtx) · คืน false = สร้างไม่ได้ (เห็นแบบเดิมต่อ)
-bool rep_make(device *dev, orig_tex &o, const style_req &q)
+// สร้างรูปที่สลับให้จากข้อมูลที่ทำเสร็จแล้ว (เรียกตอนถือ g_mtx) · คืน false = สร้างไม่ได้ (เห็นแบบเดิมต่อ)
+bool rep_make(device *dev, orig_tex &o, const sub_bufs &out)
 {
-	std::vector<std::vector<uint8_t>> out;
-	style_subs(o.src(), q, o.hash, out);
+	if (out.size() != o.rp.size()) return false;
 	std::vector<subresource_data> sd(out.size());
 	for (size_t i = 0; i < out.size(); ++i) {
 		if (out[i].empty()) return false;
-		sd[i].data = out[i].data(); sd[i].row_pitch = o.rp[i];
+		sd[i].data = const_cast<uint8_t *>(out[i].data()); sd[i].row_pitch = o.rp[i];
 		sd[i].slice_pitch = uint32_t(out[i].size());
 	}
 	resource_desc rd = o.desc;
@@ -453,7 +550,7 @@ bool rep_make(device *dev, orig_tex &o, const style_req &q)
 		resource_view rv = { 0 };
 		if (dev->create_resource_view(o.rep, resource_usage::shader_resource, v.second, &rv)) o.repViews.emplace_back(v.first.handle, rv);
 	}
-	std::lock_guard<std::mutex> lock(g_repMtx);
+	std::unique_lock<std::shared_mutex> lock(g_repMtx);
 	for (auto &rv : o.repViews) g_viewRep[rv.first] = rv.second;
 	g_repN = int(g_viewRep.size());
 	return true;
@@ -465,7 +562,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	if (g_repN.load(std::memory_order_relaxed) == 0 || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
-	std::lock_guard<std::mutex> lock(g_repMtx);
+	std::shared_lock<std::shared_mutex> lock(g_repMtx);
 	bool any = false;
 	for (uint32_t i = 0; i < u.count; ++i) {
 		if (v[i].handle == 0) continue;
@@ -496,14 +593,26 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 	for (auto &e : g_orig) {
 		orig_tex &o = *e.second;
 		if (o.gen == g_gen) continue;
-		if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(6)) { more = true; break; }
-		o.gen = g_gen;
+		// ต่อเฟรมทำแค่ ~2 ms (สร้างรูปจากข้อมูลที่ทำเสร็จแล้ว) ที่เหลือเฟรมถัดไป → เกมไม่กระตุก
+		if (std::chrono::steady_clock::now() - t0 > std::chrono::microseconds(2000)) { more = true; break; }
 		style_req q;
 		const uint64_t want = want_sig(o.hash, &q, true);
-		if (want == o.shown) continue;
+		if (want == o.shown) { o.gen = g_gen; continue; }
+		if (want == o.baked) { rep_drop(dev, o); o.shown = o.baked; o.gen = g_gen; continue; }
+		std::shared_ptr<const sub_bufs> ready;
+		if (q.surf != 0) { // ลายของ Zan: รอเธรดเบื้องหลังทำเสร็จก่อน ระหว่างนี้เห็นแบบเดิม
+			const uint64_t key = cache_key(o.hash, want);
+			ready = cache_get(key);
+			if (!ready) { job_add(key, e.second, q); more = true; continue; }
+		} else { // สีชมพู / รูปเดิม / แบบสี: เร็ว ทำเลย
+			auto out = std::make_shared<sub_bufs>();
+			style_subs(o.src(), q, o.hash, *out);
+			ready = out;
+		}
+		o.gen = g_gen;
 		rep_drop(dev, o);
 		o.shown = o.baked;
-		if (want != o.baked && rep_make(dev, o, q)) o.shown = want;
+		if (rep_make(dev, o, *ready)) o.shown = want;
 	}
 	g_scan = more;
 	if (!more) g_doneGen = g_gen;
@@ -555,18 +664,27 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		o->data.resize(n); o->rp = s.rp;
 		for (uint32_t i = 0; i < n; ++i) o->data[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], i % levels));
 	}
+	bool baked = false;
 	if (sig != 0) {
-		std::vector<std::vector<uint8_t>> out;
-		style_subs(s, q, hash, out);
-		for (uint32_t i = 0; i < n; ++i) {
-			if (out[i].empty()) continue;
-			t_keep.push_back(std::move(out[i]));
-			init[i].data = t_keep.back().data();
+		// 4.20.42 ลายของ Zan: ใช้เฉพาะที่ทำเสร็จแล้ว (จำไว้จากรอบก่อน) ไม่ทำตอนนี้ ไม่งั้นเกมรอโหลดนาน
+		// ยังไม่มี = เกมใช้รูปเดิมไปก่อน แล้วเธรดเบื้องหลังทำให้ สลับให้ทีหลัง (ไม่กี่วินาที)
+		std::shared_ptr<const sub_bufs> ready;
+		sub_bufs out;
+		if (q.surf != 0) ready = cache_get(cache_key(hash, sig));
+		else { style_subs(s, q, hash, out); }
+		const sub_bufs &src = ready ? *ready : out;
+		if (src.size() == n) {
+			for (uint32_t i = 0; i < n; ++i) {
+				if (src[i].empty()) continue;
+				t_keep.push_back(src[i]);
+				init[i].data = t_keep.back().data();
+			}
+			baked = true;
+			if (o) o->baked = o->shown = sig;
 		}
-		if (o) o->baked = o->shown = sig;
 	}
 	t_orig = o;
-	return sig != 0;
+	return baked;
 }
 
 void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
@@ -624,7 +742,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 		{ self_scope self; ok = dev->create_resource_view(o.rep, resource_usage::shader_resource, desc, &rv); }
 		if (ok) {
 			o.repViews.emplace_back(view.handle, rv);
-			std::lock_guard<std::mutex> l2(g_repMtx);
+			std::unique_lock<std::shared_mutex> l2(g_repMtx);
 			g_viewRep[view.handle] = rv;
 			g_repN = int(g_viewRep.size());
 		}
@@ -645,7 +763,7 @@ void on_destroy_resource_view(device *dev, resource_view view)
 	for (auto r = o.repViews.begin(); r != o.repViews.end();) {
 		if (r->first != view.handle) { ++r; continue; }
 		{
-			std::lock_guard<std::mutex> l2(g_repMtx);
+			std::unique_lock<std::shared_mutex> l2(g_repMtx);
 			g_viewRep.erase(r->first);
 			g_repN = int(g_viewRep.size());
 		}
@@ -777,7 +895,8 @@ void draw_world()
 		ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ยังไม่เจอรูปถนน");
 		ImGui::TextWrapped("ขับไปที่อื่นหรือเข้าเซิร์ฟใหม่ ให้เกมโหลดถนน ตัวเสริมจะหาและเปลี่ยนให้เอง");
 	} else {
-		if (g_scan || g_doneGen != g_gen) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยน...");
+		if (g_jobsLeft.load() > 0) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังทำลายถนนเบื้องหลัง เหลือ %d รูป (เล่นต่อได้เลย)", g_jobsLeft.load());
+		else if (g_scan || g_doneGen != g_gen) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยน...");
 		else ImGui::TextColored(ImVec4(.45f, 1.f, .55f, 1.f), "เปลี่ยนในเกมแล้ว %d รูป  (ถนนที่หาเจอเอง %d · จดเอง %d)", g_live, g_autoRoad ? autoN : 0, marked);
 		ImGui::TextDisabled("ที่ที่ยังไม่โหลด จะเปลี่ยนเองตอนขับไปถึง · เจอรูปที่ไม่ใช่ถนนโดนเปลี่ยน ดูวิธีแก้ด้านล่าง");
 	}
@@ -1005,11 +1124,18 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);
 		reshade::register_event<reshade::addon_event::present>(on_present);
 		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
+		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
 	}
 	case DLL_PROCESS_DETACH:
 		reshade::unregister_addon(mod);
+		{ // ปกติหยุดเธรดไปแล้วตอนปิดการ์ดจอ · ถ้ายังค้าง ห้ามรอใน DllMain (ค้าง) ปล่อยไป ไม่งั้นโปรแกรมปิดแบบพัง
+			std::lock_guard<std::mutex> lock(g_cacheMtx);
+			g_stop = true;
+		}
+		g_cv.notify_all();
+		if (g_worker.joinable()) g_worker.detach();
 		break;
 	}
 	return TRUE;
