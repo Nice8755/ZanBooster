@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.40",
-    "sha256": "de89d879092b0b0553042058529a3da526ae0400f1ae89a672f2fe55923d27d3",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/0abf877c1c5340f60c8cdc581d951aa3af10e11e/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เลือกประเทศ/แบบถนนแล้วเปลี่ยนในเกมทันที · แท็บ Zan เมนู ZanGrade ZanQV ZanNVE และชื่อพรีเซ็ต Zan เป็นภาษาไทย"
+    "version": "4.20.41",
+    "sha256": "9c227151a7558336bbe8d3b8ffa07414bf0801298b6cb5ebe191560393d6f554",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/7bf0e2dac0f313b56a3de10081ac614ec5cb3ac9/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ถนนทั้งเมืองเปลี่ยนให้เอง · ชี้รูปแล้วเห็นเป็นสีชมพูในเกม"
   },
   "vip": {
     "version": "4.20.31",
