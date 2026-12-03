@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.51",
-    "sha256": "8e6c60f1664200b56ab755e0482eb9c4391350d0e1fe34f62778f72064fe2cc6",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ca9696dd2eae479be55156bbaea436a420f9d85b/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ผมไม่เปลี่ยนสี เมฆไม่เป็นแผ่น ถนน/ใบไม้เปลี่ยนครบขึ้น"
+    "version": "4.20.53",
+    "sha256": "2bfcd4e85230cecfe5499e0f0821fc14b29cc2a9771e1113ba63d8ce7425128e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f1c2b48a3d9dccf1f4368bb0614c5e963a513591/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: แก้ถนนไม่เปลี่ยน + พรีเซ็ต Zan นุ่มฟุ้งมีหมอก"
   },
   "vip": {
     "version": "4.20.31",
