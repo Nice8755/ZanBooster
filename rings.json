@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.57",
-    "sha256": "95d5e3041782a9f60ef34c9d4bf64243ffa1427eedfae444d0aeb66259e484e9",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/e1f7e012a56d86c95beddfc03527fe37137663c0/ZanBooster.exe",
-    "notes": "Power Plan: ไม่เตือนค่าหายผิด ๆ"
+    "version": "4.20.58",
+    "sha256": "08183f10c3036ced5b863e08edb5e77e2dc2314060eb5547c5941e49436920d9",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3e8ce8974a5324df6ddb2e41fa14a3cfbcc7a708/ZanBooster.exe",
+    "notes": "โหมดเล่นเกมใช้ได้ทุกเกม + หน้าวัดเร็วขึ้น + Power Plan ไม่เตือนผิด"
   },
   "vip": {
     "version": "4.20.56",
