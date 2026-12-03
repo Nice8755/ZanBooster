@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.36",
-    "sha256": "05dc4257b3e1d034b5416b6a6ea13f759dd80cc63c2cdb9f2bd4413add0a8537",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3d7fa3dfb9220e2ae8791e51b22ea10fa152507f/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ทางเดิน 7 ประเทศ ชุดประเทศกดปุ่มเดียว เลือกจากโปรแกรมได้ · จัดหน้า ReShade"
+    "version": "4.20.37",
+    "sha256": "48340762a07bf3cfc71f970961c66a56ae5e686df9b940bb60717c34767e660b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/972084eff07556c570431374ed9f75ad249c4b93/ZanBooster.exe",
+    "notes": "พรีเซ็ต Zan 5 โทนขึ้นในรายการพรีเซ็ตของ ReShade · ตัวเสริม Zan เปิดหารูปให้เองจนกว่าจะจด บอกขั้นตอนชัดขึ้น"
   },
   "vip": {
     "version": "4.20.31",
