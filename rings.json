@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.37",
-    "sha256": "48340762a07bf3cfc71f970961c66a56ae5e686df9b940bb60717c34767e660b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/972084eff07556c570431374ed9f75ad249c4b93/ZanBooster.exe",
-    "notes": "พรีเซ็ต Zan 5 โทนขึ้นในรายการพรีเซ็ตของ ReShade · ตัวเสริม Zan เปิดหารูปให้เองจนกว่าจะจด บอกขั้นตอนชัดขึ้น"
+    "version": "4.20.38",
+    "sha256": "946aaec03b0f15c7d6c0d7092ab6a235b752bab747d5cd19bfe664b2c91d248f",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5ed65611ebe9298232c07f301d258be718ad3d98/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: หารูปถนนง่ายขึ้น โชว์พื้นสีเทาก่อน ชี้เมาส์เห็นรูปใหญ่"
   },
   "vip": {
     "version": "4.20.31",
