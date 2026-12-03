@@ -1,0 +1,78 @@
+package main
+
+// zanaddon.go (4.20.33): ตัวเสริม Zan ของ ReShade (แท็บ "Zan" ในเมนู ReShade) · Premium · ลูกค้ากดใช้/ไม่ใช้เอง
+// ใช้ = เขียน Zan.addon64 ลงโฟลเดอร์ plugins ข้าง ReShade · ไม่ใช้ = ลบออก (เกมกลับเป็นเหมือนเดิม)
+// ตัวไฟล์สร้างจาก addon/zan.cpp ตอน build (tools/build-addon.ps1) ฝังมากับ exe
+
+import (
+	"bytes"
+	"embed"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+//go:embed assets/addon
+var addonFS embed.FS
+
+const zanAddonFile = "Zan.addon64"
+
+func zanAddonBytes() []byte {
+	b, _ := addonFS.ReadFile("assets/addon/zan.addon64")
+	return b
+}
+
+func zanAddonPath(plugins string) string { return filepath.Join(plugins, zanAddonFile) }
+
+// zanAddonRefresh: โปรแกรมอัปเดตแล้วตัวเสริมเปลี่ยน → เขียนตัวใหม่ทับ (เฉพาะตอนเกมปิด)
+func zanAddonRefresh(plugins string) {
+	f := zanAddonPath(plugins)
+	if !fileExists(f) || fivemRunningAny() {
+		return
+	}
+	if nb := zanAddonBytes(); len(nb) > 0 {
+		if ob, err := os.ReadFile(f); err == nil && !bytes.Equal(ob, nb) {
+			_ = os.WriteFile(f, nb, 0o644)
+		}
+	}
+}
+
+func (a *app) zanAddon(dir string, on bool) reshadeState {
+	if !licGet().Premium {
+		return reshadeState{Msg: "ตัวเสริม Zan เป็นฟีเจอร์พรีเมียม"}
+	}
+	if dir == "" || !dirExists(filepath.Join(dir, "FiveM.app")) {
+		return reshadeState{Msg: "ยังไม่เจอโฟลเดอร์ FiveM ตั้งในแท็บเครื่องมือก่อน"}
+	}
+	if fivemRunningAny() {
+		return reshadeState{Msg: "ปิด FiveM ก่อน แล้วกดใหม่"}
+	}
+	_, plugins, _ := reshadePaths(dir)
+	f := zanAddonPath(plugins)
+	if on {
+		st := a.reshadeStatus(dir)
+		if !st.Installed {
+			return reshadeState{Msg: "ยังไม่ได้ติดตั้ง ReShade กดปุ่ม \"พร้อมใช้พรีเซ็ต\" ก่อน"}
+		}
+		if !strings.EqualFold(st.Kind, "Addon") {
+			return reshadeState{Msg: "ReShade ในเครื่องเป็นตัวที่ใช้ตัวเสริมไม่ได้ กด \"ติดตั้ง ReShade\" ใหม่ (ปิดเกมก่อน)"}
+		}
+		b := zanAddonBytes()
+		if len(b) == 0 {
+			return reshadeState{Msg: "โปรแกรมรุ่นนี้ไม่มีตัวเสริม Zan"}
+		}
+		if err := os.WriteFile(f, b, 0o644); err != nil {
+			return reshadeState{Msg: "เขียนตัวเสริมไม่ได้: " + err.Error()}
+		}
+	} else if fileExists(f) {
+		if err := os.Remove(f); err != nil {
+			return reshadeState{Msg: "ลบตัวเสริมไม่ได้: " + err.Error()}
+		}
+	}
+	st := a.reshadeStatus(dir)
+	st.OK, st.Msg = true, "addon:off"
+	if on {
+		st.Msg = "addon:on"
+	}
+	return st
+}

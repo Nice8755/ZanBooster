@@ -16,6 +16,9 @@ $ui = $ui.Substring(0, $a) + "if (!NATIVE) {" + $ui.Substring($b + 1)
 Copy-Item (Join-Path $root 'recovered\engine.ps1') (Join-Path $app 'engine.ps1') -Force
 "ui.html: $($utf8.GetByteCount($ui)) bytes (no size limit in the new exe)"
 
+# ตัวเสริม Zan ของ ReShade (C++) ใส่เข้า exe
+& (Join-Path $PSScriptRoot 'build-addon.ps1')
+
 $env:GOOS = 'windows'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
 $hook = "$env:REPORT_WEBHOOK".Trim()
 if (-not $hook) { 'REPORT_WEBHOOK secret is not set: the report button will say it cannot send' }

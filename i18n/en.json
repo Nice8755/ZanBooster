@@ -1,4 +1,11 @@
 {
+"ตัวเสริม Zan": "Zan add-on",
+"เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home) · ขั้นทดลอง: ตอนนี้มีตัวจดพื้นผิว ภาพในเกมยังไม่เปลี่ยน": "Adds a Zan tab to the ReShade menu (press Home in game) · Test stage: texture finder only, the game picture does not change yet",
+"ไม่ใช้": "Off",
+"ใช้ตัวเสริม Zan": "Use the Zan add-on",
+"บางเซิร์ฟไม่อนุญาตตัวเสริม ReShade เช็กกฎเซิร์ฟก่อนใช้": "Some servers do not allow ReShade add-ons. Check the server rules first",
+"ใส่ตัวเสริม Zan แล้ว เข้าเกมกด Home ดูแท็บ Zan": "Zan add-on added. In game press Home and open the Zan tab",
+"ถอดตัวเสริม Zan แล้ว": "Zan add-on removed",
 "ยังไม่ได้ติดตั้ง ReShade กดปุ่ม \"พร้อมใช้พรีเซ็ต\" ให้โปรแกรมลงให้": "ReShade is not installed. Press \"Ready to use preset\" to install it",
 "ReShade ในเครื่องไม่ได้ลงผ่าน Zan Booster กดปุ่ม \"พร้อมใช้พรีเซ็ต\" ให้โปรแกรมลงให้ (ปิดเกมก่อน)": "This ReShade was not installed by Zan Booster. Press \"Ready to use preset\" to install it (close the game first)",
 "ติดตั้ง ReShade ของ Zan Booster ทับตัวเดิม (ครั้งแรกใช้เวลาสักครู่)...": "Installing Zan Booster ReShade over the old one (takes a moment the first time)...",

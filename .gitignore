@@ -1,3 +1,4 @@
 /ZanBooster.exe
 *.exe.new
 *.exe.old
+app/assets/addon/*.addon64

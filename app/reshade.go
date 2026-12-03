@@ -136,6 +136,7 @@ type reshadeState struct {
 	My        []myPreset `json:"my,omitempty"`
 	DN        string     `json:"dn,omitempty"`
 	Hud       bool       `json:"hud,omitempty"`
+	Addon     bool       `json:"addon,omitempty"` // 4.20.33 ตัวเสริม Zan อยู่ในเครื่อง
 }
 
 var (
@@ -167,6 +168,8 @@ func (a *app) reshadeStatus(dir string) reshadeState {
 	if b, err := os.ReadFile(filepath.Join(plugins, "ReShade.zankind")); err == nil {
 		st.Kind = strings.TrimSpace(string(b))
 	}
+	zanAddonRefresh(plugins)
+	st.Addon = fileExists(zanAddonPath(plugins))
 	if !fivemRunningAny() {
 		if id, fixed := reshadeFixAck(dir); fixed {
 			st.Fixed = true
@@ -330,6 +333,7 @@ func (a *app) reshadeRemove(dir string) reshadeState {
 	}
 	os.Remove(filepath.Join(plugins, "ReShade.zanver"))
 	os.Remove(filepath.Join(plugins, "ReShade.zankind"))
+	os.Remove(zanAddonPath(plugins)) // ถอด ReShade = ถอดตัวเสริม Zan ด้วย
 	writeIni(cfx, "Addons", "ReShade5", "")
 	return a.reshadeStatus(dir)
 }
@@ -1276,6 +1280,8 @@ func (a *app) reshadeAsync(op, dir string, reqID int) bool {
 			r = a.zanReset(dir)
 		case strings.HasPrefix(op, "zanlight:"):
 			r = a.zanSetLight(dir, op[9:])
+		case op == "addon:on" || op == "addon:off":
+			r = a.zanAddon(dir, op == "addon:on")
 		case strings.HasPrefix(op, "zancustom:"):
 			r = a.zanCustom(dir, op[10:])
 		case strings.HasPrefix(op, "zan:"):
