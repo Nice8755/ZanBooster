@@ -29,6 +29,7 @@
 #include <vector>
 #include <string>
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include "zan_road.hpp"
 
@@ -198,6 +199,7 @@ float g_roadDark = 0;
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
 float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, {}, {}, {} }; // 4.20.43 สีที่หมุนวงล้อเลือก (ใบไม้ หญ้า)
 uint64_t g_colorDirty = 0; // เวลาที่หมุนวงล้อสีล่าสุด (0 = ไม่ได้หมุน)
+uint64_t g_changeAt = 0;   // 4.20.45 เวลาที่กดเปลี่ยนล่าสุด (โชว์หลอดโหลด)
 
 inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
@@ -458,6 +460,7 @@ bool g_stop = false;
 std::vector<std::thread> g_workers; // 4.20.43 หลายเธรด (ความสำคัญต่ำ) ถนนขึ้นเร็วขึ้น
 std::atomic<uint64_t> g_styleGen{ 1 }; // เปลี่ยนแบบ = งานเก่าที่ยังไม่ได้ทำ ทิ้งได้
 std::atomic<int> g_jobsLeft{ 0 };
+std::atomic<int> g_jobsTotal{ 0 }, g_jobsBusy{ 0 }; // 4.20.45 หลอดโหลด: งานทั้งหมดรอบนี้ / ที่กำลังทำ
 
 uint64_t cache_key(uint64_t hash, uint64_t sig) { return hash ^ (sig * 0x9E3779B97F4A7C15ull) ^ (sig >> 29); }
 
@@ -479,6 +482,7 @@ void worker_main()
 			if (g_stop) return;
 			j = std::move(g_jobs.front());
 			g_jobs.pop_front();
+			++g_jobsBusy;
 		}
 		std::shared_ptr<sub_bufs> out;
 		if (j.styleGen == g_styleGen.load()) { // แบบยังเป็นแบบนี้อยู่ไหม (กดสลับประเทศเร็ว ๆ ไม่ต้องทำของเก่า)
@@ -487,6 +491,7 @@ void worker_main()
 		}
 		std::lock_guard<std::mutex> lock(g_cacheMtx);
 		g_jobKeys.erase(j.key);
+		--g_jobsBusy;
 		g_jobsLeft = int(g_jobs.size());
 		if (!out) continue;
 		size_t b = 0;
@@ -513,6 +518,7 @@ void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &
 	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(1u, std::min(3u, hc / 4)); for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
 	g_jobKeys.insert(key);
 	g_jobs.push_back({ key, g_styleGen.load(), o, q });
+	++g_jobsTotal;
 	g_jobsLeft = int(g_jobs.size());
 	g_cv.notify_one();
 }
@@ -687,7 +693,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		const bool big = d.texture.width >= 512 && d.texture.height >= 512;
 		// เก็บต้นฉบับ: รูปที่จด/ที่หาเจอเอง (เปลี่ยนแบบระหว่างเล่นได้) + รูปใหญ่ทุกรูปตอนเปิดหารูป (ชี้ดูสีชมพู/จดแล้วเปลี่ยนทันที)
 		// รูปที่ต้องเปลี่ยนอยู่แล้ว (sig) ได้เกินอีกครึ่ง ไม่งั้นลาย Zan ที่ยังไม่ได้ทำจะค้างเป็นรูปเดิม
-		const size_t cap = sig != 0 ? g_origCap + g_origCap / 2 : g_origCap;
+		const size_t cap = sig != 0 || autoKind != 0 ? g_origCap + g_origCap / 2 : g_origCap; // 4.20.45 ที่หาเจอเอง (ใบไม้ด้วย) ได้ที่ก่อน → เปลี่ยนสีครบทุกต้น
 		hold = full && (g_marks.count(hash) != 0 || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
 	}
 	if (!hold && sig == 0) return false;
@@ -858,12 +864,12 @@ void world_load()
 
 void changed() // เรียกตอนถือ g_mtx · เฟรมถัดไปเปลี่ยนรูปในเกมให้เอง
 {
-	lut_build(); world_save(); ++g_gen;
+	lut_build(); world_save(); ++g_gen; g_changeAt = GetTickCount64();
 	// 4.20.43 ทิ้งงานของแบบเก่าที่ยังไม่ได้ทำ (กดสลับหลายประเทศติด ๆ กัน → ทำแค่แบบล่าสุด ถนนขึ้นเร็ว)
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
 	++g_styleGen;
 	g_jobs.clear(); g_jobKeys.clear();
-	g_jobsLeft = 0;
+	g_jobsLeft = 0; g_jobsTotal = 0;
 }
 
 // ปุ่มเลือกแบบ: เลือกอยู่ = สีทอง
@@ -877,6 +883,53 @@ bool pick_button(const char *label, bool on, float w)
 	const bool r = ImGui::Button(label, ImVec2(w, 0));
 	if (on) ImGui::PopStyleColor(3);
 	return r;
+}
+
+// 4.20.45 หลอดโหลดสวย ๆ: ทอง ไล่สี มีแถบแสงวิ่ง จุดเรืองแสงที่ปลาย · เสร็จแล้วเป็นสีเขียว
+void fancy_bar(float frac, bool done)
+{
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const ImVec2 p = ImGui::GetCursorScreenPos();
+	const float w = std::max(120.f, std::min(ImGui::GetContentRegionAvail().x, 460.f)), h = 20.f, r = h * .5f;
+	const float t = float(ImGui::GetTime());
+	ImGui::Dummy(ImVec2(w, h + 6));
+	const ImVec2 q(p.x + w, p.y + h);
+	// ราง
+	dl->AddRectFilled(p, q, IM_COL32(16, 14, 10, 235), r);
+	dl->AddRect(p, q, done ? IM_COL32(90, 230, 140, 140) : IM_COL32(255, 205, 90, 110), r, 0, 1.f);
+	// ส่วนที่เต็ม
+	const float fw = std::max(h, w * frac);
+	const ImVec2 f(p.x + fw, q.y);
+	const ImU32 a = done ? IM_COL32(40, 170, 90, 255) : IM_COL32(190, 120, 20, 255);
+	const ImU32 b = done ? IM_COL32(120, 255, 170, 255) : IM_COL32(255, 220, 100, 255);
+	dl->AddRectFilled(p, f, a, r);
+	dl->PushClipRect(ImVec2(p.x + 2, p.y), ImVec2(f.x - 2, f.y), true);
+	dl->AddRectFilledMultiColor(ImVec2(p.x + r * .6f, p.y + 1), ImVec2(f.x - r * .6f, f.y - 1), a, b, b, a);
+	// แถบแสงเฉียงวิ่ง
+	const float gap = 16.f, off = std::fmod(t * 38.f, gap);
+	for (float x = p.x - h + off; x < f.x; x += gap)
+		dl->AddQuadFilled(ImVec2(x, f.y), ImVec2(x + 6, f.y), ImVec2(x + 6 + h * .6f, p.y), ImVec2(x + h * .6f, p.y), IM_COL32(255, 255, 255, done ? 18 : 34));
+	// ประกายใหญ่วิ่งผ่าน
+	const float sx = p.x + std::fmod(t * 160.f, fw + 120.f) - 60.f;
+	dl->AddRectFilledMultiColor(ImVec2(sx - 30, p.y), ImVec2(sx, f.y), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 70), IM_COL32(255, 255, 255, 70), IM_COL32(255, 255, 255, 0));
+	dl->AddRectFilledMultiColor(ImVec2(sx, p.y), ImVec2(sx + 30, f.y), IM_COL32(255, 255, 255, 70), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 70));
+	// เงาสว่างด้านบน
+	dl->AddRectFilled(ImVec2(p.x, p.y + 1), ImVec2(f.x, p.y + h * .42f), IM_COL32(255, 255, 255, 28), r, ImDrawFlags_RoundCornersTop);
+	dl->PopClipRect();
+	// จุดเรืองแสงที่ปลาย (เต้นเบา ๆ)
+	if (!done) {
+		const float pulse = .5f + .5f * std::sin(t * 6.f);
+		dl->AddCircleFilled(ImVec2(f.x - r, p.y + r), r * (1.1f + .35f * pulse), IM_COL32(255, 220, 110, int(40 + 50 * pulse)), 24);
+		dl->AddCircleFilled(ImVec2(f.x - r, p.y + r), r * .45f, IM_COL32(255, 250, 220, 230), 16);
+	}
+	// ข้อความกลางหลอด
+	char txt[64];
+	if (done) snprintf(txt, sizeof(txt), "เปลี่ยนเสร็จแล้ว");
+	else snprintf(txt, sizeof(txt), "กำลังเปลี่ยน  %d%%", int(frac * 100 + .5f));
+	const ImVec2 ts = ImGui::CalcTextSize(txt);
+	const ImVec2 tp(p.x + (w - ts.x) * .5f, p.y + (h - ts.y) * .5f);
+	dl->AddText(ImVec2(tp.x + 1, tp.y + 1), IM_COL32(0, 0, 0, 200), txt);
+	dl->AddText(tp, IM_COL32(255, 255, 255, 255), txt);
 }
 
 // เมนูแท็บ Zan ส่วนแต่งพื้นผิว (เรียกตอนถือ g_mtx)
@@ -925,8 +978,7 @@ void draw_world()
 				const char *items[16]; const int n = std::min(KSTY[k].n, 16);
 				for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
 				char label[96];
-				if (autoCnt[k] > 0) snprintf(label, sizeof(label), "%s (หาเจอ %d · จดไว้ %d รูป)", KINDS_TH[k], autoCnt[k], cnt[k]);
-				else snprintf(label, sizeof(label), "%s (จดไว้ %d รูป)", KINDS_TH[k], cnt[k]);
+				snprintf(label, sizeof(label), "%s", KINDS_TH[k]); // 4.20.45 ไม่โชว์จำนวนรูป
 				ImGui::SetNextItemWidth(220);
 				ch |= ImGui::Combo(label, &g_style[k], items, n, -1);
 				if (g_style[k] > 0) {
@@ -949,18 +1001,28 @@ void draw_world()
 	// หมุนสีอยู่ = รอให้หยุดหมุนแป๊บนึงค่อยเปลี่ยนในเกม (ไม่ทำใหม่ทุกเฟรมที่ลาก)
 	if (g_colorDirty != 0 && GetTickCount64() - g_colorDirty > 250) { g_colorDirty = 0; ch = true; }
 
-	// สถานะ บอกตรง ๆ ว่าเกิดอะไรขึ้น
 	const int marked = cnt[1] + cnt[2] + cnt[3] + cnt[4] + cnt[5] + cnt[6] + cnt[7];
+	// 4.20.45 สถานะ = หลอดโหลดมีอนิเมชัน (ไม่โชว์จำนวนรูป)
 	if (!g_world) {
 		ImGui::TextDisabled("ปิดอยู่ = ทุกอย่างเป็นของเกมเดิม");
-	} else if (marked == 0 && autoN == 0) {
-		ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ยังไม่เจอรูปถนน");
-		ImGui::TextWrapped("ขับไปที่อื่นหรือเข้าเซิร์ฟใหม่ ให้เกมโหลดถนน ตัวเสริมจะหาและเปลี่ยนให้เอง");
 	} else {
-		if (g_jobsLeft.load() > 0) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยนเบื้องหลัง เหลือ %d รูป (เล่นต่อได้เลย)", g_jobsLeft.load());
-		else if (g_scan || g_doneGen != g_gen) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยน...");
-		else ImGui::TextColored(ImVec4(.45f, 1.f, .55f, 1.f), "เปลี่ยนในเกมแล้ว %d รูป  (หาเจอเอง: ถนน %d · ใบไม้ %d · หญ้า %d · จดเอง %d)", g_live, g_autoRoad ? autoCnt[1] : 0, g_autoTree ? autoCnt[3] : 0, g_autoTree ? autoCnt[4] : 0, marked);
-		ImGui::TextDisabled("ที่ที่ยังไม่โหลด จะเปลี่ยนเองตอนขับไปถึง · เจอรูปที่ไม่ควรเปลี่ยน ดูวิธีแก้ด้านล่าง");
+		const int total = g_jobsTotal.load(), left = g_jobsLeft.load() + std::max(0, g_jobsBusy.load());
+		const bool busy = left > 0 || ((g_scan || g_doneGen != g_gen) && GetTickCount64() - g_changeAt < 20000); // แค่โหลดรูปใหม่ตอนขับ ไม่ต้องโชว์หลอด
+		static double doneAt = -10; static bool showing = false;
+		const double now = ImGui::GetTime();
+		if (busy) {
+			float frac = left == 0 ? .98f : total > 0 ? 1.f - float(left) / float(std::max(total, left)) : .1f;
+			frac = std::max(.04f, std::min(frac, left == 0 ? .98f : .95f));
+			fancy_bar(frac, false);
+			doneAt = now; showing = true;
+		} else if (showing && now - doneAt < 1.6) {
+			fancy_bar(1.f, true); // เสร็จ: หลอดเต็มสีเขียวแป๊บนึงแล้วหายไป
+			g_jobsTotal = 0;
+		} else {
+			g_jobsTotal = 0;
+			showing = false;
+			if (marked == 0 && autoN == 0) ImGui::TextDisabled("ขับไปรอบ ๆ สักพัก ตัวเสริมจะเปลี่ยนให้เอง");
+		}
 	}
 	if (ch) changed();
 	ImGui::Spacing();
@@ -1021,7 +1083,9 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
 	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .07 && W >= 256 && H >= 256 && bc && !alpha && seam(true) && seam(false)) return 4;
 	if (sat < .09 && L > .1 && L < .75) return 1;
-	if (g > r + .03 && g > b + .06 && sat > .07 && W >= 256 && H >= 256) return alpha ? 5 : 6; // 4.20.43 ใบไม้ / หญ้าทั้งเมือง
+	// 4.20.45 ใบไม้: รวมปาล์ม/ใบเขียวอมเหลือง (เขียวพอ ๆ กับแดง) ที่มีจุดโปร่งใส · หญ้า: เขียวชัด ทึบ
+	if (alpha && g > b + .04 && g >= r - .03 && sat > .06 && L < .7 && W >= 128 && H >= 128) return 5;
+	if (g > r + .03 && g > b + .06 && sat > .07 && W >= 256 && H >= 256) return alpha ? 5 : 6;
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
 	return 0;
 }
@@ -1088,7 +1152,8 @@ void draw_overlay(effect_runtime *rt)
 
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
 	draw_world();
-	ImGui::SeparatorText("ตรวจ / แก้ว่ารูปไหนเป็นถนน");
+	ImGui::Spacing();
+	if (!ImGui::CollapsingHeader("ขั้นสูง: แก้จุดที่เปลี่ยนผิด", 0)) return; // 4.20.45 ซ่อนเรื่องรูปไว้ เปิดเมื่ออยากแก้เท่านั้น
 
 	if (ImGui::Checkbox("แสดงรูปในเกม", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
@@ -1098,7 +1163,7 @@ void draw_overlay(effect_runtime *rt)
 		}
 	}
 	ImGui::SameLine();
-	ImGui::TextDisabled("เจอ %u รูป  |  จดแล้ว %u รูป", unsigned(g_tex.size()), unsigned(g_marks.size()));
+	ImGui::TextDisabled("ชี้รูป = ส่วนนั้นในเกมเป็นสีชมพู");
 	if (!g_record) {
 		ImGui::TextWrapped("ใช้เมื่อมีของที่ไม่ใช่ถนนโดนเปลี่ยน หรืออยากเปลี่ยนทางเดิน/ต้นไม้ด้วย: เปิด \"แสดงรูปในเกม\" แล้วขับไปที่ใหม่ให้เกมโหลดรูป");
 		return;
