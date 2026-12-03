@@ -112,11 +112,12 @@ inline void make_surface(const surf &S, uint32_t w, uint32_t h, std::vector<floa
 			const uint32_t sx = uint32_t(u * csx) % csx, sy = uint32_t(v * csy) % csy;
 			const float st = rnd(sx, sy, seed + 7) > 1 - S.stones ? sstep(.2f, .9f, rnd(sx, sy, seed + 8)) : 0;
 			// รอยใหญ่ของถนนเดิม (คราบล้อ แสงเงาที่อบไว้)
-			const float ratio = std::min(1.6f, std::max(.55f, lowAt(u, v) / avg));
+			// 4.20.43 ถนน: ไม่เก็บอะไรของเดิม (เดิมเก็บทางม้าลาย/เส้นขาว/รอยสว่างไว้ → ยังเห็นถนนเดิมเป็นแถบขาว) · ทางเดิน: เก็บร่องรอยต่อแผ่นเหมือนเดิม
+			const bool walk = S.joints > 0;
+			const float ratio = walk ? std::min(1.6f, std::max(.55f, lowAt(u, v) / avg)) : std::min(1.15f, std::max(.85f, lowAt(u, v) / avg));
 			const float lay = 1 + (ratio - 1) * S.keep;
-			// เส้นจราจร/ทางม้าลาย: สว่างกว่าถนนเฉลี่ยมาก → ใช้ของเดิม · ทางเดิน: ร่องรอยต่อแผ่น (มืดกว่ารอบ ๆ มาก) → ใช้ของเดิม
 			const float lo = std::max(.01f, lowAt(u, v));
-			const float mk = std::max(sstep(avg * 1.55f + .05f, avg * 2.1f + .1f, L), S.joints * sstep(.22f, .42f, (lo - L) / lo));
+			const float mk = walk ? std::max(sstep(avg * 1.55f + .05f, avg * 2.1f + .1f, L), S.joints * sstep(.22f, .42f, (lo - L) / lo)) : 0.f;
 			const float k = lay * (1 + S.grain * g) * (1 + S.blotch * bl) * (1 - .22f * pz);
 			for (int c = 0; c < 3; ++c) {
 				float nc = S.base[c] * k;
@@ -203,15 +204,24 @@ inline void decode(const uint8_t *d, uint32_t pitch, uint32_t w, uint32_t h, fmt
 }
 
 // เขียนชั้น mip m (ย่อจากชั้นเต็มแบบเฉลี่ย) ลงข้อมูลเดิมของชั้นนั้น · เก็บช่องโปร่งใสเดิมไว้ (อัลฟา BC2/BC3 และบล็อก BC1 ที่มีจุดโปร่งใส)
-inline void encode_mip(const std::vector<float> &full, uint32_t w, uint32_t h, uint32_t m, uint8_t *d, uint32_t pitch, fmt f)
+// 4.20.43 ย่อครึ่ง (ชั้นถัดไป) จากชั้นก่อนหน้า · เดิมย่อทุกชั้นจากชั้นเต็ม = ทำงานซ้ำ ~10 เท่า (ถนนขึ้นช้า)
+inline void half(const std::vector<float> &a, uint32_t w, uint32_t h, std::vector<float> &o)
 {
-	const uint32_t mw = std::max(1u, w >> m), mh = std::max(1u, h >> m), s = 1u << m;
-	auto at = [&](uint32_t x, uint32_t y, float *o) {
-		o[0] = o[1] = o[2] = 0; uint32_t cnt = 0;
-		for (uint32_t yy = y * s; yy < std::min(h, y * s + s); ++yy)
-			for (uint32_t xx = x * s; xx < std::min(w, x * s + s); ++xx) { const float *p = &full[(size_t(yy) * w + xx) * 4]; o[0] += p[0]; o[1] += p[1]; o[2] += p[2]; ++cnt; }
-		if (cnt) { o[0] /= cnt; o[1] /= cnt; o[2] /= cnt; }
-	};
+	const uint32_t nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+	o.assign(size_t(nw) * nh * 4, 1.f);
+	for (uint32_t y = 0; y < nh; ++y)
+		for (uint32_t x = 0; x < nw; ++x) {
+			const uint32_t x0 = std::min(w - 1, x * 2), x1 = std::min(w - 1, x * 2 + 1), y0 = std::min(h - 1, y * 2), y1 = std::min(h - 1, y * 2 + 1);
+			float *q = &o[(size_t(y) * nw + x) * 4];
+			for (int c = 0; c < 3; ++c)
+				q[c] = (a[(size_t(y0) * w + x0) * 4 + c] + a[(size_t(y0) * w + x1) * 4 + c] + a[(size_t(y1) * w + x0) * 4 + c] + a[(size_t(y1) * w + x1) * 4 + c]) * .25f;
+		}
+}
+
+// เขียนชั้นหนึ่งจากรูปขนาดเท่าชั้นนั้น (lv = mw x mh)
+inline void encode_mip(const std::vector<float> &lv, uint32_t mw, uint32_t mh, uint8_t *d, uint32_t pitch, fmt f)
+{
+	auto at = [&](uint32_t x, uint32_t y, float *o) { const float *p = &lv[(size_t(y) * mw + x) * 4]; o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; };
 	if (f == fmt::bc1 || f == fmt::bc23) {
 		const uint32_t bs = f == fmt::bc1 ? 8 : 16, off = f == fmt::bc1 ? 0 : 8;
 		float blk[16][4], tmp[16][4];
