@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.54",
-    "sha256": "f74e7574ce04c423f391c89fab862244afc22dc5c7e4173f175422778d228d1b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ee6910f1bc114a87c5a0efd0428986d15daaa4c8/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: หน้าจดถนน + โหมดแม่นแบบม็อด"
+    "version": "4.20.55",
+    "sha256": "7eb6a8bb032005ff48640fa3809a6ce4df6ab4708d20495501a31cc66036bad9",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a8f61f5edf9316b9991a10248b4cc4852b334205/ZanBooster.exe",
+    "notes": "ตั้งค่าการ์ดแลน: การ์ดที่ไม่มีค่าให้ปรับไม่ขึ้นพลาดแล้ว"
   },
   "vip": {
     "version": "4.20.31",
