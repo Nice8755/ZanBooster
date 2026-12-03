@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.35",
-    "sha256": "5260071d632c37fb3960a5644ee6c3dd503e66437b1bdee9f43c73e73c6be805",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b84288209ed447bf986ea1f8e90bb5cb9473673f/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: พื้นผิวถนนของ Zan 7 แบบ"
+    "version": "4.20.36",
+    "sha256": "05dc4257b3e1d034b5416b6a6ea13f759dd80cc63c2cdb9f2bd4413add0a8537",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3d7fa3dfb9220e2ae8791e51b22ea10fa152507f/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ทางเดิน 7 ประเทศ ชุดประเทศกดปุ่มเดียว เลือกจากโปรแกรมได้ · จัดหน้า ReShade"
   },
   "vip": {
     "version": "4.20.31",
