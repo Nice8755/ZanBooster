@@ -9,9 +9,9 @@
     "notes": "แก้ Defender ไม่ให้เขียนไฟล์ engine"
   },
   "vip": {
-    "version": "4.20.29",
-    "sha256": "8f595944930c74e7730b323abb7ba33815f8a8532276bd5cf4785d856e5795f0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/115e2d4226f2ce553218b66ab3aa8cd1fdb73803/ZanBooster.exe",
-    "notes": "ปรับภาพ FiveM ใช้ได้จริงทุกบัญชี · เปลี่ยนชื่อหน้า"
+    "version": "4.20.30",
+    "sha256": "71419e882c6c76dfc535003d305c10fe2aa9fb85d745b2cb6cecee24a132f86b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/7d5252a7c745db54916d3677432a6d92826f4932/ZanBooster.exe",
+    "notes": "แก้ด่วน: Defender ไม่ให้เขียนไฟล์ engine"
   }
 }
