@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.55",
-    "sha256": "7eb6a8bb032005ff48640fa3809a6ce4df6ab4708d20495501a31cc66036bad9",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a8f61f5edf9316b9991a10248b4cc4852b334205/ZanBooster.exe",
-    "notes": "ตั้งค่าการ์ดแลน: การ์ดที่ไม่มีค่าให้ปรับไม่ขึ้นพลาดแล้ว"
+    "version": "4.20.56",
+    "sha256": "5c64a93ce5d8f378047961777c1068b1f80d44207b6783ffdf4c7cabaa96db61",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c52c85114dc07dc1fa052cb3cf545ecd82657a84/ZanBooster.exe",
+    "notes": "ผลบูสต์: รอ CPU เย็นก่อนวัดหลังบูสต์"
   },
   "vip": {
     "version": "4.20.31",
