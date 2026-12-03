@@ -302,7 +302,11 @@ window.WL = (() => { let l = null; try { l = localStorage.getItem('zbWebLang'); 
   function start() {
     if (F) return; $('#dStart').textContent = 'กำลังโหลด...';
     F = document.createElement('iframe'); F.src = 'recovered/ui.html#demo'; F.title = 'Zan Booster ตัวทดลอง'; F.setAttribute('loading', 'eager');
-    F.onload = () => { fit(); setTimeout(() => { $('#fcover').remove(); setTheme(); setPage(); }, 4500); }; // รอหน้าโลโก้ของโปรแกรมเล่นจบ
+    F.onload = () => { fit(); setTimeout(() => { $('#fcover').remove(); setTheme(); setPage(); }, 1200); }; // ตัวทดลองข้ามหน้าโลโก้แล้ว รอแค่โหลดเสร็จ
+    // 4.20.31 เลื่อนผ่านตัวทดลองหรือสลับแท็บ = หยุดตัวทดลอง (ไม่กิน CPU) · กลับมาดู = ทำงานต่อ
+    const send = on => { try { F.contentWindow.postMessage({ zbDemo: on ? 'play' : 'pause' }, location.origin); } catch (e) { } F.style.display = on ? '' : 'none'; if (on) fit(); };
+    let seen = true; new IntersectionObserver(es => es.forEach(e => { seen = e.isIntersecting; send(seen && !document.hidden); }), { threshold: .05 }).observe($('#fwrap'));
+    document.addEventListener('visibilitychange', () => send(seen && !document.hidden));
     $('#fwrap').appendChild(F); fit();
   }
   $('#dStart').onclick = start;
