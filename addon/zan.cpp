@@ -462,7 +462,8 @@ struct orig_tex {
 	uint64_t baked = 0;  // แบบที่อยู่ในรูปของเกมเอง (แต่งตอนโหลด) · 0 = รูปเดิม
 	uint64_t shown = 0;  // แบบที่เห็นอยู่ตอนนี้ (baked หรือรูปที่สลับให้)
 	uint64_t gen = 0;    // ตรวจกับ g_gen ล่าสุดแล้วหรือยัง
-	bool gate = false;   // 4.20.51 ถนน/ทางเดินที่หาเจอเอง: สลับเฉพาะตอนวาดด้วยตัววาดพื้น (ไม่โดนเมฆ)
+	bool gate = false;   // 4.20.53 ทางเดิน/คอนกรีตที่หาเจอเอง: สลับเฉพาะตอนวาดด้วยตัววาดที่เคยวาดยางมะตอย (เมฆไม่โดน)
+	bool road = false;   // 4.20.53 ยางมะตอยที่หาเจอเอง: ใช้สอนว่าตัววาดไหนคือตัววาดพื้น (ยังเปลี่ยนทันทีเหมือนเดิม)
 	resource rep = { 0 }; // รูปที่สลับให้ (ของตัวเสริมเอง)
 	std::vector<std::pair<resource_view, resource_view_desc>> views; // มุมมองรูปที่เกมสร้าง
 	std::vector<std::pair<uint64_t, resource_view>> repViews;         // มุมมองของเกม -> มุมมองรูปที่สลับให้
@@ -646,7 +647,9 @@ thread_local uint64_t t_ps = 0;
 std::shared_mutex g_psMtx;
 std::unordered_map<uint64_t, std::vector<uint64_t>> g_psSeen; // ตัววาด -> รูปถนนที่เคยวาด (ไม่ซ้ำ)
 std::unordered_set<uint64_t> g_psOk;                          // ตัววาดที่วาดถนนมาแล้วหลายรูป = ตัววาดพื้น
-constexpr size_t PS_NEED = 6;
+constexpr size_t PS_NEED = 2; // 4.20.53 เคยวาดยางมะตอยต่างกัน 2 รูป = ตัววาดพื้น
+std::unordered_map<uint64_t, uint64_t> g_roadView; // มุมมองของเกมที่เป็นยางมะตอย -> รหัสรูป (ถือ g_repMtx)
+std::atomic<int> g_roadN{ 0 };
 
 void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 {
@@ -657,10 +660,10 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if (g_repN.load(std::memory_order_relaxed) == 0 || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
-	thread_local std::vector<uint64_t> learn;
+	thread_local std::vector<uint64_t> learn; // ยางมะตอยที่ตัววาดนี้วาด
 	const uint64_t ps = t_psCmd == cmd ? t_ps : 0;
 	learn.clear();
 	bool any = false;
@@ -669,18 +672,21 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		int psOk = -1; // -1 = ยังไม่ได้ดู
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
+			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
 			auto it = g_viewRep.find(v[i].handle);
 			if (it == g_viewRep.end()) continue;
 			if (it->second.gate) {
 				if (ps == 0) continue;
 				if (psOk < 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); psOk = g_psOk.count(ps) != 0 ? 1 : 0; }
-				if (psOk == 0) { learn.push_back(it->second.hash); continue; }
+				if (psOk == 0) continue;
 			}
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = it->second.v;
 		}
 	}
-	if (!learn.empty()) {
+	bool known = true;
+	if (!learn.empty()) { std::shared_lock<std::shared_mutex> l2(g_psMtx); known = g_psOk.count(ps) != 0; }
+	if (!known) {
 		std::unique_lock<std::shared_mutex> l2(g_psMtx);
 		if (g_psOk.count(ps) == 0) {
 			auto &seen = g_psSeen[ps];
@@ -759,6 +765,11 @@ void orig_forget(device *dev, uint64_t handle) // เรียกตอนถื
 	orig_tex &o = *it->second;
 	rep_drop(dev, o);
 	for (auto &v : o.views) g_viewOwner.erase(v.first.handle);
+	if (o.road && !o.views.empty()) {
+		std::unique_lock<std::shared_mutex> l2(g_repMtx);
+		for (auto &v : o.views) g_roadView.erase(v.first.handle);
+		g_roadN = int(g_roadView.size());
+	}
 	g_origBytes -= std::min(g_origBytes, o.bytes);
 	g_orig.erase(it);
 }
@@ -779,7 +790,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		s.p.push_back(static_cast<const uint8_t *>(init[i].data)); s.rp.push_back(init[i].row_pitch);
 		if (init[i].data == nullptr) full = false; else bytes += sub_size(d, init[i].row_pitch, i % levels);
 	}
-	style_req q; uint64_t sig; bool hold, gate;
+	style_req q; uint64_t sig; bool hold, gate, road;
 	{
 		std::lock_guard<std::mutex> lock(g_mtx);
 		const int autoKind = cat == 4 ? 1 : cat == 5 ? 3 : cat == 6 ? 4 : cat == 7 ? 8 : cat == 9 ? 9 : cat == 8 ? 2 : 0; // 4.20.46 + เส้นเลน ลูกศร ทางเดิน/คอนกรีต/อิฐ
@@ -790,14 +801,16 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// รูปที่ต้องเปลี่ยนอยู่แล้ว (sig) ได้เกินอีกครึ่ง ไม่งั้นลาย Zan ที่ยังไม่ได้ทำจะค้างเป็นรูปเดิม
 		const size_t cap = sig != 0 || autoKind != 0 ? g_origCap + g_origCap / 2 : g_origCap; // 4.20.45 ที่หาเจอเอง (ใบไม้ด้วย) ได้ที่ก่อน → เปลี่ยนสีครบทุกต้น
 		hold = full && (g_marks.count(hash) != 0 || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
-		gate = g_marks.count(hash) == 0 && (autoKind == 1 || autoKind == 2); // 4.20.51 ถนนที่หาเอง ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
+		// 4.20.53 เดิม (4.20.51) กั้นยางมะตอยด้วย → ในเกมจริงถนนไม่เปลี่ยนเลย · ตอนนี้กั้นแค่ทางเดิน/คอนกรีต (กลุ่มที่หน้าตาคล้ายรูปเมฆ)
+		road = g_marks.count(hash) == 0 && autoKind == 1;
+		gate = g_marks.count(hash) == 0 && autoKind == 2; // ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
 		if (gate) sig = 0;
 	}
 	if (!hold && sig == 0) return false;
 	std::shared_ptr<orig_tex> o;
 	if (hold) {
 		o = std::make_shared<orig_tex>();
-		o->desc = d; o->levels = levels; o->layers = layers; o->hash = hash; o->bytes = bytes; o->gate = gate;
+		o->desc = d; o->levels = levels; o->layers = layers; o->hash = hash; o->bytes = bytes; o->gate = gate; o->road = road;
 		o->data.resize(n); o->rp = s.rp;
 		for (uint32_t i = 0; i < n; ++i) o->data[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], i % levels));
 	}
@@ -879,6 +892,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 	if (it == g_orig.end()) return;
 	orig_tex &o = *it->second;
 	o.views.emplace_back(view, desc);
+	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView[view.handle] = o.hash; g_roadN = int(g_roadView.size()); }
 	g_viewOwner[view.handle] = res.handle;
 	if (o.rep.handle != 0) { // มีรูปที่สลับให้อยู่แล้ว → มุมมองใหม่ก็สลับด้วย
 		resource_view rv = { 0 };
@@ -904,6 +918,7 @@ void on_destroy_resource_view(device *dev, resource_view view)
 	if (oi == g_orig.end()) return;
 	orig_tex &o = *oi->second;
 	o.views.erase(std::remove_if(o.views.begin(), o.views.end(), [&](const auto &v) { return v.first.handle == view.handle; }), o.views.end());
+	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView.erase(view.handle); g_roadN = int(g_roadView.size()); }
 	for (auto r = o.repViews.begin(); r != o.repViews.end();) {
 		if (r->first != view.handle) { ++r; continue; }
 		{
