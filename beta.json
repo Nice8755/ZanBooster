@@ -1,6 +1,6 @@
 {
-  "version": "4.20.29",
-  "sha256": "8f595944930c74e7730b323abb7ba33815f8a8532276bd5cf4785d856e5795f0",
+  "version": "4.20.30",
+  "sha256": "71419e882c6c76dfc535003d305c10fe2aa9fb85d745b2cb6cecee24a132f86b",
   "file": "beta/ZanBooster.exe",
-  "notes": "ปรับภาพ FiveM ใช้ได้จริงทุกบัญชี · เปลี่ยนชื่อหน้า"
+  "notes": "แก้ด่วน: Defender ไม่ให้เขียนไฟล์ engine"
 }
