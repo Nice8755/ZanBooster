@@ -418,7 +418,8 @@ void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
 	tex_info &t = g_tex[res.handle];
 	t.cat = cat;
 	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
-	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format; t.seq = ++g_seq;
+	if (t.seq == 0 || t.hash != hash) t.seq = ++g_seq; // 4.20.39 ลำดับคงที่ รูปเดิมโหลดซ้ำไม่กระโดดขึ้นหน้าแรก (กดแล้วไม่โดนรูปอื่น)
+	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format;
 	if (g_tex.size() > MAX_TEX) { // ลืมรูปเก่าสุด
 		std::vector<std::pair<uint64_t, uint64_t>> v;
 		for (auto &e : g_tex) v.emplace_back(e.second.seq, e.first);
@@ -556,7 +557,8 @@ void draw_overlay(effect_runtime *rt)
 		auto mk = g_marks.find(t.hash);
 		const ImVec4 bg = mk != g_marks.end() ? ImVec4(0.1f, 0.6f, 0.3f, 1.0f) : ImVec4(0, 0, 0, 0);
 		if (t.view.handle != 0) {
-			if (ImGui::ImageButton(id, t.view.handle, ImVec2(th, th), ImVec2(0, 0), ImVec2(1, 1), bg, ImVec4(1, 1, 1, 1))) ImGui::OpenPopup(id);
+			// จดแล้ว = รูปอมเขียว เห็นชัดว่าจดไปแล้ว
+			if (ImGui::ImageButton(id, t.view.handle, ImVec2(th, th), ImVec2(0, 0), ImVec2(1, 1), bg, mk != g_marks.end() ? ImVec4(.45f, 1.f, .5f, 1.f) : ImVec4(1, 1, 1, 1))) ImGui::OpenPopup(id);
 		} else if (ImGui::Button(id + 2, ImVec2(th, th))) ImGui::OpenPopup(id);
 		if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) { // รูปใหญ่ ดูง่ายว่าเป็นถนนไหม
 			if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(320, 320), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
