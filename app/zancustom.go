@@ -13,8 +13,9 @@ import (
 )
 
 var (
-	zcKeyRx = regexp.MustCompile(`^[A-Za-z]+$`)
-	zcValRx = regexp.MustCompile(`^-?[0-9.]+(/-?[0-9.]+){0,2}$`)
+	zcKeyRx  = regexp.MustCompile(`^[A-Za-z]+$`)
+	zcValRx  = regexp.MustCompile(`^-?[0-9.]+(/-?[0-9.]+){0,2}$`)
+	zcNameRx = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,23}$`)
 )
 
 // zanCustomBody: "Name=val;Name=a/b/c" → เนื้อไฟล์พรีเซ็ต (เฉพาะค่าที่ถูกรูปแบบ)
@@ -52,6 +53,17 @@ func (a *app) zanCustom(dir, arg string) reshadeState {
 	f := filepath.Join(plugins, "Zan_Custom.ini")
 	cur := u8IniGet(ini, "GENERAL", "PresetPath")
 	m := a.zanMemoGet()
+	// 4.20.37 "file:<ชื่อ>|<ค่า>" = เขียนพรีเซ็ตเป็นไฟล์ Zan_<ชื่อ>.ini ไว้ให้เลือกจากรายการพรีเซ็ตในเมนู ReShade (ไม่สลับพรีเซ็ตที่ใช้อยู่)
+	if rest, ok := strings.CutPrefix(arg, "file:"); ok {
+		name, opt, _ := strings.Cut(rest, "|")
+		if !zcNameRx.MatchString(name) || strings.EqualFold(name, "Custom") || strings.HasPrefix(strings.ToLower(name), "preset") {
+			return reshadeState{Msg: "ชื่อพรีเซ็ตไม่ถูกต้อง"}
+		}
+		if err := os.WriteFile(filepath.Join(plugins, "Zan_"+name+".ini"), []byte(zanCustomBody(opt)), 0o644); err != nil {
+			return reshadeState{Msg: "เขียนไฟล์พรีเซ็ตไม่ได้: " + err.Error()}
+		}
+		return reshadeState{OK: true, Msg: "ok"}
+	}
 	if arg == "off" {
 		if m.Prev != "" && fileExists(m.Prev) {
 			reshadeSetPreset(plugins, m.Prev)

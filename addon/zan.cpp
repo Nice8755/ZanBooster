@@ -369,7 +369,10 @@ void draw_world()
 			}
 			ImGui::PopID();
 		}
-		if (cnt[1] + cnt[2] + cnt[3] + cnt[4] == 0) ImGui::TextWrapped("Mark some Road / Sidewalk / Leaves textures below first (Find textures).");
+		if (cnt[1] + cnt[2] + cnt[3] + cnt[4] == 0) {
+			ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "Nothing changes yet: no textures are marked.");
+			ImGui::TextWrapped("1) Look at the pictures under Find textures below.  2) Click a road picture and pick Road (same for sidewalk / leaves).  3) Reconnect to the server. Only marked textures get the new look.");
+		}
 	}
 	if (ch) { lut_build(); world_save(); }
 	ImGui::Spacing();
@@ -556,6 +559,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		marks_load();
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = v[0] == '1'; }
+		if (g_marks.empty()) g_record = true; // ยังไม่ได้จดอะไรเลย = เปิดหารูปให้เอง ผู้ใช้ไม่ต้องเข้าเซิร์ฟใหม่อีกรอบ
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
 		reshade::register_event<reshade::addon_event::update_texture_region>(on_update_texture);

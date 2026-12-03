@@ -1,4 +1,5 @@
 {
+"ยังไม่ได้จดรูปถนนในเกม ถนนเลยยังไม่เปลี่ยน · เข้าเกมกด Home → แท็บ Zan → เลื่อนลงไปดูรูป → กดรูปที่เป็นถนนแล้วเลือก Road (ทางเดินเลือก Sidewalk) → ออกแล้วเข้าเซิร์ฟใหม่": "No road textures marked in game yet, so roads don't change · In game press Home → Zan tab → scroll down to the pictures → click a road picture and pick Road (sidewalk: Sidewalk) → leave and rejoin the server",
 "เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home): จดรูปพื้นผิวถนน ทางเดิน ใบไม้ แล้วเปลี่ยนเป็นพื้นผิวของ Zan ตามประเทศ · ขั้นทดลอง": "Adds a Zan tab to the ReShade menu (press Home in game): mark road, sidewalk and leaf textures, then switch them to Zan surfaces by country · Test stage",
 "ถนน": "Road",
 "ทางเดิน": "Sidewalk",

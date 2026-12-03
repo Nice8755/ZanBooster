@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -40,6 +41,15 @@ func zanAddonCfgGet(plugins string) string {
 			out = append(out, k+"="+v)
 		}
 	}
+	n := 0 // 4.20.37 จำนวนรูปที่จดไว้ (Zan_Tex.ini) · 0 = ตัวเสริมยังไม่เปลี่ยนอะไร
+	if b, err := os.ReadFile(filepath.Join(plugins, "Zan_Tex.ini")); err == nil {
+		for _, l := range strings.Split(string(b), "\n") {
+			if k, _, ok := strings.Cut(strings.TrimSpace(l), "="); ok && len(k) == 16 {
+				n++
+			}
+		}
+	}
+	out = append(out, "Marks="+strconv.Itoa(n))
 	return strings.Join(out, ";")
 }
 
