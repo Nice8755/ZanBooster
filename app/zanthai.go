@@ -37,6 +37,7 @@ var zanThaiLabel = map[string]string{
 	"Zan QV (custom) (Zan Booster)":          "Zan QV ปรับเอง (Zan Booster)",
 	"Zan NVE (custom) (Zan Booster)":         "Zan NVE ปรับเอง (Zan Booster)",
 	"Zan Grade Night (Zan Booster)":          "Zan ปรับภาพ กลางคืน (Zan Booster)",
+	"Zan Sharp (Zan Booster)":                "Zan เพิ่มความคม (Zan Booster)",
 	"Sharpness":                              "ความคม",
 	"Clarity":                                "ความชัดของรายละเอียด",
 	// 01 แสงและความคมชัด
