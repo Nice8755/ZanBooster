@@ -319,9 +319,15 @@ func (a *app) gpuDriverInfo() gpuInfo {
 			return info
 		}
 		defer s.close()
-		v1, _, _ := s.get(0x1057EB71)
-		v2, _, _ := s.get(0x00CE2691)
-		info.Applied = v1 == 1 && v2 == 0x14
+		// 4.20.48 เดิมดูแค่ 2 ค่า: ไดรเวอร์/NVIDIA App เปลี่ยนกลับข้อเดียว ก็ขึ้น "ยังไม่ได้ตั้ง" ทั้งที่กดไปแล้ว
+		// → นับทุกข้อ: ตรงเกือบหมด = ตั้งแล้ว · เคยกดตั้ง (มีค่าเดิมเก็บไว้) และยังตรงครึ่งหนึ่งขึ้นไป = ตั้งแล้วเหมือนกัน
+		match := 0
+		for _, x := range nvSettings {
+			if v, _, err := s.get(x.ID); err == nil && v == x.Value {
+				match++
+			}
+		}
+		info.Applied = match*10 >= len(nvSettings)*7 || (info.Backup && match*2 >= len(nvSettings))
 		info.Cap, _, _ = s.get(nvFrameLimitID)
 		pr, _, _ := s.get(0x007BA09E)
 		info.LowLat = pr == 1
