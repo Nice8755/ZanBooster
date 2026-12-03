@@ -1,7 +1,6 @@
-// Zan add-on for ReShade (Zan Booster Premium) · ขั้น 1: แท็บ "Zan" ในเมนู ReShade + ตัวจดพื้นผิว
-// - ตัวจดพื้นผิว: ตอนเกมโหลดรูปพื้นผิว (มีข้อมูลรูปตอนสร้าง) จำรหัสรูปไว้ ให้เจ้าของกดรูปแล้วเลือกว่าเป็น ถนน/ทางเดิน/ใบไม้ ...
-//   บันทึกลง Zan_Tex.ini ข้างไฟล์ตัวเสริม ไว้ใช้ทำขั้น 2 (สลับเป็นรูปของ Zan)
-// - ยังไม่เปลี่ยนรูปในเกม · ปิดตัวจด = ไม่ทำอะไรเลย
+// Zan add-on for ReShade (Zan Booster Premium) · แท็บ "Zan" ในเมนู ReShade
+// - ขั้น 1 ตัวจดพื้นผิว: ตอนเกมโหลดรูปพื้นผิว จำรหัสรูปไว้ ให้กดรูปแล้วเลือกว่าเป็น ถนน/ทางเดิน/ใบไม้ ... บันทึกลง Zan_Tex.ini ข้างไฟล์ตัวเสริม
+// - ขั้น 2 Zan World: รูปที่จดไว้ แต่งสี/ความเข้มตามแบบที่เลือก ตอนเกมโหลดรูป (แก้ตัวรูปเอง ไม่ใช่ย้อมทับจอ) · ปิด = รูปเดิมของเกม
 // - ข้อความในตัวเสริมเป็นอังกฤษ เพราะฟอนต์ของ ReShade ไม่มีอักษรไทย
 // สร้างด้วย tools/build-addon.ps1 (หัวไฟล์ ReShade 6.3.3, ใช้ได้กับ ReShade 6.3.3 ขึ้นไป)
 // ฐานจากตัวอย่าง texture_dump / texture_replace ของ ReShade (BSD-3-Clause OR MIT, Patrick Mours)
@@ -93,6 +92,237 @@ const char *fmt_name(format f)
 	}
 }
 
+
+// ===== ขั้น 2: Zan World · แต่งรูปพื้นผิวที่จดไว้ ตอนเกมโหลดรูป (ก่อนส่งให้การ์ดจอ) =====
+// แก้ที่ตัวรูปพื้นผิวโดยตรง: รูปแบบบีบอัด BC1/BC2/BC3 (ที่เกมใช้เป็นส่วนใหญ่) แก้สีที่จุดหลักของแต่ละบล็อก 4x4 · RGBA8/BGRA8 แก้ทีละจุด
+// รูปที่โหลดไปแล้วไม่เปลี่ยน → เปลี่ยนแบบแล้วต้องออกเข้าเซิร์ฟใหม่ (หรือไปที่ใหม่ให้เกมโหลดรูปใหม่)
+
+struct look { float sat, tr, tg, tb, mix, cool, dark; };
+struct style_set { const char *name; look l; };
+//                                   sat   tint r g b       mix   cool  dark(+ = เข้ม, - = สว่าง)
+const style_set ROAD[] = {
+	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Fresh asphalt",       { .45f, 0, 0, 0, 0, .04f, .32f } },
+	{ "Black asphalt",       { .35f, 0, 0, 0, 0, .02f, .55f } },
+	{ "Wet dark",            { .55f, 0, 0, 0, 0, .14f, .58f } },
+	{ "Light grey",          { .30f, 0, 0, 0, 0, .02f, -.22f } },
+	{ "Warm old road",       { .80f, .55f, .45f, .35f, .25f, 0, .10f } },
+};
+const style_set WALK[] = {
+	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Clean light",         { .60f, 0, 0, 0, 0, 0, -.22f } },
+	{ "Warm stone",          { .90f, .85f, .72f, .58f, .35f, 0, -.05f } },
+	{ "Cool grey",           { .25f, 0, 0, 0, 0, .10f, 0 } },
+	{ "Dark stone",          { .50f, 0, 0, 0, 0, .03f, .30f } },
+};
+const style_set LEAF[] = {
+	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Fresh green",         { 1.15f, .32f, .58f, .16f, .55f, 0, 0 } },
+	{ "Deep green",          { 1.05f, .12f, .36f, .12f, .60f, 0, .12f } },
+	{ "Autumn orange",       { 1.10f, .88f, .42f, .12f, .78f, 0, 0 } },
+	{ "Golden yellow",       { 1.05f, .86f, .70f, .20f, .72f, 0, -.04f } },
+	{ "Sakura pink",         { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f } },
+	{ "Red maple",           { 1.10f, .78f, .16f, .10f, .78f, 0, .04f } },
+	{ "Winter white",        { .40f, .90f, .93f, .96f, .70f, 0, -.18f } },
+};
+const style_set PLAIN[] = {
+	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Darker",              { .85f, 0, 0, 0, 0, 0, .28f } },
+	{ "Lighter",             { .85f, 0, 0, 0, 0, 0, -.20f } },
+	{ "Warmer",              { 1, .70f, .52f, .36f, .30f, 0, 0 } },
+	{ "Cooler",              { .80f, 0, 0, 0, 0, .12f, 0 } },
+};
+struct kind_styles { const style_set *s; int n; };
+template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
+// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other
+const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN) };
+
+bool g_world = false;
+int g_style[KIND_N] = {};
+float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+float g_roadDark = 0;
+std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
+
+inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+void look_apply(const look &l, float amt, float extraDark, float &r, float &g, float &b)
+{
+	const float L = .299f * r + .587f * g + .114f * b;
+	const float s = 1 + (l.sat - 1) * amt;
+	r = L + (r - L) * s; g = L + (g - L) * s; b = L + (b - L) * s;
+	if (l.mix > 0) {
+		const float tl = std::max(.0001f, .299f * l.tr + .587f * l.tg + .114f * l.tb), k = L / tl, m = l.mix * amt;
+		r += (l.tr * k - r) * m; g += (l.tg * k - g) * m; b += (l.tb * k - b) * m;
+	}
+	if (l.cool != 0) { const float c = l.cool * amt * L; b += c; r -= c * .5f; }
+	const float d = l.dark * amt + extraDark;
+	if (d > 0) { r *= 1 - d; g *= 1 - d; b *= 1 - d; }
+	else if (d < 0) { r += (1 - r) * -d; g += (1 - g) * -d; b += (1 - b) * -d; }
+	r = clamp01(r); g = clamp01(g); b = clamp01(b);
+}
+
+void lut_build() // เรียกตอนถือ g_mtx
+{
+	for (int k = 1; k < KIND_N; ++k) {
+		g_lut[k].clear();
+		if (!g_world || g_style[k] <= 0 || g_style[k] >= KSTY[k].n) continue;
+		const look &l = KSTY[k].s[g_style[k]].l;
+		const float extra = k == 1 ? g_roadDark : 0;
+		g_lut[k].resize(65536);
+		for (uint32_t c = 0; c < 65536; ++c) {
+			float r = ((c >> 11) & 31) / 31.f, g = ((c >> 5) & 63) / 63.f, b = (c & 31) / 31.f;
+			look_apply(l, g_amount[k], extra, r, g, b);
+			g_lut[k][c] = uint16_t((uint32_t(r * 31 + .5f) << 11) | (uint32_t(g * 63 + .5f) << 5) | uint32_t(b * 31 + .5f));
+		}
+	}
+}
+
+// บล็อกสี BC (8 ไบต์): จุดหลัก 2 สี + ตำแหน่ง 2 บิต x16 · BC1 ต้องรักษาลำดับสี (มากกว่า = 4 สี, น้อยกว่าเท่ากับ = 3 สี + โปร่งใส)
+void bc_color_block(uint8_t *cb, const uint16_t *lut, bool bc1)
+{
+	const uint16_t c0 = uint16_t(cb[0] | cb[1] << 8), c1 = uint16_t(cb[2] | cb[3] << 8);
+	uint16_t n0 = lut[c0], n1 = lut[c1];
+	uint32_t idx = uint32_t(cb[4]) | uint32_t(cb[5]) << 8 | uint32_t(cb[6]) << 16 | uint32_t(cb[7]) << 24;
+	if (bc1) {
+		if (c0 > c1) { // 4 สี
+			if (n0 < n1) { std::swap(n0, n1); idx ^= 0x55555555u; }
+			else if (n0 == n1) { if (n1 > 0) --n1; else ++n0; }
+		} else if (n0 > n1) { // 3 สี + โปร่งใส: สลับแค่ตำแหน่ง 0 กับ 1
+			std::swap(n0, n1);
+			uint32_t o = 0;
+			for (int i = 0; i < 16; ++i) { uint32_t v = (idx >> (2 * i)) & 3; if (v < 2) v ^= 1; o |= v << (2 * i); }
+			idx = o;
+		}
+	}
+	cb[0] = uint8_t(n0); cb[1] = uint8_t(n0 >> 8); cb[2] = uint8_t(n1); cb[3] = uint8_t(n1 >> 8);
+	cb[4] = uint8_t(idx); cb[5] = uint8_t(idx >> 8); cb[6] = uint8_t(idx >> 16); cb[7] = uint8_t(idx >> 24);
+}
+
+enum class tkind { none, bc1, bc23, rgba, bgra };
+tkind tex_kind(format f)
+{
+	if (f >= format::bc1_typeless && f <= format::bc1_unorm_srgb) return tkind::bc1;
+	if (f >= format::bc2_typeless && f <= format::bc3_unorm_srgb) return tkind::bc23;
+	if (f >= format::r8g8b8a8_typeless && f <= format::r8g8b8a8_unorm_srgb) return tkind::rgba;
+	if (f >= format::b8g8r8a8_typeless && f <= format::b8g8r8a8_unorm_srgb) return tkind::bgra;
+	return tkind::none;
+}
+
+// แต่ง 1 ชั้นของรูป (mip) ที่ data (แก้ในที่)
+void restyle(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind t, const uint16_t *lut, const look &l, float amt, float extra)
+{
+	if (t == tkind::bc1 || t == tkind::bc23) {
+		const uint32_t bx = (w + 3) / 4, by = (h + 3) / 4, bs = t == tkind::bc1 ? 8 : 16, off = t == tkind::bc1 ? 0 : 8;
+		for (uint32_t y = 0; y < by; ++y)
+			for (uint32_t x = 0; x < bx; ++x)
+				bc_color_block(data + size_t(y) * row_pitch + size_t(x) * bs + off, lut, t == tkind::bc1);
+	} else {
+		const bool bgra = t == tkind::bgra;
+		for (uint32_t y = 0; y < h; ++y) {
+			uint8_t *p = data + size_t(y) * row_pitch;
+			for (uint32_t x = 0; x < w; ++x, p += 4) {
+				float r = p[bgra ? 2 : 0] / 255.f, g = p[1] / 255.f, b = p[bgra ? 0 : 2] / 255.f;
+				look_apply(l, amt, extra, r, g, b);
+				p[bgra ? 2 : 0] = uint8_t(r * 255 + .5f); p[1] = uint8_t(g * 255 + .5f); p[bgra ? 0 : 2] = uint8_t(b * 255 + .5f);
+			}
+		}
+	}
+}
+
+thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
+
+// หาว่ารูปนี้ต้องแต่งไหม: คืนชนิด (0 = ไม่แต่ง) และสำเนาตาราง/ค่าแต่ง
+int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, float &extra)
+{
+	std::lock_guard<std::mutex> lock(g_mtx);
+	if (!g_world) return 0;
+	auto m = g_marks.find(hash);
+	if (m == g_marks.end() || g_lut[m->second].empty()) return 0;
+	const int k = m->second;
+	lut = g_lut[k]; l = KSTY[k].s[g_style[k]].l; amt = g_amount[k]; extra = k == 1 ? g_roadDark : 0;
+	return k;
+}
+
+bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, resource_usage)
+{
+	if (!g_world || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	const tkind t = tex_kind(d.texture.format);
+	if (t == tkind::none) return false;
+	std::vector<uint16_t> lut; look l{}; float amt = 1, extra = 0;
+	if (!world_kind(tex_hash(d, init[0]), lut, l, amt, extra)) return false;
+	uint32_t levels = d.texture.levels;
+	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
+	const uint32_t layers = std::max<uint32_t>(1, d.texture.depth_or_layers);
+	for (uint32_t a = 0; a < layers; ++a) {
+		for (uint32_t m = 0; m < levels; ++m) {
+			subresource_data &s = init[a * levels + m];
+			if (s.data == nullptr) continue;
+			const uint32_t w = std::max(1u, d.texture.width >> m), h = std::max(1u, d.texture.height >> m);
+			const size_t n = format_slice_pitch(d.texture.format, s.row_pitch, h);
+			std::vector<uint8_t> buf(static_cast<const uint8_t *>(s.data), static_cast<const uint8_t *>(s.data) + n);
+			restyle(buf.data(), s.row_pitch, w, h, t, lut.data(), l, amt, extra);
+			t_keep.push_back(std::move(buf));
+			s.data = t_keep.back().data();
+		}
+	}
+	return true;
+}
+
+void world_save()
+{
+	char k[24], v[24];
+	reshade::set_config_value(nullptr, "ZAN", "World", g_world ? "1" : "0");
+	for (int i = 1; i < KIND_N; ++i) {
+		snprintf(k, sizeof(k), "Style%d", i); snprintf(v, sizeof(v), "%d", g_style[i]); reshade::set_config_value(nullptr, "ZAN", k, v);
+		snprintf(k, sizeof(k), "Amount%d", i); snprintf(v, sizeof(v), "%.2f", g_amount[i]); reshade::set_config_value(nullptr, "ZAN", k, v);
+	}
+	snprintf(v, sizeof(v), "%.2f", g_roadDark); reshade::set_config_value(nullptr, "ZAN", "RoadDark", v);
+}
+
+void world_load()
+{
+	char k[24], v[32]; size_t n;
+	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "World", v, &n)) g_world = v[0] == '1';
+	for (int i = 1; i < KIND_N; ++i) {
+		snprintf(k, sizeof(k), "Style%d", i); n = sizeof(v);
+		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_style[i] = std::max(0, std::min(atoi(v), KSTY[i].n - 1));
+		snprintf(k, sizeof(k), "Amount%d", i); n = sizeof(v);
+		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_amount[i] = clamp01(float(atof(v)));
+	}
+	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "RoadDark", v, &n)) g_roadDark = std::max(-.5f, std::min(float(atof(v)), .8f));
+	lut_build();
+}
+
+// เมนูแท็บ Zan ส่วนแต่งพื้นผิว (เรียกตอนถือ g_mtx)
+void draw_world()
+{
+	ImGui::SeparatorText("Zan World");
+	bool ch = ImGui::Checkbox("Restyle marked textures", &g_world);
+	ImGui::TextDisabled("%u textures marked. New looks show after you rejoin the server.", unsigned(g_marks.size()));
+	if (g_world) {
+		int cnt[KIND_N] = {};
+		for (auto &m : g_marks) ++cnt[m.second];
+		for (int k = 1; k < KIND_N; ++k) {
+			if (cnt[k] == 0 && k != 1 && k != 2 && k != 3) continue;
+			ImGui::PushID(k);
+			const char *items[16]; const int n = std::min(KSTY[k].n, 16);
+			for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
+			char label[48]; snprintf(label, sizeof(label), "%s (%d)", KINDS[k], cnt[k]);
+			ImGui::SetNextItemWidth(200);
+			ch |= ImGui::Combo(label, &g_style[k], items, n, -1);
+			if (g_style[k] > 0) {
+				ImGui::SetNextItemWidth(200);
+				ch |= ImGui::SliderFloat("Strength", &g_amount[k], 0.f, 1.f, "%.2f", 0);
+				if (k == 1) { ImGui::SetNextItemWidth(200); ch |= ImGui::SliderFloat("Road darkness", &g_roadDark, -.5f, .8f, "%.2f", 0); }
+			}
+			ImGui::PopID();
+		}
+		if (cnt[1] + cnt[2] + cnt[3] + cnt[4] == 0) ImGui::TextWrapped("Mark some Road / Sidewalk / Leaves textures below first (Find textures).");
+	}
+	if (ch) { lut_build(); world_save(); }
+	ImGui::Spacing();
+}
+
 void add_tex(resource res, const resource_desc &d, uint64_t hash)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
@@ -113,6 +343,7 @@ void add_tex(resource res, const resource_desc &d, uint64_t hash)
 
 void on_init_resource(device *dev, const resource_desc &d, const subresource_data *init, resource_usage, resource res)
 {
+	t_keep.clear(); // เกมสร้างรูปเสร็จแล้ว ปล่อยข้อมูลที่แต่งไว้
 	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
 	add_tex(res, d, tex_hash(d, init[0]));
 }
@@ -184,8 +415,8 @@ void draw_overlay(effect_runtime *rt)
 	g_dead.clear();
 
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
-	ImGui::TextDisabled("Step 1: texture finder. Nothing in the game changes yet.");
-	ImGui::Separator();
+	draw_world();
+	ImGui::SeparatorText("Find textures");
 
 	if (ImGui::Checkbox("Find textures", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
@@ -271,7 +502,9 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = p;
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		marks_load();
+		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = v[0] == '1'; }
+		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
 		reshade::register_event<reshade::addon_event::update_texture_region>(on_update_texture);
 		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);

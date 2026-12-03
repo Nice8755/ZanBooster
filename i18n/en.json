@@ -1,4 +1,5 @@
 {
+"เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home): จดรูปพื้นผิวถนน ทางเดิน ใบไม้ แล้วเลือกแบบใหม่ให้แต่ละอย่าง (Zan World) · ขั้นทดลอง": "Adds a Zan tab to the ReShade menu (press Home in game): mark road, sidewalk and leaf textures, then pick a new look for each (Zan World) · Test stage",
 "ตัวเสริม Zan": "Zan add-on",
 "เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home) · ขั้นทดลอง: ตอนนี้มีตัวจดพื้นผิว ภาพในเกมยังไม่เปลี่ยน": "Adds a Zan tab to the ReShade menu (press Home in game) · Test stage: texture finder only, the game picture does not change yet",
 "ไม่ใช้": "Off",
