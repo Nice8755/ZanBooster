@@ -1,6 +1,6 @@
 {
-  "version": "4.20.30",
-  "sha256": "71419e882c6c76dfc535003d305c10fe2aa9fb85d745b2cb6cecee24a132f86b",
+  "version": "4.20.31",
+  "sha256": "87f659fc2d7976ac5deb4df3009da453f4effbc35ba06d9ec7ca0d7c50b9129e",
   "file": "beta/ZanBooster.exe",
-  "notes": "แก้ด่วน: Defender ไม่ให้เขียนไฟล์ engine"
+  "notes": "ตัวทดลองในเว็บลื่นขึ้น"
 }
