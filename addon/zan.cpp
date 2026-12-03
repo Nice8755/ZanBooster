@@ -246,6 +246,11 @@ void restyle(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind t,
 }
 
 thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
+// 4.20.39 รหัส/ชนิดรูปจากข้อมูล "ก่อนแต่ง" (คิดใน create_resource) ส่งต่อให้ init_resource
+// เดิม init_resource คิดรหัสจากรูปที่แต่งไปแล้ว → ถนนที่จดไว้ขึ้นว่ายังไม่จด และถ้ากดจดซ้ำจะได้รหัสที่ไม่มีวันตรง
+struct pre_info { bool ok = false; uint64_t hash = 0; int cat = 0; uint32_t w = 0, h = 0; format fmt = format::unknown; };
+thread_local pre_info t_pre;
+int tex_guess(const resource_desc &d, const subresource_data &s);
 
 // หาว่ารูปนี้ต้องแต่งไหม: คืนชนิด (0 = ไม่แต่ง) และสำเนาตาราง/ค่าแต่ง
 int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, float &extra, int &surf)
@@ -261,11 +266,14 @@ int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, f
 
 bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, resource_usage)
 {
-	if (!g_world || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	t_pre.ok = false;
+	if ((!g_world && !g_record) || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	const uint64_t hash = tex_hash(d, init[0]);
+	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = g_record ? tex_guess(d, init[0]) : 0; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
+	if (!g_world) return false;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
 	std::vector<uint16_t> lut; look l{}; float amt = 1, extra = 0; int surf = 0;
-	const uint64_t hash = tex_hash(d, init[0]);
 	if (!world_kind(hash, lut, l, amt, extra, surf)) return false;
 	uint32_t levels = d.texture.levels;
 	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
@@ -434,8 +442,11 @@ void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
 void on_init_resource(device *dev, const resource_desc &d, const subresource_data *init, resource_usage, resource res)
 {
 	t_keep.clear(); // เกมสร้างรูปเสร็จแล้ว ปล่อยข้อมูลที่แต่งไว้
+	const pre_info pre = t_pre;
+	t_pre.ok = false;
 	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
-	add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
+	if (pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format) add_tex(res, d, pre.hash, pre.cat); // รหัสของรูปเดิม (ก่อนแต่ง)
+	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
 }
 
 bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
