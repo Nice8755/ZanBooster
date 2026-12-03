@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.32",
-    "sha256": "78e75975b5f1d6bc62ed4ff49d8cdf98b5d3b8f2c30923f28d5b6341095858d7",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d80c36423129ff2c5cab5b4b2bdeca94998df34a/ZanBooster.exe",
-    "notes": "แก้พรีเซ็ต Zan และปุ่มพร้อมใช้พรีเซ็ตที่กดแล้วใช้ไม่ได้"
+    "version": "4.20.33",
+    "sha256": "70d549fb437818acf1de4c67759bf0b7304cc9a3ee696e1631d3d60a5d99f9da",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/0819babf967cc906997d0a69ab65bc342066b7eb/ZanBooster.exe",
+    "notes": "ทดลองตัวเสริม Zan: แท็บ Zan ในเมนู ReShade (ตัวจดพื้นผิว)"
   },
   "vip": {
     "version": "4.20.31",
