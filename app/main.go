@@ -157,6 +157,7 @@ func main() {
 	must(w.Bind("engine", a.engine))
 	must(w.Bind("stats", a.stats))
 	must(w.Bind("pingStart", a.pingStart))
+	must(w.Bind("pingFast", a.pingFast))
 	must(w.Bind("pingStop", a.pingStopFn))
 	must(w.Bind("winMin", a.winMin))
 	must(w.Bind("winClose", a.winClose))
@@ -529,6 +530,36 @@ func (a *app) pingStart(target string) bool {
 			case <-stop:
 				return
 			case <-tick.C:
+			}
+		}
+	}()
+	return true
+}
+
+// pingFast (4.20.59): วัดเน็ตในผลบูสต์ ยิง ICMP n ครั้ง ห่างกัน 150 ms (เดิมใช้ pingStart ทีละ 1 วินาที แค่ 5 ครั้ง ค่าแกว่งตามจังหวะเน็ต)
+// ส่งผลทีละครั้งทาง onPing เหมือน pingStart · หยุดได้ด้วย pingStop
+func (a *app) pingFast(target string, n int) bool {
+	a.pingStopFn()
+	addr, err := net.ResolveIPAddr("ip4", strings.TrimSpace(target))
+	if err != nil || addr.IP.To4() == nil {
+		return false
+	}
+	ip4 := addr.IP.To4()
+	if n < 3 || n > 50 {
+		n = 16
+	}
+	stop := make(chan struct{})
+	a.pingMu.Lock()
+	a.pingStop = stop
+	a.pingMu.Unlock()
+	go func() {
+		for i := 0; i < n; i++ {
+			ms, ok := icmpPing(ip4, 1000)
+			a.emit("onPing", fmt.Sprintf(`{"ok":%t,"ms":%.1f,"mode":"ICMP"}`, ok, ms))
+			select {
+			case <-stop:
+				return
+			case <-time.After(150 * time.Millisecond):
 			}
 		}
 	}()
