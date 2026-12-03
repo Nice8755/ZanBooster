@@ -130,6 +130,19 @@ func perfCoreMask() (mask uintptr, pCores, threads int) {
 		off += size
 	}
 	if len(classes) < 2 {
+		// 4.20.60 Ryzen X3D สองชุดแกน: ชุดที่แคช L3 ใหญ่กว่าเล่นเกมเร็วกว่า · ซีพียูแกนเท่ากันหมด = ไม่ตั้ง
+		if l3 := bigL3Mask(); l3 != 0 {
+			for _, c := range cores {
+				if c.mask&l3 != 0 {
+					mask |= c.mask & l3
+					pCores++
+				}
+			}
+			for m := mask; m != 0; m &= m - 1 {
+				threads++
+			}
+			return
+		}
 		return 0, 0, 0
 	}
 	var top byte
@@ -148,6 +161,57 @@ func perfCoreMask() (mask uintptr, pCores, threads int) {
 		threads++
 	}
 	return
+}
+
+// bigL3Mask: ซีพียูที่มีแคช L3 หลายก้อนขนาดไม่เท่ากัน (Ryzen 7900X3D/7950X3D/9950X3D) คืนแกนของก้อนที่ใหญ่สุด · ไม่ใช่ = 0
+func bigL3Mask() uintptr {
+	var n uint32
+	pGetLPIEx.Call(2, 0, uintptr(unsafe.Pointer(&n))) // RelationCache = 2
+	if n == 0 {
+		return 0
+	}
+	buf := make([]byte, n)
+	if r, _, _ := pGetLPIEx.Call(2, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r == 0 {
+		return 0
+	}
+	var big, small uint32
+	var bigMask uintptr
+	cnt := 0
+	for off := uint32(0); off+56 <= n; {
+		size := *(*uint32)(unsafe.Pointer(&buf[off+4]))
+		if size == 0 {
+			break
+		}
+		level := buf[off+8]
+		cs := *(*uint32)(unsafe.Pointer(&buf[off+12]))
+		group := *(*uint16)(unsafe.Pointer(&buf[off+48]))
+		if level == 3 && group == 0 {
+			cnt++
+			if small == 0 || cs < small {
+				small = cs
+			}
+			if cs > big {
+				big, bigMask = cs, *(*uintptr)(unsafe.Pointer(&buf[off+40]))
+			}
+		}
+		off += size
+	}
+	if cnt < 2 || big <= small {
+		return 0
+	}
+	return bigMask
+}
+
+// gamePriorityHigh ดัน Priority ของเกมเป็น High (แบบเดียวกับที่ทำให้ FiveM)
+func gamePriorityHigh(pid uint32) {
+	h, err := windows.OpenProcess(windows.PROCESS_SET_INFORMATION|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	if pc, _ := windows.GetPriorityClass(h); pc == windows.NORMAL_PRIORITY_CLASS {
+		windows.SetPriorityClass(h, windows.HIGH_PRIORITY_CLASS)
+	}
 }
 
 func setAffinity(pid uint32, mask uintptr) error {
@@ -536,17 +600,21 @@ func (a *app) gameWatcher(publish func(string), quit func() bool, idleExit func(
 				pid = gp
 				gameSince, seenMarked = time.Now(), false
 				st.Game = name
-				if cfg.Aff && pMask != 0 && !isFM {
-					// 4.20.58 เกมอื่นไม่แตะตัวเกมเลย (หลายเกมมีระบบกันโกงในเครื่อง) ได้แค่ค่าทั้งเครื่อง: แผนพลังงาน จังหวะนาฬิกา แรม ลดแอปเบื้องหลัง
-					st.Aff = "เกมนี้ไม่ตั้งแกนให้ (ไม่แตะตัวเกม กันระบบกันโกง)"
-				} else if cfg.Aff && pMask != 0 {
+				if !isFM {
+					// 4.20.60 เกมอื่นก็ดัน Priority เป็น High เหมือน FiveM (เกมที่กันโกงล็อกไว้ = ตั้งไม่ได้ ข้ามเฉย ๆ)
+					gamePriorityHigh(gp)
+				}
+				if cfg.Aff && pMask != 0 {
+					// 4.20.60 ทุกเกมได้แกนที่เร็วที่สุด (แกนตัวแรงของ Intel / ชุดแกนแคชใหญ่ของ Ryzen X3D) แค่เลือกแกน ไม่แก้ไฟล์หรือหน่วยความจำของเกม
 					if err := setAffinity(gp, pMask); err == nil {
-						st.Aff, st.AffOK = fmt.Sprintf("เกมใช้แกนตัวแรง %d แกน (%d เธรด)", pc, th), true
+						st.Aff, st.AffOK = fmt.Sprintf("เกมใช้แกนที่เร็วที่สุด %d แกน (%d เธรด)", pc, th), true
+					} else if !isFM {
+						st.Aff = "เกมนี้ล็อกไว้ ตั้งแกนให้ไม่ได้ (ใช้ค่าทั้งเครื่องแทน)"
 					} else {
 						st.Aff = "ตั้งแกนไม่ได้: " + err.Error()
 					}
 				} else if cfg.Aff {
-					st.Aff = "ซีพียูนี้มีแกนแบบเดียว ไม่ต้องตั้ง"
+					st.Aff = "ทุกแกนของซีพียูนี้เร็วเท่ากัน เกมใช้ได้ครบทุกแกนอยู่แล้ว"
 				} else {
 					st.Aff = "ปิดอยู่"
 				}
