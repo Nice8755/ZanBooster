@@ -9,9 +9,9 @@
     "notes": "ผลบูสต์: รอ CPU เย็นก่อนวัดหลังบูสต์"
   },
   "vip": {
-    "version": "4.20.31",
-    "sha256": "87f659fc2d7976ac5deb4df3009da453f4effbc35ba06d9ec7ca0d7c50b9129e",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/41162061bc0d5911e174f453af14a79937638170/ZanBooster.exe",
-    "notes": "ตัวทดลองในเว็บลื่นขึ้น"
+    "version": "4.20.56",
+    "sha256": "5c64a93ce5d8f378047961777c1068b1f80d44207b6783ffdf4c7cabaa96db61",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c52c85114dc07dc1fa052cb3cf545ecd82657a84/ZanBooster.exe",
+    "notes": "พรีเซ็ต Zan ใหม่: Clear Day คมชัด อีก 4 โทนนุ่มฟุ้งมีหมอก · ตัวเสริม Zan เปลี่ยนถนน/ใบไม้ตามประเทศในเกม · แก้ตั้งค่าการ์ดแลนขึ้นพลาด · ผลบูสต์วัดแม่นขึ้น · เพลงเล่นต่อกันไม่วนเพลงเดิม · แก้ NVIDIA ขึ้นยังไม่ตั้ง"
   }
 }
