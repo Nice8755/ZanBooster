@@ -30,6 +30,7 @@ struct tex_info {
 	format fmt = format::unknown;
 	uint64_t seq = 0;
 	resource_view view = { 0 };
+	int cat = 0; // 4.20.38 เดาจากสี: 0 อื่น ๆ, 1 พื้นเทา (ถนน/ทางเดิน), 2 สีเขียว (ใบไม้/หญ้า), 3 normal map (ไม่ใช่รูปสี)
 };
 
 const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other" };
@@ -371,17 +372,51 @@ void draw_world()
 		}
 		if (cnt[1] + cnt[2] + cnt[3] + cnt[4] == 0) {
 			ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "Nothing changes yet: no textures are marked.");
-			ImGui::TextWrapped("1) Look at the pictures under Find textures below.  2) Click a road picture and pick Road (same for sidewalk / leaves).  3) Reconnect to the server. Only marked textures get the new look.");
+			ImGui::TextWrapped("1) Look at the pictures under Find textures below (Show: Grey ground lists likely road pictures, hover to see it big).  2) Click a road picture and pick Road (same for sidewalk / leaves).  3) Reconnect to the server. Only marked textures get the new look.");
 		}
 	}
 	if (ch) { lut_build(); world_save(); }
 	ImGui::Spacing();
 }
 
-void add_tex(resource res, const resource_desc &d, uint64_t hash)
+// เดาชนิดรูปจากสีเฉลี่ย (สุ่มอ่าน 256 จุด) ให้หารูปถนนในรายการง่ายขึ้น
+int tex_guess(const resource_desc &d, const subresource_data &s)
+{
+	const tkind t = tex_kind(d.texture.format);
+	if (t == tkind::none || s.data == nullptr) return 0;
+	const uint8_t *p = static_cast<const uint8_t *>(s.data);
+	const uint32_t W = d.texture.width, H = d.texture.height;
+	const bool bc = t == tkind::bc1 || t == tkind::bc23;
+	const uint32_t cw = bc ? (W + 3) / 4 : W, ch = bc ? (H + 3) / 4 : H;
+	double r = 0, g = 0, b = 0, sat = 0; int n = 0;
+	for (int i = 0; i < 16; ++i)
+		for (int j = 0; j < 16; ++j) {
+			const uint32_t x = (cw * (2 * j + 1)) / 32, y = (ch * (2 * i + 1)) / 32;
+			float c[3];
+			if (bc) {
+				float blk[16][4];
+				zroad::bc_decode_color(p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16) + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, blk);
+				c[0] = (blk[0][0] + blk[15][0]) / 2; c[1] = (blk[0][1] + blk[15][1]) / 2; c[2] = (blk[0][2] + blk[15][2]) / 2;
+			} else {
+				const uint8_t *q = p + size_t(y) * s.row_pitch + size_t(x) * 4; const bool bg = t == tkind::bgra;
+				c[0] = q[bg ? 2 : 0] / 255.f; c[1] = q[1] / 255.f; c[2] = q[bg ? 0 : 2] / 255.f;
+			}
+			r += c[0]; g += c[1]; b += c[2];
+			sat += std::max({ c[0], c[1], c[2] }) - std::min({ c[0], c[1], c[2] }); ++n;
+		}
+	r /= n; g /= n; b /= n; sat /= n;
+	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return 3;
+	const double L = (r + g + b) / 3;
+	if (sat < .09 && L > .1 && L < .75) return 1;
+	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
+	return 0;
+}
+
+void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
 	tex_info &t = g_tex[res.handle];
+	t.cat = cat;
 	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
 	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format; t.seq = ++g_seq;
 	if (g_tex.size() > MAX_TEX) { // ลืมรูปเก่าสุด
@@ -400,7 +435,7 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 {
 	t_keep.clear(); // เกมสร้างรูปเสร็จแล้ว ปล่อยข้อมูลที่แต่งไว้
 	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
-	add_tex(res, d, tex_hash(d, init[0]));
+	add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
 }
 
 bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
@@ -409,7 +444,7 @@ bool on_update_texture(device *dev, const subresource_data &data, resource dst, 
 	const resource_desc d = dev->get_resource_desc(dst);
 	if (!keep(dev, d)) return false;
 	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
-	add_tex(dst, d, tex_hash(d, data));
+	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data));
 	return false; // ไม่แก้อะไร
 }
 
@@ -485,9 +520,9 @@ void draw_overlay(effect_runtime *rt)
 	}
 	if (ImGui::Checkbox("Big only (512+)", &g_bigOnly)) g_page = 0;
 	ImGui::SameLine();
-	const char *shows[] = { "All", "Not marked", "Marked" };
-	ImGui::SetNextItemWidth(130);
-	if (ImGui::Combo("Show", &g_show, shows, 3, -1)) g_page = 0;
+	const char *shows[] = { "All", "Not marked", "Marked", "Grey ground (road / sidewalk)", "Green (leaves / grass)" };
+	ImGui::SetNextItemWidth(230);
+	if (ImGui::Combo("Show", &g_show, shows, 5, -1)) g_page = 0;
 	ImGui::SameLine();
 	if (ImGui::Button("Copy marks")) ImGui::SetClipboardText(marks_text().c_str());
 
@@ -496,7 +531,7 @@ void draw_overlay(effect_runtime *rt)
 		const tex_info &t = e.second;
 		if (g_bigOnly && (t.w < 512 || t.h < 512)) continue;
 		const bool marked = g_marks.count(t.hash) != 0;
-		if ((g_show == 1 && marked) || (g_show == 2 && !marked)) continue;
+		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1) || (g_show == 4 && t.cat != 2)) continue;
 		list.emplace_back(t.seq, e.first);
 	}
 	std::sort(list.rbegin(), list.rend());
@@ -523,8 +558,11 @@ void draw_overlay(effect_runtime *rt)
 		if (t.view.handle != 0) {
 			if (ImGui::ImageButton(id, t.view.handle, ImVec2(th, th), ImVec2(0, 0), ImVec2(1, 1), bg, ImVec4(1, 1, 1, 1))) ImGui::OpenPopup(id);
 		} else if (ImGui::Button(id + 2, ImVec2(th, th))) ImGui::OpenPopup(id);
-		if (ImGui::IsItemHovered())
-			ImGui::SetTooltip("%016llX\n%u x %u %s\n%s", (unsigned long long)t.hash, t.w, t.h, fmt_name(t.fmt), mk != g_marks.end() ? KINDS[mk->second] : "not marked");
+		if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) { // รูปใหญ่ ดูง่ายว่าเป็นถนนไหม
+			if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(320, 320), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
+			ImGui::Text("%016llX\n%u x %u %s\n%s", (unsigned long long)t.hash, t.w, t.h, fmt_name(t.fmt), mk != g_marks.end() ? KINDS[mk->second] : "not marked");
+			ImGui::EndTooltip();
+		}
 		if (ImGui::BeginPopup(id, 0)) {
 			for (int k = 0; k < KIND_N; ++k) {
 				if (ImGui::Selectable(k == 0 ? "Not this (clear)" : KINDS[k], mk != g_marks.end() ? mk->second == k : k == 0, 0, ImVec2(0, 0))) {
@@ -559,7 +597,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		marks_load();
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = v[0] == '1'; }
-		if (g_marks.empty()) g_record = true; // ยังไม่ได้จดอะไรเลย = เปิดหารูปให้เอง ผู้ใช้ไม่ต้องเข้าเซิร์ฟใหม่อีกรอบ
+		if (g_marks.empty()) { g_record = true; g_show = 3; } // ยังไม่ได้จดอะไรเลย = เปิดหารูปให้เอง และโชว์เฉพาะพื้นสีเทา (น่าจะเป็นถนน) ก่อน
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
 		reshade::register_event<reshade::addon_event::update_texture_region>(on_update_texture);

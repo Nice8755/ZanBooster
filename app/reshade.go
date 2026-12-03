@@ -928,7 +928,7 @@ func (a *app) zanWatch(dir string) {
 			zanLight = strings.TrimSpace(string(b))
 		}
 		go func() {
-			was := false
+			was, fresh := false, false
 			for {
 				time.Sleep(1500 * time.Millisecond)
 				zanDirMu.Lock()
@@ -944,6 +944,10 @@ func (a *app) zanWatch(dir string) {
 					} else if !run && was {
 						time.Sleep(3 * time.Second)
 						zanCleanup(plugins)
+					}
+					if !run && (was || !fresh) { // 4.20.38 อัปเดตตัวเสริม Zan ตอนเกมปิด ไม่ต้องรอเปิดหน้า ReShade
+						fresh = true
+						zanAddonRefresh(plugins)
 					}
 				}
 				rsMu.Unlock()
