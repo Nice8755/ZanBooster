@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.41",
-    "sha256": "9c227151a7558336bbe8d3b8ffa07414bf0801298b6cb5ebe191560393d6f554",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/7bf0e2dac0f313b56a3de10081ac614ec5cb3ac9/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ถนนทั้งเมืองเปลี่ยนให้เอง · ชี้รูปแล้วเห็นเป็นสีชมพูในเกม"
+    "version": "4.20.43",
+    "sha256": "56879b6abc9507904fe863de1bb2be9b73d55f2c16b50a2ba9efaa7f2dc259fe",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3cc3fba5136f63f6b19714ab69b764792c34a8e1/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ถนนเปลี่ยนหมด ไม่เหลือแถบขาว · เปลี่ยนเร็ว ไม่แลค · ใบไม้หมุนวงล้อเลือกสีได้"
   },
   "vip": {
     "version": "4.20.31",
