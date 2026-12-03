@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.34",
-    "sha256": "0f2bfa0649287f346ed393f97ff90ffd1a473edf5fe3297b288dc9baeb12d9c4",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/183f6caec27e06ece7cd7a733f7b48a6d4e42242/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: Zan World เปลี่ยนแบบถนน ทางเดิน ใบไม้ หญ้า"
+    "version": "4.20.35",
+    "sha256": "5260071d632c37fb3960a5644ee6c3dd503e66437b1bdee9f43c73e73c6be805",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b84288209ed447bf986ea1f8e90bb5cb9473673f/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: พื้นผิวถนนของ Zan 7 แบบ"
   },
   "vip": {
     "version": "4.20.31",
