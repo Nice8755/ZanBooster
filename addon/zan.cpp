@@ -18,6 +18,7 @@
 #include <string>
 #include <algorithm>
 #include <cstdio>
+#include "zan_road.hpp"
 
 using namespace reshade::api;
 
@@ -98,7 +99,7 @@ const char *fmt_name(format f)
 // รูปที่โหลดไปแล้วไม่เปลี่ยน → เปลี่ยนแบบแล้วต้องออกเข้าเซิร์ฟใหม่ (หรือไปที่ใหม่ให้เกมโหลดรูปใหม่)
 
 struct look { float sat, tr, tg, tb, mix, cool, dark; };
-struct style_set { const char *name; look l; };
+struct style_set { const char *name; look l; int surf = 0; }; // surf = พื้นผิวถนนของ Zan (zroad::SURFS ลำดับที่ surf-1)
 //                                   sat   tint r g b       mix   cool  dark(+ = เข้ม, - = สว่าง)
 const style_set ROAD[] = {
 	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -107,6 +108,13 @@ const style_set ROAD[] = {
 	{ "Wet dark",            { .55f, 0, 0, 0, 0, .14f, .58f } },
 	{ "Light grey",          { .30f, 0, 0, 0, 0, .02f, -.22f } },
 	{ "Warm old road",       { .80f, .55f, .45f, .35f, .25f, 0, .10f } },
+	{ "Zan Europe",          { 1, 0, 0, 0, 0, 0, 0 }, 1 },
+	{ "Zan Japan",           { 1, 0, 0, 0, 0, 0, 0 }, 2 },
+	{ "Zan USA concrete",    { 1, 0, 0, 0, 0, 0, 0 }, 3 },
+	{ "Zan Thailand",        { 1, 0, 0, 0, 0, 0, 0 }, 4 },
+	{ "Zan UK chip seal",    { 1, 0, 0, 0, 0, 0, 0 }, 5 },
+	{ "Zan Korea new",       { 1, 0, 0, 0, 0, 0, 0 }, 6 },
+	{ "Zan Russia worn",     { 1, 0, 0, 0, 0, 0, 0 }, 7 },
 };
 const style_set WALK[] = {
 	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -232,14 +240,14 @@ void restyle(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind t,
 thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
 
 // หาว่ารูปนี้ต้องแต่งไหม: คืนชนิด (0 = ไม่แต่ง) และสำเนาตาราง/ค่าแต่ง
-int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, float &extra)
+int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, float &extra, int &surf)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
 	if (!g_world) return 0;
 	auto m = g_marks.find(hash);
 	if (m == g_marks.end() || g_lut[m->second].empty()) return 0;
 	const int k = m->second;
-	lut = g_lut[k]; l = KSTY[k].s[g_style[k]].l; amt = g_amount[k]; extra = k == 1 ? g_roadDark : 0;
+	lut = g_lut[k]; l = KSTY[k].s[g_style[k]].l; amt = g_amount[k]; extra = k == 1 ? g_roadDark : 0; surf = KSTY[k].s[g_style[k]].surf;
 	return k;
 }
 
@@ -248,11 +256,34 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	if (!g_world || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
-	std::vector<uint16_t> lut; look l{}; float amt = 1, extra = 0;
-	if (!world_kind(tex_hash(d, init[0]), lut, l, amt, extra)) return false;
+	std::vector<uint16_t> lut; look l{}; float amt = 1, extra = 0; int surf = 0;
+	const uint64_t hash = tex_hash(d, init[0]);
+	if (!world_kind(hash, lut, l, amt, extra, surf)) return false;
 	uint32_t levels = d.texture.levels;
 	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
 	const uint32_t layers = std::max<uint32_t>(1, d.texture.depth_or_layers);
+	if (surf > 0 && surf <= zroad::SURF_N) { // พื้นผิวถนนของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
+		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
+		const uint32_t W = d.texture.width, H = d.texture.height;
+		std::vector<float> px;
+		for (uint32_t a = 0; a < layers; ++a) {
+			if (init[a * levels].data == nullptr) continue;
+			zroad::decode(static_cast<const uint8_t *>(init[a * levels].data), init[a * levels].row_pitch, W, H, zf, px);
+			zroad::make_surface(zroad::SURFS[surf - 1], W, H, px, amt, uint32_t(hash) ^ (a * 977));
+			if (extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = extra > 0 ? px[i + c] * (1 - extra) : px[i + c] + (1 - px[i + c]) * -extra;
+			for (uint32_t m = 0; m < levels; ++m) {
+				subresource_data &s = init[a * levels + m];
+				if (s.data == nullptr) continue;
+				const uint32_t h = std::max(1u, H >> m);
+				const size_t n = format_slice_pitch(d.texture.format, s.row_pitch, h);
+				std::vector<uint8_t> buf(static_cast<const uint8_t *>(s.data), static_cast<const uint8_t *>(s.data) + n);
+				zroad::encode_mip(px, W, H, m, buf.data(), s.row_pitch, zf);
+				t_keep.push_back(std::move(buf));
+				s.data = t_keep.back().data();
+			}
+		}
+		return true;
+	}
 	for (uint32_t a = 0; a < layers; ++a) {
 		for (uint32_t m = 0; m < levels; ++m) {
 			subresource_data &s = init[a * levels + m];
