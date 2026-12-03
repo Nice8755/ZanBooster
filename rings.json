@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.43",
-    "sha256": "56879b6abc9507904fe863de1bb2be9b73d55f2c16b50a2ba9efaa7f2dc259fe",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3cc3fba5136f63f6b19714ab69b764792c34a8e1/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ถนนเปลี่ยนหมด ไม่เหลือแถบขาว · เปลี่ยนเร็ว ไม่แลค · ใบไม้หมุนวงล้อเลือกสีได้"
+    "version": "4.20.47",
+    "sha256": "ff069a13d5f19d6f132e4f9fb7b4566df14f9339626f3fc7095f8bb75966fe84",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4053f22ab4dba05e7771d54b0e107328d4951439/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: กดแล้วเห็นสีประเทศทันที · เปลี่ยนแค่ถนน ไม่โดนเสื้อผ้า/เสา/ตู้ไฟ"
   },
   "vip": {
     "version": "4.20.31",
