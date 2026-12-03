@@ -15,8 +15,17 @@ import (
 var (
 	zcKeyRx  = regexp.MustCompile(`^[A-Za-z]+$`)
 	zcValRx  = regexp.MustCompile(`^-?[0-9.]+(/-?[0-9.]+){0,2}$`)
-	zcNameRx = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,23}$`)
+	zcNameRx = regexp.MustCompile(`^[\p{Thai}A-Za-z][\p{Thai}A-Za-z0-9_]{0,23}$`) // 4.20.40 ชื่อไทยได้
 )
+
+// 4.20.40 ชื่อไฟล์พรีเซ็ต Zan เดิม (อังกฤษ) → ชื่อไทยใหม่ · เขียนไฟล์ไทยแล้วลบไฟล์เดิม ถ้า ReShade ใช้ไฟล์เดิมอยู่ย้ายไปไฟล์ไทยให้
+var zanPresetOldName = map[string]string{
+	"กลางคืนไฟส้ม": "Night_Tungsten",
+	"ฟิล์มอุ่น":     "Portra_Warm",
+	"กลางวันใส":    "Clear_Day",
+	"หม่นสบายตา":   "Eterna_Calm",
+	"หนังโรง":      "Vision_Cinema",
+}
 
 // zanCustomBody: "Name=val;Name=a/b/c" → เนื้อไฟล์พรีเซ็ต (เฉพาะค่าที่ถูกรูปแบบ)
 func zanCustomBody(opt string) string {
@@ -59,8 +68,16 @@ func (a *app) zanCustom(dir, arg string) reshadeState {
 		if !zcNameRx.MatchString(name) || strings.EqualFold(name, "Custom") || strings.HasPrefix(strings.ToLower(name), "preset") {
 			return reshadeState{Msg: "ชื่อพรีเซ็ตไม่ถูกต้อง"}
 		}
-		if err := os.WriteFile(filepath.Join(plugins, "Zan_"+name+".ini"), []byte(zanCustomBody(opt)), 0o644); err != nil {
+		nf := filepath.Join(plugins, "Zan_"+name+".ini")
+		if err := os.WriteFile(nf, []byte(zanCustomBody(opt)), 0o644); err != nil {
 			return reshadeState{Msg: "เขียนไฟล์พรีเซ็ตไม่ได้: " + err.Error()}
+		}
+		if old, ok := zanPresetOldName[name]; ok {
+			of := filepath.Join(plugins, "Zan_"+old+".ini")
+			if strings.EqualFold(filepath.Base(cur), filepath.Base(of)) {
+				reshadeSetPreset(plugins, nf)
+			}
+			os.Remove(of)
 		}
 		return reshadeState{OK: true, Msg: "ok"}
 	}

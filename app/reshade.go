@@ -335,6 +335,7 @@ func (a *app) reshadeRemove(dir string) reshadeState {
 		}
 		os.Remove(dst + ".zanbak")
 	}
+	zanThaiFontUndo(plugins) // คืนฟอนต์เดิมของ ReShade
 	os.Remove(filepath.Join(plugins, "ReShade.zanver"))
 	os.Remove(filepath.Join(plugins, "ReShade.zankind"))
 	os.Remove(zanAddonPath(plugins)) // ถอด ReShade = ถอดตัวเสริม Zan ด้วย
@@ -745,6 +746,9 @@ func zanBody(body string) []byte { return []byte(zanHeader() + zanTransform(body
 func zanWriteOne(p string, b []byte) {
 	if u, err := windows.UTF16PtrFromString(p); err == nil {
 		windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_NORMAL)
+		if b != nil && strings.HasSuffix(strings.ToLower(p), ".fx") {
+			b = []byte(zanThaiFx(string(b))) // 4.20.40 เมนูเอฟเฟกต์ Zan เป็นภาษาไทย
+		}
 		_ = os.WriteFile(p, b, 0o644)
 		windows.SetFileAttributes(u, windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM)
 	}
@@ -948,6 +952,9 @@ func (a *app) zanWatch(dir string) {
 					if !run && (was || !fresh) { // 4.20.38 อัปเดตตัวเสริม Zan ตอนเกมปิด ไม่ต้องรอเปิดหน้า ReShade
 						fresh = true
 						zanAddonRefresh(plugins)
+						if zanInstalled(plugins) {
+							zanThaiFont(plugins) // 4.20.40 ฟอนต์ไทยให้ ReShade (ตอนเกมปิด)
+						}
 					}
 				}
 				rsMu.Unlock()

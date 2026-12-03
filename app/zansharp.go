@@ -29,7 +29,7 @@ func writeZanSharp(plugins, mode string) bool {
 	if on {
 		flag, en = "1", "true"
 	}
-	s := fmt.Sprintf(zsTmpl, flag, f6(lv.Sharp), f6(lv.Clarity), en)
+	s := zanThaiFx(fmt.Sprintf(zsTmpl, flag, f6(lv.Sharp), f6(lv.Clarity), en)) // 4.20.40 เมนูภาษาไทย
 	if b, err := os.ReadFile(p); err == nil && string(b) == s {
 		return false
 	}

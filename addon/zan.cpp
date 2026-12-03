@@ -1,7 +1,11 @@
 // Zan add-on for ReShade (Zan Booster Premium) · แท็บ "Zan" ในเมนู ReShade
-// - ขั้น 1 ตัวจดพื้นผิว: ตอนเกมโหลดรูปพื้นผิว จำรหัสรูปไว้ ให้กดรูปแล้วเลือกว่าเป็น ถนน/ทางเดิน/ใบไม้ ... บันทึกลง Zan_Tex.ini ข้างไฟล์ตัวเสริม
-// - ขั้น 2 Zan World: รูปที่จดไว้ แต่งสี/ความเข้มตามแบบที่เลือก ตอนเกมโหลดรูป (แก้ตัวรูปเอง ไม่ใช่ย้อมทับจอ) · ปิด = รูปเดิมของเกม
-// - ข้อความในตัวเสริมเป็นอังกฤษ เพราะฟอนต์ของ ReShade ไม่มีอักษรไทย
+// - จดรูปพื้นผิว: ตอนเกมโหลดรูป จำรหัสรูปไว้ ให้กดรูปแล้วเลือกว่าเป็น ถนน/ทางเดิน/ใบไม้ ... บันทึกลง Zan_Tex.ini ข้างไฟล์ตัวเสริม
+// - Zan World: รูปที่จดไว้ แต่งสี/ลายตามแบบที่เลือก
+//   · ตอนเกมโหลดรูป = แก้ข้อมูลรูปก่อนส่งให้การ์ดจอ (ไม่กินเครื่อง)
+//   · 4.20.40 เปลี่ยนแบบระหว่างเล่น = สร้างรูปใหม่ไว้ข้าง ๆ แล้วสลับให้ตอนเกมวาด เห็นผลทันที ไม่ต้องออกเข้าเซิร์ฟใหม่
+//     (เกมสร้างรูปแบบแก้ไม่ได้ จึงสลับตอนวาดแทน · ใช้เฉพาะตอนมีรูปที่เปลี่ยนแบบค้างอยู่ ไม่งั้นไม่ดักการวาดเลย)
+// - 4.20.40 ข้อความเป็นภาษาไทย (โปรแกรมตั้งฟอนต์ไทยให้ ReShade เอง ดู app/zanthai.go)
+// - ปิดตัวเสริม = รูปเดิมของเกมทั้งหมด ไม่มีไฟล์เกมถูกแก้
 // สร้างด้วย tools/build-addon.ps1 (หัวไฟล์ ReShade 6.3.3, ใช้ได้กับ ReShade 6.3.3 ขึ้นไป)
 // ฐานจากตัวอย่าง texture_dump / texture_replace ของ ReShade (BSD-3-Clause OR MIT, Patrick Mours)
 
@@ -12,6 +16,9 @@
 #include <reshade.hpp>
 #include <windows.h>
 #include <mutex>
+#include <atomic>
+#include <memory>
+#include <chrono>
 #include <unordered_map>
 #include <map>
 #include <vector>
@@ -33,7 +40,9 @@ struct tex_info {
 	int cat = 0; // 4.20.38 เดาจากสี: 0 อื่น ๆ, 1 พื้นเทา (ถนน/ทางเดิน), 2 สีเขียว (ใบไม้/หญ้า), 3 normal map (ไม่ใช่รูปสี)
 };
 
+// ชื่อในไฟล์ Zan_Tex.ini (ห้ามแปล ไฟล์เดิมของลูกค้าใช้ชื่อนี้) · ชื่อที่โชว์อยู่ใน KINDS_TH
 const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -47,6 +56,8 @@ bool g_record = false;
 bool g_bigOnly = true;
 int g_show = 0, g_page = 0;
 std::wstring g_file;
+thread_local bool t_self = false; // ตัวเสริมสร้าง/ลบรูปเอง: ไม่ต้องจด ไม่แต่งซ้ำ และไม่รอล็อกที่ตัวเองถืออยู่ (กันเกมค้าง)
+struct self_scope { bool prev; self_scope() : prev(t_self) { t_self = true; } ~self_scope() { t_self = prev; } };
 
 uint64_t fnv(uint64_t h, const uint8_t *p, size_t n)
 {
@@ -95,63 +106,69 @@ const char *fmt_name(format f)
 }
 
 
-// ===== ขั้น 2: Zan World · แต่งรูปพื้นผิวที่จดไว้ ตอนเกมโหลดรูป (ก่อนส่งให้การ์ดจอ) =====
+// ===== Zan World · แต่งรูปพื้นผิวที่จดไว้ =====
 // แก้ที่ตัวรูปพื้นผิวโดยตรง: รูปแบบบีบอัด BC1/BC2/BC3 (ที่เกมใช้เป็นส่วนใหญ่) แก้สีที่จุดหลักของแต่ละบล็อก 4x4 · RGBA8/BGRA8 แก้ทีละจุด
-// รูปที่โหลดไปแล้วไม่เปลี่ยน → เปลี่ยนแบบแล้วต้องออกเข้าเซิร์ฟใหม่ (หรือไปที่ใหม่ให้เกมโหลดรูปใหม่)
 
 struct look { float sat, tr, tg, tb, mix, cool, dark; };
 struct style_set { const char *name; look l; int surf = 0; }; // surf 1-99 = ถนนของ Zan (zroad::SURFS[surf-1]) · 101+ = ทางเดินของ Zan (zroad::WALKS[surf-101])
+// ลำดับในตารางห้ามสลับ (ReShade.ini เก็บเป็นเลขลำดับ และหน้าโปรแกรมใช้เลขเดียวกัน)
 //                                   sat   tint r g b       mix   cool  dark(+ = เข้ม, - = สว่าง)
 const style_set ROAD[] = {
-	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
-	{ "Fresh asphalt",       { .45f, 0, 0, 0, 0, .04f, .32f } },
-	{ "Black asphalt",       { .35f, 0, 0, 0, 0, .02f, .55f } },
-	{ "Wet dark",            { .55f, 0, 0, 0, 0, .14f, .58f } },
-	{ "Light grey",          { .30f, 0, 0, 0, 0, .02f, -.22f } },
-	{ "Warm old road",       { .80f, .55f, .45f, .35f, .25f, 0, .10f } },
-	{ "Zan Europe",          { 1, 0, 0, 0, 0, 0, 0 }, 1 },
-	{ "Zan Japan",           { 1, 0, 0, 0, 0, 0, 0 }, 2 },
-	{ "Zan USA concrete",    { 1, 0, 0, 0, 0, 0, 0 }, 3 },
-	{ "Zan Thailand",        { 1, 0, 0, 0, 0, 0, 0 }, 4 },
-	{ "Zan UK chip seal",    { 1, 0, 0, 0, 0, 0, 0 }, 5 },
-	{ "Zan Korea new",       { 1, 0, 0, 0, 0, 0, 0 }, 6 },
-	{ "Zan Russia worn",     { 1, 0, 0, 0, 0, 0, 0 }, 7 },
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "ยางมะตอยใหม่",          { .45f, 0, 0, 0, 0, .04f, .32f } },
+	{ "ยางมะตอยดำ",            { .35f, 0, 0, 0, 0, .02f, .55f } },
+	{ "ถนนเปียก โทนเข้ม",       { .55f, 0, 0, 0, 0, .14f, .58f } },
+	{ "เทาอ่อน",               { .30f, 0, 0, 0, 0, .02f, -.22f } },
+	{ "ถนนเก่า โทนอุ่น",        { .80f, .55f, .45f, .35f, .25f, 0, .10f } },
+	{ "Zan ยุโรป",             { 1, 0, 0, 0, 0, 0, 0 }, 1 },
+	{ "Zan ญี่ปุ่น",             { 1, 0, 0, 0, 0, 0, 0 }, 2 },
+	{ "Zan อเมริกา คอนกรีต",    { 1, 0, 0, 0, 0, 0, 0 }, 3 },
+	{ "Zan ไทย",               { 1, 0, 0, 0, 0, 0, 0 }, 4 },
+	{ "Zan อังกฤษ หินโรย",      { 1, 0, 0, 0, 0, 0, 0 }, 5 },
+	{ "Zan เกาหลี ถนนใหม่",     { 1, 0, 0, 0, 0, 0, 0 }, 6 },
+	{ "Zan รัสเซีย ถนนเก่า",     { 1, 0, 0, 0, 0, 0, 0 }, 7 },
 };
 const style_set WALK[] = {
-	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
-	{ "Clean light",         { .60f, 0, 0, 0, 0, 0, -.22f } },
-	{ "Warm stone",          { .90f, .85f, .72f, .58f, .35f, 0, -.05f } },
-	{ "Cool grey",           { .25f, 0, 0, 0, 0, .10f, 0 } },
-	{ "Dark stone",          { .50f, 0, 0, 0, 0, .03f, .30f } },
-	{ "Zan Europe pavers",   { 1, 0, 0, 0, 0, 0, 0 }, 101 },
-	{ "Zan Japan clean",     { 1, 0, 0, 0, 0, 0, 0 }, 102 },
-	{ "Zan USA concrete",    { 1, 0, 0, 0, 0, 0, 0 }, 103 },
-	{ "Zan Thailand tiles",  { 1, 0, 0, 0, 0, 0, 0 }, 104 },
-	{ "Zan UK slabs",        { 1, 0, 0, 0, 0, 0, 0 }, 105 },
-	{ "Zan Korea blocks",    { 1, 0, 0, 0, 0, 0, 0 }, 106 },
-	{ "Zan Russia worn",     { 1, 0, 0, 0, 0, 0, 0 }, 107 },
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "สว่าง สะอาด",           { .60f, 0, 0, 0, 0, 0, -.22f } },
+	{ "หิน โทนอุ่น",            { .90f, .85f, .72f, .58f, .35f, 0, -.05f } },
+	{ "เทา โทนเย็น",           { .25f, 0, 0, 0, 0, .10f, 0 } },
+	{ "หินสีเข้ม",              { .50f, 0, 0, 0, 0, .03f, .30f } },
+	{ "Zan ยุโรป แผ่นปู",       { 1, 0, 0, 0, 0, 0, 0 }, 101 },
+	{ "Zan ญี่ปุ่น สะอาด",       { 1, 0, 0, 0, 0, 0, 0 }, 102 },
+	{ "Zan อเมริกา คอนกรีต",    { 1, 0, 0, 0, 0, 0, 0 }, 103 },
+	{ "Zan ไทย กระเบื้อง",      { 1, 0, 0, 0, 0, 0, 0 }, 104 },
+	{ "Zan อังกฤษ แผ่นหิน",     { 1, 0, 0, 0, 0, 0, 0 }, 105 },
+	{ "Zan เกาหลี บล็อก",       { 1, 0, 0, 0, 0, 0, 0 }, 106 },
+	{ "Zan รัสเซีย ทางเก่า",     { 1, 0, 0, 0, 0, 0, 0 }, 107 },
 };
 const style_set LEAF[] = {
-	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
-	{ "Fresh green",         { 1.15f, .32f, .58f, .16f, .55f, 0, 0 } },
-	{ "Deep green",          { 1.05f, .12f, .36f, .12f, .60f, 0, .12f } },
-	{ "Autumn orange",       { 1.10f, .88f, .42f, .12f, .78f, 0, 0 } },
-	{ "Golden yellow",       { 1.05f, .86f, .70f, .20f, .72f, 0, -.04f } },
-	{ "Sakura pink",         { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f } },
-	{ "Red maple",           { 1.10f, .78f, .16f, .10f, .78f, 0, .04f } },
-	{ "Winter white",        { .40f, .90f, .93f, .96f, .70f, 0, -.18f } },
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "เขียวสด",               { 1.15f, .32f, .58f, .16f, .55f, 0, 0 } },
+	{ "เขียวเข้ม",              { 1.05f, .12f, .36f, .12f, .60f, 0, .12f } },
+	{ "ส้ม ใบไม้ร่วง",           { 1.10f, .88f, .42f, .12f, .78f, 0, 0 } },
+	{ "เหลืองทอง",             { 1.05f, .86f, .70f, .20f, .72f, 0, -.04f } },
+	{ "ชมพู ซากุระ",            { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f } },
+	{ "แดง เมเปิล",             { 1.10f, .78f, .16f, .10f, .78f, 0, .04f } },
+	{ "ขาว หน้าหนาว",          { .40f, .90f, .93f, .96f, .70f, 0, -.18f } },
 };
 const style_set PLAIN[] = {
-	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
-	{ "Darker",              { .85f, 0, 0, 0, 0, 0, .28f } },
-	{ "Lighter",             { .85f, 0, 0, 0, 0, 0, -.20f } },
-	{ "Warmer",              { 1, .70f, .52f, .36f, .30f, 0, 0 } },
-	{ "Cooler",              { .80f, 0, 0, 0, 0, .12f, 0 } },
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "เข้มขึ้น",               { .85f, 0, 0, 0, 0, 0, .28f } },
+	{ "สว่างขึ้น",              { .85f, 0, 0, 0, 0, 0, -.20f } },
+	{ "อุ่นขึ้น",                { 1, .70f, .52f, .36f, .30f, 0, 0 } },
+	{ "เย็นขึ้น",               { .80f, 0, 0, 0, 0, .12f, 0 } },
 };
 struct kind_styles { const style_set *s; int n; };
 template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
 // ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other
 const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN) };
+
+// ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ + หญ้า ในทีเดียว (ตรงกับชุดในโปรแกรม) · ต้นฉบับ = ทุกอย่างกลับเป็นของเกม
+const struct { const char *n; int road, walk, leaf, grass; } PACKS[] = {
+	{ "ต้นฉบับเกม", 0, 0, 0, 0 }, { "ญี่ปุ่น", 7, 6, 1, 1 }, { "ยุโรป", 6, 5, 2, 2 }, { "อเมริกา", 8, 7, 1, 1 }, { "ไทย", 9, 8, 1, 1 },
+	{ "อังกฤษ", 10, 9, 2, 2 }, { "เกาหลี", 11, 10, 1, 1 }, { "รัสเซีย", 12, 11, 3, 3 } };
+constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
 bool g_world = false;
 int g_style[KIND_N] = {};
@@ -245,75 +262,372 @@ void restyle(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind t,
 	}
 }
 
-thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
-// 4.20.40 รหัส/ชนิดรูปจากข้อมูล "ก่อนแต่ง" (คิดใน create_resource) ส่งต่อให้ init_resource
-// เดิม init_resource คิดรหัสจากรูปที่แต่งไปแล้ว → ถนนที่จดไว้ขึ้นว่ายังไม่จด และถ้ากดจดซ้ำจะได้รหัสที่ไม่มีวันตรง
-struct pre_info { bool ok = false; uint64_t hash = 0; int cat = 0; uint32_t w = 0, h = 0; format fmt = format::unknown; };
-thread_local pre_info t_pre;
-int tex_guess(const resource_desc &d, const subresource_data &s);
+// ===== ข้อมูลรูปทั้งก้อน (ทุกชั้นย่อ ทุกแผ่น) และการแต่ง =====
 
-// หาว่ารูปนี้ต้องแต่งไหม: คืนชนิด (0 = ไม่แต่ง) และสำเนาตาราง/ค่าแต่ง
-int world_kind(uint64_t hash, std::vector<uint16_t> &lut, look &l, float &amt, float &extra, int &surf)
+uint32_t tex_levels(const resource_desc &d)
 {
-	std::lock_guard<std::mutex> lock(g_mtx);
+	uint32_t levels = d.texture.levels;
+	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
+	return levels;
+}
+uint32_t tex_layers(const resource_desc &d) { return std::max<uint32_t>(1, d.texture.depth_or_layers); }
+size_t sub_size(const resource_desc &d, uint32_t row_pitch, uint32_t mip) { return format_slice_pitch(d.texture.format, row_pitch, std::max(1u, d.texture.height >> mip)); }
+
+struct src_set { // ชี้ไปที่ข้อมูลรูปเดิม (ของเกมตอนโหลด หรือสำเนาที่เก็บไว้)
+	const resource_desc *d = nullptr;
+	uint32_t levels = 1, layers = 1;
+	std::vector<const uint8_t *> p;
+	std::vector<uint32_t> rp;
+};
+
+struct style_req { int k = 0; look l{}; float amt = 1, extra = 0; int surf = 0; std::vector<uint16_t> lut; };
+
+// ทำข้อมูลรูปใหม่ทุกชั้น: k = 0 → สำเนารูปเดิม · อื่น ๆ → รูปที่แต่งแล้ว
+void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector<std::vector<uint8_t>> &out)
+{
+	const resource_desc &d = *s.d;
+	const size_t n = size_t(s.levels) * s.layers;
+	out.assign(n, {});
+	for (size_t i = 0; i < n; ++i)
+		if (s.p[i] != nullptr) out[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], uint32_t(i % s.levels)));
+	const tkind t = tex_kind(d.texture.format);
+	if (q.k == 0 || t == tkind::none) return;
+	const int surf = q.surf;
+	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
+	const uint32_t W = d.texture.width, H = d.texture.height;
+	if (zs != nullptr) { // พื้นผิวของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
+		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
+		std::vector<float> px;
+		for (uint32_t a = 0; a < s.layers; ++a) {
+			const size_t base = size_t(a) * s.levels;
+			if (s.p[base] == nullptr) continue;
+			zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
+			zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			if (q.extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = q.extra > 0 ? px[i + c] * (1 - q.extra) : px[i + c] + (1 - px[i + c]) * -q.extra;
+			for (uint32_t m = 0; m < s.levels; ++m)
+				if (!out[base + m].empty()) zroad::encode_mip(px, W, H, m, out[base + m].data(), s.rp[base + m], zf);
+		}
+		return;
+	}
+	if (q.lut.size() != 65536) return;
+	for (size_t i = 0; i < n; ++i) {
+		if (out[i].empty()) continue;
+		const uint32_t m = uint32_t(i % s.levels);
+		restyle(out[i].data(), s.rp[i], std::max(1u, W >> m), std::max(1u, H >> m), t, q.lut.data(), q.l, q.amt, q.extra);
+	}
+}
+
+// แบบที่ต้องการของรูปนี้ตอนนี้ (เรียกตอนถือ g_mtx) · คืน 0 = รูปเดิมของเกม · อื่น ๆ = ลายเซ็นของแบบ (เทียบว่าต้องทำใหม่ไหม)
+uint64_t want_sig(uint64_t hash, style_req *q)
+{
+	if (q) q->k = 0;
 	if (!g_world) return 0;
 	auto m = g_marks.find(hash);
-	if (m == g_marks.end() || g_lut[m->second].empty()) return 0;
+	if (m == g_marks.end()) return 0;
 	const int k = m->second;
-	lut = g_lut[k]; l = KSTY[k].s[g_style[k]].l; amt = g_amount[k]; extra = k == 1 ? g_roadDark : 0; surf = KSTY[k].s[g_style[k]].surf;
-	return k;
+	if (k <= 0 || k >= KIND_N || g_style[k] <= 0 || g_style[k] >= KSTY[k].n || g_lut[k].empty()) return 0;
+	const float extra = k == 1 ? g_roadDark : 0;
+	if (q) {
+		q->k = k; q->l = KSTY[k].s[g_style[k]].l; q->amt = g_amount[k]; q->extra = extra; q->surf = KSTY[k].s[g_style[k]].surf;
+		if (q->surf == 0) q->lut = g_lut[k];
+	}
+	return 1 | uint64_t(k) << 56 | uint64_t(g_style[k]) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(extra * 100) + 100) << 16;
+}
+
+// ===== รูปที่เก็บต้นฉบับไว้ (รูปที่จดแล้ว + รูปพื้นเทา/เขียวตอนเปิดหารูป) → เปลี่ยนแบบระหว่างเล่นได้ทันที =====
+struct orig_tex {
+	resource_desc desc;
+	uint32_t levels = 1, layers = 1;
+	uint64_t hash = 0;
+	std::vector<std::vector<uint8_t>> data; // ข้อมูลรูปเดิมของเกม ทุกชั้น
+	std::vector<uint32_t> rp;
+	size_t bytes = 0;
+	uint64_t baked = 0;  // แบบที่อยู่ในรูปของเกมเอง (แต่งตอนโหลด) · 0 = รูปเดิม
+	uint64_t shown = 0;  // แบบที่เห็นอยู่ตอนนี้ (baked หรือรูปที่สลับให้)
+	uint64_t gen = 0;    // ตรวจกับ g_gen ล่าสุดแล้วหรือยัง
+	resource rep = { 0 }; // รูปที่สลับให้ (ของตัวเสริมเอง)
+	std::vector<std::pair<resource_view, resource_view_desc>> views; // มุมมองรูปที่เกมสร้าง
+	std::vector<std::pair<uint64_t, resource_view>> repViews;         // มุมมองของเกม -> มุมมองรูปที่สลับให้
+	src_set src() const
+	{
+		src_set s; s.d = &desc; s.levels = levels; s.layers = layers;
+		for (size_t i = 0; i < data.size(); ++i) { s.p.push_back(data[i].empty() ? nullptr : data[i].data()); s.rp.push_back(rp[i]); }
+		return s;
+	}
+};
+constexpr size_t ORIG_CAP = size_t(640) << 20; // เก็บต้นฉบับไม่เกิน 640 MB
+std::unordered_map<uint64_t, std::shared_ptr<orig_tex>> g_orig; // รูปของเกม -> ต้นฉบับ
+std::unordered_map<uint64_t, uint64_t> g_viewOwner;              // มุมมองของเกม -> รูปของเกม (เฉพาะรูปที่เก็บต้นฉบับ)
+size_t g_origBytes = 0;
+uint64_t g_gen = 1, g_doneGen = 0; // g_gen เพิ่มทุกครั้งที่แบบ/การจดเปลี่ยน
+bool g_scan = false;
+int g_live = 0, g_liveRep = 0; // จำนวนรูปที่จดไว้และอยู่ในเกมตอนนี้ / ที่สลับให้อยู่
+
+std::mutex g_repMtx; // ล็อกแยก: ใช้ตอนเกมผูกรูป (บ่อยมาก) ไม่ต้องรอล็อกใหญ่
+std::unordered_map<uint64_t, resource_view> g_viewRep;
+std::atomic<int> g_repN{ 0 }; // 0 = ไม่มีรูปที่สลับ → ตอนเกมผูกรูปออกทันที (แทบไม่กินเครื่อง)
+
+thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
+// รหัส/ชนิดรูปจากข้อมูล "ก่อนแต่ง" (คิดใน create_resource) ส่งต่อให้ init_resource
+// (เดิมคิดจากรูปที่แต่งไปแล้ว → ถนนที่จดไว้ขึ้นว่ายังไม่จด และถ้ากดจดซ้ำจะได้รหัสที่ไม่มีวันตรง)
+struct pre_info { bool ok = false; uint64_t hash = 0; int cat = 0; uint32_t w = 0, h = 0; format fmt = format::unknown; };
+thread_local pre_info t_pre;
+thread_local std::shared_ptr<orig_tex> t_orig;
+int tex_guess(const resource_desc &d, const subresource_data &s);
+
+void rep_drop(device *dev, orig_tex &o) // เรียกตอนถือ g_mtx
+{
+	if (o.repViews.empty() && o.rep.handle == 0) return;
+	{
+		std::lock_guard<std::mutex> lock(g_repMtx);
+		for (auto &rv : o.repViews) g_viewRep.erase(rv.first);
+		g_repN = int(g_viewRep.size());
+	}
+	self_scope self;
+	for (auto &rv : o.repViews) dev->destroy_resource_view(rv.second);
+	o.repViews.clear();
+	if (o.rep.handle != 0) dev->destroy_resource(o.rep);
+	o.rep = { 0 };
+}
+
+void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u);
+
+// สร้างรูปที่สลับให้ตามแบบ want (เรียกตอนถือ g_mtx) · คืน false = สร้างไม่ได้ (เห็นแบบเดิมต่อ)
+bool rep_make(device *dev, orig_tex &o, const style_req &q)
+{
+	std::vector<std::vector<uint8_t>> out;
+	style_subs(o.src(), q, o.hash, out);
+	std::vector<subresource_data> sd(out.size());
+	for (size_t i = 0; i < out.size(); ++i) {
+		if (out[i].empty()) return false;
+		sd[i].data = out[i].data(); sd[i].row_pitch = o.rp[i];
+		sd[i].slice_pitch = uint32_t(out[i].size());
+	}
+	resource_desc rd = o.desc;
+	rd.texture.levels = uint16_t(o.levels);
+	rd.usage = resource_usage::shader_resource;
+	rd.flags = resource_flags::none;
+	rd.heap = memory_heap::gpu_only;
+	self_scope self;
+	if (!dev->create_resource(rd, sd.data(), resource_usage::shader_resource, &o.rep)) { o.rep = { 0 }; return false; }
+	for (auto &v : o.views) {
+		resource_view rv = { 0 };
+		if (dev->create_resource_view(o.rep, resource_usage::shader_resource, v.second, &rv)) o.repViews.emplace_back(v.first.handle, rv);
+	}
+	std::lock_guard<std::mutex> lock(g_repMtx);
+	for (auto &rv : o.repViews) g_viewRep[rv.first] = rv.second;
+	g_repN = int(g_viewRep.size());
+	return true;
+}
+
+// เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
+void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
+{
+	if (g_repN.load(std::memory_order_relaxed) == 0 || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
+	thread_local std::vector<resource_view> tmp;
+	std::lock_guard<std::mutex> lock(g_repMtx);
+	bool any = false;
+	for (uint32_t i = 0; i < u.count; ++i) {
+		if (v[i].handle == 0) continue;
+		auto it = g_viewRep.find(v[i].handle);
+		if (it == g_viewRep.end()) continue;
+		if (!any) { tmp.assign(v, v + u.count); any = true; }
+		tmp[i] = it->second;
+	}
+	if (!any) return;
+	descriptor_table_update n = u;
+	n.descriptors = tmp.data();
+	self_scope self;
+	cmd->push_descriptors(stages, layout, param, n);
+}
+
+// ทุกเฟรม: ถ้าแบบเปลี่ยน ไล่ทำรูปใหม่ทีละนิด (ไม่เกิน ~6 ms ต่อเฟรม เกมไม่กระตุก)
+void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
+{
+	std::lock_guard<std::mutex> lock(g_mtx);
+	if (!g_scan && g_doneGen == g_gen) return;
+	device *const dev = sc->get_device();
+	const auto t0 = std::chrono::steady_clock::now();
+	bool more = false;
+	for (auto &e : g_orig) {
+		orig_tex &o = *e.second;
+		if (o.gen == g_gen) continue;
+		if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(6)) { more = true; break; }
+		o.gen = g_gen;
+		style_req q;
+		const uint64_t want = want_sig(o.hash, &q);
+		if (want == o.shown) continue;
+		rep_drop(dev, o);
+		o.shown = o.baked;
+		if (want != o.baked && rep_make(dev, o, q)) o.shown = want;
+	}
+	g_scan = more;
+	if (!more) g_doneGen = g_gen;
+	g_live = 0; g_liveRep = 0;
+	for (auto &e : g_orig) if (g_marks.count(e.second->hash)) { ++g_live; if (e.second->rep.handle != 0) ++g_liveRep; }
+}
+
+void orig_forget(device *dev, uint64_t handle) // เรียกตอนถือ g_mtx
+{
+	auto it = g_orig.find(handle);
+	if (it == g_orig.end()) return;
+	orig_tex &o = *it->second;
+	rep_drop(dev, o);
+	for (auto &v : o.views) g_viewOwner.erase(v.first.handle);
+	g_origBytes -= std::min(g_origBytes, o.bytes);
+	g_orig.erase(it);
 }
 
 bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, resource_usage)
 {
-	t_pre.ok = false;
-	if ((!g_world && !g_record) || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	t_pre.ok = false; t_orig.reset();
+	if (t_self || (!g_world && !g_record) || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const uint64_t hash = tex_hash(d, init[0]);
-	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = g_record ? tex_guess(d, init[0]) : 0; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
-	if (!g_world) return false;
+	const int cat = g_record ? tex_guess(d, init[0]) : 0;
+	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
-	std::vector<uint16_t> lut; look l{}; float amt = 1, extra = 0; int surf = 0;
-	if (!world_kind(hash, lut, l, amt, extra, surf)) return false;
-	uint32_t levels = d.texture.levels;
-	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
-	const uint32_t layers = std::max<uint32_t>(1, d.texture.depth_or_layers);
-	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
-	if (zs != nullptr) { // พื้นผิวของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
-		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
-		const uint32_t W = d.texture.width, H = d.texture.height;
-		std::vector<float> px;
-		for (uint32_t a = 0; a < layers; ++a) {
-			if (init[a * levels].data == nullptr) continue;
-			zroad::decode(static_cast<const uint8_t *>(init[a * levels].data), init[a * levels].row_pitch, W, H, zf, px);
-			zroad::make_surface(*zs, W, H, px, amt, uint32_t(hash) ^ (a * 977));
-			if (extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = extra > 0 ? px[i + c] * (1 - extra) : px[i + c] + (1 - px[i + c]) * -extra;
-			for (uint32_t m = 0; m < levels; ++m) {
-				subresource_data &s = init[a * levels + m];
-				if (s.data == nullptr) continue;
-				const uint32_t h = std::max(1u, H >> m);
-				const size_t n = format_slice_pitch(d.texture.format, s.row_pitch, h);
-				std::vector<uint8_t> buf(static_cast<const uint8_t *>(s.data), static_cast<const uint8_t *>(s.data) + n);
-				zroad::encode_mip(px, W, H, m, buf.data(), s.row_pitch, zf);
-				t_keep.push_back(std::move(buf));
-				s.data = t_keep.back().data();
-			}
-		}
-		return true;
+	const uint32_t levels = tex_levels(d), layers = tex_layers(d), n = levels * layers;
+	src_set s; s.d = &d; s.levels = levels; s.layers = layers;
+	size_t bytes = 0; bool full = true;
+	for (uint32_t i = 0; i < n; ++i) {
+		s.p.push_back(static_cast<const uint8_t *>(init[i].data)); s.rp.push_back(init[i].row_pitch);
+		if (init[i].data == nullptr) full = false; else bytes += sub_size(d, init[i].row_pitch, i % levels);
 	}
-	for (uint32_t a = 0; a < layers; ++a) {
-		for (uint32_t m = 0; m < levels; ++m) {
-			subresource_data &s = init[a * levels + m];
-			if (s.data == nullptr) continue;
-			const uint32_t w = std::max(1u, d.texture.width >> m), h = std::max(1u, d.texture.height >> m);
-			const size_t n = format_slice_pitch(d.texture.format, s.row_pitch, h);
-			std::vector<uint8_t> buf(static_cast<const uint8_t *>(s.data), static_cast<const uint8_t *>(s.data) + n);
-			restyle(buf.data(), s.row_pitch, w, h, t, lut.data(), l, amt, extra);
-			t_keep.push_back(std::move(buf));
-			s.data = t_keep.back().data();
+	style_req q; uint64_t sig; bool hold;
+	{
+		std::lock_guard<std::mutex> lock(g_mtx);
+		sig = want_sig(hash, &q);
+		const bool marked = g_marks.count(hash) != 0, big = d.texture.width >= 512 && d.texture.height >= 512;
+		hold = full && (marked || (g_record && big && (cat == 1 || cat == 2))) && g_origBytes + bytes < ORIG_CAP;
+	}
+	if (!hold && sig == 0) return false;
+	std::shared_ptr<orig_tex> o;
+	if (hold) {
+		o = std::make_shared<orig_tex>();
+		o->desc = d; o->levels = levels; o->layers = layers; o->hash = hash; o->bytes = bytes;
+		o->data.resize(n); o->rp = s.rp;
+		for (uint32_t i = 0; i < n; ++i) o->data[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], i % levels));
+	}
+	if (sig != 0) {
+		std::vector<std::vector<uint8_t>> out;
+		style_subs(s, q, hash, out);
+		for (uint32_t i = 0; i < n; ++i) {
+			if (out[i].empty()) continue;
+			t_keep.push_back(std::move(out[i]));
+			init[i].data = t_keep.back().data();
+		}
+		if (o) o->baked = o->shown = sig;
+	}
+	t_orig = o;
+	return sig != 0;
+}
+
+void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
+{
+	std::lock_guard<std::mutex> lock(g_mtx);
+	tex_info &t = g_tex[res.handle];
+	t.cat = cat;
+	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
+	if (t.seq == 0 || t.hash != hash) t.seq = ++g_seq; // 4.20.39 ลำดับคงที่ รูปเดิมโหลดซ้ำไม่กระโดดขึ้นหน้าแรก (กดแล้วไม่โดนรูปอื่น)
+	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format;
+	if (g_tex.size() > MAX_TEX) { // ลืมรูปเก่าสุด
+		std::vector<std::pair<uint64_t, uint64_t>> v;
+		for (auto &e : g_tex) v.emplace_back(e.second.seq, e.first);
+		std::sort(v.begin(), v.end());
+		for (size_t i = 0; i < MAX_TEX / 4 && i < v.size(); ++i) {
+			auto it = g_tex.find(v[i].second);
+			if (it->second.view.handle != 0) g_dead.push_back(it->second.view);
+			g_tex.erase(it);
 		}
 	}
-	return true;
+}
+
+void on_init_resource(device *dev, const resource_desc &d, const subresource_data *init, resource_usage, resource res)
+{
+	t_keep.clear(); // เกมสร้างรูปเสร็จแล้ว ปล่อยข้อมูลที่แต่งไว้
+	const pre_info pre = t_pre;
+	std::shared_ptr<orig_tex> o = std::move(t_orig);
+	t_pre.ok = false; t_orig.reset();
+	if (t_self) return;
+	const bool same = pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format;
+	if (o && same) {
+		std::lock_guard<std::mutex> lock(g_mtx);
+		orig_forget(dev, res.handle);
+		o->gen = 0; g_scan = true;
+		g_origBytes += o->bytes;
+		g_orig[res.handle] = std::move(o);
+	}
+	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
+	if (same) add_tex(res, d, pre.hash, pre.cat); // รหัสของรูปเดิม (ก่อนแต่ง)
+	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
+}
+
+void on_init_resource_view(device *dev, resource res, resource_usage usage, const resource_view_desc &desc, resource_view view)
+{
+	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
+	std::lock_guard<std::mutex> lock(g_mtx);
+	auto it = g_orig.find(res.handle);
+	if (it == g_orig.end()) return;
+	orig_tex &o = *it->second;
+	o.views.emplace_back(view, desc);
+	g_viewOwner[view.handle] = res.handle;
+	if (o.rep.handle != 0) { // มีรูปที่สลับให้อยู่แล้ว → มุมมองใหม่ก็สลับด้วย
+		resource_view rv = { 0 };
+		bool ok;
+		{ self_scope self; ok = dev->create_resource_view(o.rep, resource_usage::shader_resource, desc, &rv); }
+		if (ok) {
+			o.repViews.emplace_back(view.handle, rv);
+			std::lock_guard<std::mutex> l2(g_repMtx);
+			g_viewRep[view.handle] = rv;
+			g_repN = int(g_viewRep.size());
+		}
+	}
+}
+
+void on_destroy_resource_view(device *dev, resource_view view)
+{
+	if (t_self) return;
+	std::lock_guard<std::mutex> lock(g_mtx);
+	auto it = g_viewOwner.find(view.handle);
+	if (it == g_viewOwner.end()) return;
+	auto oi = g_orig.find(it->second);
+	g_viewOwner.erase(it);
+	if (oi == g_orig.end()) return;
+	orig_tex &o = *oi->second;
+	o.views.erase(std::remove_if(o.views.begin(), o.views.end(), [&](const auto &v) { return v.first.handle == view.handle; }), o.views.end());
+	for (auto r = o.repViews.begin(); r != o.repViews.end();) {
+		if (r->first != view.handle) { ++r; continue; }
+		{
+			std::lock_guard<std::mutex> l2(g_repMtx);
+			g_viewRep.erase(r->first);
+			g_repN = int(g_viewRep.size());
+		}
+		{ self_scope self; dev->destroy_resource_view(r->second); }
+		r = o.repViews.erase(r);
+	}
+}
+
+bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
+{
+	if (t_self || !g_record || sub != 0 || data.data == nullptr) return false;
+	const resource_desc d = dev->get_resource_desc(dst);
+	if (!keep(dev, d)) return false;
+	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
+	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data));
+	return false; // ไม่แก้อะไร
+}
+
+void on_destroy_resource(device *dev, resource res)
+{
+	if (t_self) return;
+	std::lock_guard<std::mutex> lock(g_mtx);
+	orig_forget(dev, res.handle);
+	auto it = g_tex.find(res.handle);
+	if (it == g_tex.end()) return;
+	if (it->second.view.handle != 0) g_dead.push_back(it->second.view);
+	g_tex.erase(it);
 }
 
 void world_save()
@@ -341,49 +655,80 @@ void world_load()
 	lut_build();
 }
 
+void changed() { lut_build(); world_save(); ++g_gen; } // เรียกตอนถือ g_mtx · เฟรมถัดไปเปลี่ยนรูปในเกมให้เอง
+
+// ปุ่มเลือกแบบ: เลือกอยู่ = สีทอง
+bool pick_button(const char *label, bool on, float w)
+{
+	if (on) {
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.78f, .58f, .16f, 1.f));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.86f, .66f, .22f, 1.f));
+		ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.08f, .06f, .02f, 1.f));
+	}
+	const bool r = ImGui::Button(label, ImVec2(w, 0));
+	if (on) ImGui::PopStyleColor(3);
+	return r;
+}
+
 // เมนูแท็บ Zan ส่วนแต่งพื้นผิว (เรียกตอนถือ g_mtx)
 void draw_world()
 {
-	ImGui::SeparatorText("Zan World");
-	bool ch = ImGui::Checkbox("Restyle marked textures", &g_world);
-	ImGui::TextDisabled("%u textures marked. New looks show after you rejoin the server.", unsigned(g_marks.size()));
+	ImGui::SeparatorText("เปลี่ยนถนน / ทางเดิน / ต้นไม้");
+	bool ch = ImGui::Checkbox("เปิดใช้", &g_world);
+	ImGui::SameLine();
+	ImGui::TextDisabled("กดเปลี่ยนแล้วเห็นในเกมทันที");
+
+	int cnt[KIND_N] = {};
+	for (auto &m : g_marks) ++cnt[m.second];
 	if (g_world) {
-		// ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ ในทีเดียว (ตรงกับชุดในโปรแกรม)
-		static const struct { const char *n; int road, walk, leaf, grass; } PACKS[] = {
-			{ "Custom", -1, -1, -1, -1 }, { "Japan", 7, 6, 1, 1 }, { "Europe", 6, 5, 2, 2 }, { "USA", 8, 7, 1, 1 }, { "Thailand", 9, 8, 1, 1 },
-			{ "UK", 10, 9, 2, 2 }, { "Korea", 11, 10, 1, 1 }, { "Russia", 12, 11, 3, 3 } };
-		int pk = 0;
-		for (int i = 1; i < int(sizeof(PACKS) / sizeof(PACKS[0])); ++i)
-			if (g_style[1] == PACKS[i].road && g_style[2] == PACKS[i].walk && g_style[3] == PACKS[i].leaf) pk = i;
-		const char *pn[8]; for (int i = 0; i < 8; ++i) pn[i] = PACKS[i].n;
-		ImGui::SetNextItemWidth(200);
-		if (ImGui::Combo("Country pack", &pk, pn, 8, -1) && pk > 0) {
-			g_style[1] = PACKS[pk].road; g_style[2] = PACKS[pk].walk; g_style[3] = PACKS[pk].leaf; g_style[4] = PACKS[pk].grass;
-			g_amount[1] = g_amount[2] = g_amount[3] = g_amount[4] = 1; ch = true;
-		}
-		int cnt[KIND_N] = {};
-		for (auto &m : g_marks) ++cnt[m.second];
-		for (int k = 1; k < KIND_N; ++k) {
-			if (cnt[k] == 0 && k != 1 && k != 2 && k != 3) continue;
-			ImGui::PushID(k);
-			const char *items[16]; const int n = std::min(KSTY[k].n, 16);
-			for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
-			char label[48]; snprintf(label, sizeof(label), "%s (%d)", KINDS[k], cnt[k]);
-			ImGui::SetNextItemWidth(200);
-			ch |= ImGui::Combo(label, &g_style[k], items, n, -1);
-			if (g_style[k] > 0) {
-				ImGui::SetNextItemWidth(200);
-				ch |= ImGui::SliderFloat("Strength", &g_amount[k], 0.f, 1.f, "%.2f", 0);
-				if (k == 1) { ImGui::SetNextItemWidth(200); ch |= ImGui::SliderFloat("Road darkness", &g_roadDark, -.5f, .8f, "%.2f", 0); }
+		// ชุดประเทศ: ปุ่มเดียวเปลี่ยนทั้งถนน ทางเดิน ใบไม้ หญ้า
+		ImGui::TextUnformatted("เลือกประเทศ");
+		int pk = -1;
+		for (int i = 0; i < PACK_N; ++i)
+			if (g_style[1] == PACKS[i].road && g_style[2] == PACKS[i].walk && g_style[3] == PACKS[i].leaf && g_style[4] == PACKS[i].grass) pk = i;
+		const float bw = 96.f;
+		const int per = std::max(1, int((ImGui::GetContentRegionAvail().x + 6) / (bw + 6)));
+		for (int i = 0; i < PACK_N; ++i) {
+			if (i % per != 0) ImGui::SameLine();
+			ImGui::PushID(i);
+			if (pick_button(PACKS[i].n, pk == i, bw)) {
+				g_style[1] = PACKS[i].road; g_style[2] = PACKS[i].walk; g_style[3] = PACKS[i].leaf; g_style[4] = PACKS[i].grass;
+				g_amount[1] = g_amount[2] = g_amount[3] = g_amount[4] = 1; ch = true;
 			}
 			ImGui::PopID();
 		}
-		if (cnt[1] + cnt[2] + cnt[3] + cnt[4] == 0) {
-			ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "Nothing changes yet: no textures are marked.");
-			ImGui::TextWrapped("1) Look at the pictures under Find textures below (Show: Grey ground lists likely road pictures, hover to see it big).  2) Click a road picture and pick Road (same for sidewalk / leaves).  3) Reconnect to the server. Only marked textures get the new look.");
+		if (pk < 0) ImGui::TextDisabled("ตอนนี้ใช้แบบที่ปรับเอง");
+
+		if (ImGui::CollapsingHeader("ปรับเองทีละอย่าง", 0)) {
+			for (int k = 1; k < KIND_N; ++k) {
+				if (cnt[k] == 0 && k != 1 && k != 2 && k != 3) continue;
+				ImGui::PushID(k);
+				const char *items[16]; const int n = std::min(KSTY[k].n, 16);
+				for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
+				char label[64]; snprintf(label, sizeof(label), "%s (จดไว้ %d รูป)", KINDS_TH[k], cnt[k]);
+				ImGui::SetNextItemWidth(220);
+				ch |= ImGui::Combo(label, &g_style[k], items, n, -1);
+				if (g_style[k] > 0) {
+					ImGui::SetNextItemWidth(220);
+					ch |= ImGui::SliderFloat("ความแรง", &g_amount[k], 0.f, 1.f, "%.2f", 0);
+					if (k == 1) { ImGui::SetNextItemWidth(220); ch |= ImGui::SliderFloat("ความเข้มของถนน", &g_roadDark, -.5f, .8f, "%.2f", 0); }
+				}
+				ImGui::PopID();
+			}
 		}
 	}
-	if (ch) { lut_build(); world_save(); }
+
+	// สถานะ บอกตรง ๆ ว่าเกิดอะไรขึ้น
+	const int marked = cnt[1] + cnt[2] + cnt[3] + cnt[4] + cnt[5] + cnt[6] + cnt[7];
+	if (marked == 0) {
+		ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ยังไม่ได้จดรูปถนน จึงยังไม่มีอะไรเปลี่ยน");
+		ImGui::TextWrapped("ทำครั้งเดียว: เลื่อนลงไปที่ \"จดรูปถนน\" คลิกรูปที่เป็นพื้นถนน แล้วเลือก \"ถนน\" ทำแบบเดียวกันกับทางเดินและใบไม้ จดแล้วเปลี่ยนให้ทันที");
+	} else if (g_world) {
+		if (g_scan || g_doneGen != g_gen) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยน...");
+		else ImGui::TextColored(ImVec4(.45f, 1.f, .55f, 1.f), "จดไว้ %d รูป · อยู่ในเกมตอนนี้ %d รูป เปลี่ยนให้แล้ว", marked, g_live);
+		if (int(g_marks.size()) > g_live) ImGui::TextDisabled("รูปที่ยังไม่โหลด จะเปลี่ยนเองตอนขับไปถึง");
+	}
+	if (ch) changed();
 	ImGui::Spacing();
 }
 
@@ -418,55 +763,6 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
 	return 0;
-}
-
-void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
-{
-	std::lock_guard<std::mutex> lock(g_mtx);
-	tex_info &t = g_tex[res.handle];
-	t.cat = cat;
-	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
-	if (t.seq == 0 || t.hash != hash) t.seq = ++g_seq; // 4.20.39 ลำดับคงที่ รูปเดิมโหลดซ้ำไม่กระโดดขึ้นหน้าแรก (กดแล้วไม่โดนรูปอื่น)
-	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format;
-	if (g_tex.size() > MAX_TEX) { // ลืมรูปเก่าสุด
-		std::vector<std::pair<uint64_t, uint64_t>> v;
-		for (auto &e : g_tex) v.emplace_back(e.second.seq, e.first);
-		std::sort(v.begin(), v.end());
-		for (size_t i = 0; i < MAX_TEX / 4 && i < v.size(); ++i) {
-			auto it = g_tex.find(v[i].second);
-			if (it->second.view.handle != 0) g_dead.push_back(it->second.view);
-			g_tex.erase(it);
-		}
-	}
-}
-
-void on_init_resource(device *dev, const resource_desc &d, const subresource_data *init, resource_usage, resource res)
-{
-	t_keep.clear(); // เกมสร้างรูปเสร็จแล้ว ปล่อยข้อมูลที่แต่งไว้
-	const pre_info pre = t_pre;
-	t_pre.ok = false;
-	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
-	if (pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format) add_tex(res, d, pre.hash, pre.cat); // รหัสของรูปเดิม (ก่อนแต่ง)
-	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
-}
-
-bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
-{
-	if (!g_record || sub != 0 || data.data == nullptr) return false;
-	const resource_desc d = dev->get_resource_desc(dst);
-	if (!keep(dev, d)) return false;
-	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
-	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data));
-	return false; // ไม่แก้อะไร
-}
-
-void on_destroy_resource(device *, resource res)
-{
-	std::lock_guard<std::mutex> lock(g_mtx);
-	auto it = g_tex.find(res.handle);
-	if (it == g_tex.end()) return;
-	if (it->second.view.handle != 0) g_dead.push_back(it->second.view);
-	g_tex.erase(it);
 }
 
 void marks_load()
@@ -509,34 +805,46 @@ void marks_save()
 	fclose(f);
 }
 
+// ปิดหารูป: ทิ้งต้นฉบับของรูปที่ไม่ได้จด (คืนแรม)
+void orig_trim(device *dev) // เรียกตอนถือ g_mtx
+{
+	std::vector<uint64_t> drop;
+	for (auto &e : g_orig) if (!g_marks.count(e.second->hash) && e.second->rep.handle == 0) drop.push_back(e.first);
+	for (uint64_t h : drop) orig_forget(dev, h);
+}
+
 void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();
 	std::lock_guard<std::mutex> lock(g_mtx);
-	for (resource_view v : g_dead) dev->destroy_resource_view(v);
+	{ self_scope self; for (resource_view v : g_dead) dev->destroy_resource_view(v); }
 	g_dead.clear();
 
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
 	draw_world();
-	ImGui::SeparatorText("Find textures");
+	ImGui::SeparatorText("จดรูปถนน");
 
-	if (ImGui::Checkbox("Find textures", &g_record)) {
+	if (ImGui::Checkbox("หารูปในเกม", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
-		if (!g_record) { for (auto &e : g_tex) if (e.second.view.handle != 0) dev->destroy_resource_view(e.second.view); g_tex.clear(); }
+		if (!g_record) {
+			{ self_scope self; for (auto &e : g_tex) if (e.second.view.handle != 0) dev->destroy_resource_view(e.second.view); }
+			g_tex.clear(); orig_trim(dev);
+		}
 	}
 	ImGui::SameLine();
-	ImGui::TextDisabled("%u found  |  %u marked", unsigned(g_tex.size()), unsigned(g_marks.size()));
+	ImGui::TextDisabled("เจอ %u รูป  |  จดแล้ว %u รูป", unsigned(g_tex.size()), unsigned(g_marks.size()));
 	if (!g_record) {
-		ImGui::TextWrapped("Turn on, then reconnect to the server (or drive to a new area) so the game loads its textures. Click a picture and pick what it is.");
+		ImGui::TextWrapped("เปิด \"หารูปในเกม\" แล้วขับรถไปที่ใหม่ (หรือเข้าเซิร์ฟใหม่) ให้เกมโหลดรูป จากนั้นคลิกรูปแล้วเลือกว่าเป็นอะไร");
 		return;
 	}
-	if (ImGui::Checkbox("Big only (512+)", &g_bigOnly)) g_page = 0;
+	ImGui::TextWrapped("คลิกรูป แล้วเลือกว่าเป็น ถนน / ทางเดิน / ใบไม้ · ชี้เมาส์ค้างไว้เพื่อดูรูปใหญ่ · รูปสีเขียว = จดแล้ว");
+	if (ImGui::Checkbox("เฉพาะรูปใหญ่", &g_bigOnly)) g_page = 0;
 	ImGui::SameLine();
-	const char *shows[] = { "All", "Not marked", "Marked", "Grey ground (road / sidewalk)", "Green (leaves / grass)" };
+	const char *shows[] = { "ทุกรูป", "ยังไม่จด", "จดแล้ว", "พื้นสีเทา (ถนน / ทางเดิน)", "สีเขียว (ใบไม้ / หญ้า)" };
 	ImGui::SetNextItemWidth(230);
-	if (ImGui::Combo("Show", &g_show, shows, 5, -1)) g_page = 0;
+	if (ImGui::Combo("แสดง", &g_show, shows, 5, -1)) g_page = 0;
 	ImGui::SameLine();
-	if (ImGui::Button("Copy marks")) ImGui::SetClipboardText(marks_text().c_str());
+	if (ImGui::Button("คัดลอกรายการที่จด")) ImGui::SetClipboardText(marks_text().c_str());
 
 	std::vector<std::pair<uint64_t, uint64_t>> list; // seq, handle (ใหม่สุดก่อน)
 	for (auto &e : g_tex) {
@@ -552,7 +860,7 @@ void draw_overlay(effect_runtime *rt)
 	const int pages = std::max(1, int((list.size() + PER - 1) / PER));
 	g_page = std::min(g_page, pages - 1);
 	if (ImGui::ArrowButton("##prev", ImGuiDir_Left) && g_page > 0) --g_page;
-	ImGui::SameLine(); ImGui::Text("Page %d / %d (newest first)", g_page + 1, pages); ImGui::SameLine();
+	ImGui::SameLine(); ImGui::Text("หน้า %d / %d (ใหม่สุดก่อน)", g_page + 1, pages); ImGui::SameLine();
 	if (ImGui::ArrowButton("##next", ImGuiDir_Right) && g_page < pages - 1) ++g_page;
 
 	const float th = 112.0f;
@@ -561,6 +869,7 @@ void draw_overlay(effect_runtime *rt)
 		tex_info &t = g_tex[list[i].second];
 		if (t.view.handle == 0) {
 			const resource r = { list[i].second };
+			self_scope self;
 			if (!dev->create_resource_view(r, resource_usage::shader_resource, resource_view_desc(format_to_default_typed(t.fmt, 0)), &t.view)) t.view = { 0 };
 		}
 		if (n % cols != 0) ImGui::SameLine();
@@ -573,19 +882,22 @@ void draw_overlay(effect_runtime *rt)
 		} else if (ImGui::Button(id + 2, ImVec2(th, th))) ImGui::OpenPopup(id);
 		if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) { // รูปใหญ่ ดูง่ายว่าเป็นถนนไหม
 			if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(320, 320), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
-			ImGui::Text("%016llX\n%u x %u %s\n%s", (unsigned long long)t.hash, t.w, t.h, fmt_name(t.fmt), mk != g_marks.end() ? KINDS[mk->second] : "not marked");
+			ImGui::Text("%u x %u %s\n%s", t.w, t.h, fmt_name(t.fmt), mk != g_marks.end() ? KINDS_TH[mk->second] : "ยังไม่จด");
 			ImGui::EndTooltip();
 		}
 		if (ImGui::BeginPopup(id, 0)) {
+			ImGui::TextDisabled("รูปนี้คือ");
 			for (int k = 0; k < KIND_N; ++k) {
-				if (ImGui::Selectable(k == 0 ? "Not this (clear)" : KINDS[k], mk != g_marks.end() ? mk->second == k : k == 0, 0, ImVec2(0, 0))) {
+				if (ImGui::Selectable(k == 0 ? "ไม่ใช่ (ลบที่จด)" : KINDS_TH[k], mk != g_marks.end() ? mk->second == k : k == 0, 0, ImVec2(0, 0))) {
 					if (k == 0) { g_marks.erase(t.hash); g_markInfo.erase(t.hash); }
 					else {
 						g_marks[t.hash] = k;
 						char inf[64]; snprintf(inf, sizeof(inf), "%ux%u %s", t.w, t.h, fmt_name(t.fmt));
 						g_markInfo[t.hash] = inf;
+						if (!g_world) { g_world = true; world_save(); lut_build(); } // จดรูปแรก = เปิดใช้ให้เลย
 					}
 					marks_save();
+					++g_gen; // เปลี่ยนรูปนี้ในเกมทันที
 				}
 			}
 			ImGui::EndPopup();
@@ -613,8 +925,12 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		if (g_marks.empty()) { g_record = true; g_show = 3; } // ยังไม่ได้จดอะไรเลย = เปิดหารูปให้เอง และโชว์เฉพาะพื้นสีเทา (น่าจะเป็นถนน) ก่อน
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
+		reshade::register_event<reshade::addon_event::init_resource_view>(on_init_resource_view);
+		reshade::register_event<reshade::addon_event::destroy_resource_view>(on_destroy_resource_view);
 		reshade::register_event<reshade::addon_event::update_texture_region>(on_update_texture);
 		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);
+		reshade::register_event<reshade::addon_event::present>(on_present);
+		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
 	}
