@@ -952,9 +952,10 @@ func (a *app) zanWatch(dir string) {
 					if !run && (was || !fresh) { // 4.20.38 อัปเดตตัวเสริม Zan ตอนเกมปิด ไม่ต้องรอเปิดหน้า ReShade
 						fresh = true
 						zanAddonRefresh(plugins)
-						if zanInstalled(plugins) {
-							zanThaiFont(plugins) // 4.20.40 ฟอนต์ไทยให้ ReShade (ตอนเกมปิด)
-						}
+					}
+					// 4.20.61 ฟอนต์ไทยเช็กทุกครั้งที่เกมปิดอยู่ (เดิมเช็กแค่ตอนเกมเพิ่งปิด ติดตั้ง ReShade ใหม่แล้วเปิดเกมเลย = ตัวไทยเป็น ?)
+					if !run && zanInstalled(plugins) {
+						zanThaiFont(plugins)
 					}
 				}
 				rsMu.Unlock()

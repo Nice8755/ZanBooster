@@ -165,12 +165,22 @@ func zanThaiFx(s string) string {
 func zanThaiFont(plugins string) {
 	ini := filepath.Join(plugins, "ReShade.ini")
 	mark := filepath.Join(plugins, "ReShade.zanfont")
-	if !fileExists(ini) || fileExists(mark) {
-		return // ตั้งไปแล้ว (หรือไม่มี ReShade) · ลูกค้าเปลี่ยนฟอนต์ทีหลังก็ไม่ทับ
+	if !fileExists(ini) {
+		return
 	}
 	font := u8IniGet(ini, "STYLE", "Font")
 	if font != "" {
-		return // ลูกค้าตั้งฟอนต์เองไว้ ไม่ยุ่ง
+		return // ลูกค้าตั้งฟอนต์เองไว้ (หรือตั้งไทยไปแล้ว) ไม่ยุ่ง
+	}
+	if fileExists(mark) {
+		// 4.20.61 เคยตั้งแล้วแต่ ini ถูกรีเซ็ต (ติดตั้ง ReShade ใหม่) ฟอนต์กลับเป็นค่าเริ่ม = ตัวไทยเป็น ? → ตั้งใหม่ ไม่เขียน mark ทับ (ค่าเดิมยังอยู่)
+		if t := zanTahoma(); t != "" {
+			u8IniSet(ini, "STYLE", "Font", t)
+			if s := u8IniGet(ini, "STYLE", "FontSize"); s == "" || strings.HasPrefix(s, "13") {
+				u8IniSet(ini, "STYLE", "FontSize", "15.000000")
+			}
+		}
+		return
 	}
 	win := os.Getenv("WINDIR")
 	if win == "" {
@@ -188,6 +198,17 @@ func zanThaiFont(plugins string) {
 	if size == "" || strings.HasPrefix(size, "13") {
 		u8IniSet(ini, "STYLE", "FontSize", "15.000000") // ตัวไทยขนาด 13 เล็กอ่านยาก
 	}
+}
+
+func zanTahoma() string {
+	win := os.Getenv("WINDIR")
+	if win == "" {
+		win = `C:\Windows`
+	}
+	if t := filepath.Join(win, "Fonts", "tahoma.ttf"); fileExists(t) {
+		return t
+	}
+	return ""
 }
 
 // zanThaiFontUndo: ถอน ReShade → คืนฟอนต์เดิม

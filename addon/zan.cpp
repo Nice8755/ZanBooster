@@ -786,7 +786,8 @@ void orig_forget(device *dev, uint64_t handle) // เรียกตอนถื
 bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, resource_usage)
 {
 	t_pre.ok = false; t_orig.reset();
-	if (t_self || (!g_world && !g_record) || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	// 4.20.61 ปิดอยู่ก็เก็บต้นฉบับถนน/ต้นไม้ที่หาเจอ (ไม่แต่ง) ไม่งั้นเปิดทีหลังระหว่างเล่น รูปที่โหลดไปแล้วเปลี่ยนไม่ได้ = ถนนไม่ติด
+	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const uint64_t hash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
 	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
@@ -971,7 +972,16 @@ void world_save()
 	}
 	snprintf(v, sizeof(v), "%.2f", g_roadDark); reshade::set_config_value(nullptr, "ZAN", "RoadDark", v);
 	snprintf(v, sizeof(v), "%.2f", g_walkDark); reshade::set_config_value(nullptr, "ZAN", "WalkDark", v);
-	for (int i : { 3, 4, 8, 9 }) { char c[48]; snprintf(k, sizeof(k), "Color%d", i); snprintf(c, sizeof(c), "%.3f,%.3f,%.3f", g_color[i][0], g_color[i][1], g_color[i][2]); reshade::set_config_value(nullptr, "ZAN", k, c); }
+	for (int i : { 3, 4, 8, 9 }) { char c[48]; snprintf(k, sizeof(k), "Color%d", i); snprintf(c, sizeof(c), "%.3f %.3f %.3f", g_color[i][0], g_color[i][1], g_color[i][2]); reshade::set_config_value(nullptr, "ZAN", k, c); }
+}
+
+// 4.20.61 สีเก่าเก็บเป็น "a,b,c" แล้ว ReShade แยกเป็นช่อง (อ่านกลับมาคั่นด้วย \0) → แปลงทั้ง , และ \0 เป็นช่องว่างก่อนอ่าน
+bool parse3(char *v, size_t n, float c[3])
+{
+	n = std::min(n, size_t(31));
+	for (size_t j = 0; j < n; ++j) if (v[j] == 0 || v[j] == ',') v[j] = ' ';
+	v[n] = 0;
+	return sscanf_s(v, "%f %f %f", &c[0], &c[1], &c[2]) == 3;
 }
 
 void world_load()
@@ -987,7 +997,7 @@ void world_load()
 	}
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "RoadDark", v, &n)) g_roadDark = std::max(-.5f, std::min(float(atof(v)), .8f));
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "WalkDark", v, &n)) g_walkDark = std::max(-.5f, std::min(float(atof(v)), .8f));
-	for (int i : { 3, 4, 8, 9 }) { float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && sscanf_s(v, "%f,%f,%f", &c[0], &c[1], &c[2]) == 3) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
+	for (int i : { 3, 4, 8, 9 }) { float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && parse3(v, n, c)) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
 	lut_build();
 }
 
