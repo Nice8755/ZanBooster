@@ -972,35 +972,54 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 {
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none || s.data == nullptr) return 0;
-	double lsum = 0, lsq = 0;
 	const uint8_t *p = static_cast<const uint8_t *>(s.data);
 	const uint32_t W = d.texture.width, H = d.texture.height;
 	const bool bc = t == tkind::bc1 || t == tkind::bc23;
 	const uint32_t cw = bc ? (W + 3) / 4 : W, ch = bc ? (H + 3) / 4 : H;
-	double r = 0, g = 0, b = 0, sat = 0; int n = 0; bool alpha = t == tkind::bc23; // 4.20.43 มีจุดโปร่งใส = ใบไม้ (ไม่มี = หญ้า/พื้น)
+	bool alpha = t == tkind::bc23; // มีจุดโปร่งใส = ใบไม้ / ลายสีบนพื้น (เส้นถนน) · ไม่มี = พื้นทึบ
+	// สีเฉลี่ยของบล็อก (หรือจุด) ที่ x, y
+	auto at = [&](uint32_t x, uint32_t y, float *c) {
+		if (bc) {
+			float blk[16][4];
+			alpha |= zroad::bc_decode_color(p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16) + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, blk);
+			c[0] = (blk[0][0] + blk[15][0]) / 2; c[1] = (blk[0][1] + blk[15][1]) / 2; c[2] = (blk[0][2] + blk[15][2]) / 2;
+		} else {
+			const uint8_t *q = p + size_t(y) * s.row_pitch + size_t(x) * 4; const bool bg = t == tkind::bgra;
+			c[0] = q[bg ? 2 : 0] / 255.f; c[1] = q[1] / 255.f; c[2] = q[bg ? 0 : 2] / 255.f; alpha |= q[3] < 250;
+		}
+	};
+	auto lumAt = [&](uint32_t x, uint32_t y) { float c[3]; at(x, y, c); return (c[0] + c[1] + c[2]) / 3.f; };
+	double lsum = 0, lsq = 0, r = 0, g = 0, b = 0, sat = 0; int n = 0;
+	double reg[4][4] = {}; // 4.20.44 ค่าเฉลี่ยรายโซน 4x4 (ยางมะตอยสม่ำเสมอทั้งรูป · เสื้อผ้า/ของ = รูปรวมหลายส่วน โซนต่างกันมาก)
 	for (int i = 0; i < 16; ++i)
 		for (int j = 0; j < 16; ++j) {
 			const uint32_t x = (cw * (2 * j + 1)) / 32, y = (ch * (2 * i + 1)) / 32;
-			float c[3];
-			if (bc) {
-				float blk[16][4];
-				alpha |= zroad::bc_decode_color(p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16) + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, blk);
-				c[0] = (blk[0][0] + blk[15][0]) / 2; c[1] = (blk[0][1] + blk[15][1]) / 2; c[2] = (blk[0][2] + blk[15][2]) / 2;
-			} else {
-				const uint8_t *q = p + size_t(y) * s.row_pitch + size_t(x) * 4; const bool bg = t == tkind::bgra;
-				c[0] = q[bg ? 2 : 0] / 255.f; c[1] = q[1] / 255.f; c[2] = q[bg ? 0 : 2] / 255.f; alpha |= q[3] < 250;
-			}
+			float c[3]; at(x, y, c);
 			r += c[0]; g += c[1]; b += c[2];
-			const double l = (c[0] + c[1] + c[2]) / 3.0; lsum += l; lsq += l * l;
+			const double l = (c[0] + c[1] + c[2]) / 3.0; lsum += l; lsq += l * l; reg[i / 4][j / 4] += l / 16;
 			sat += std::max({ c[0], c[1], c[2] }) - std::min({ c[0], c[1], c[2] }); ++n;
 		}
 	r /= n; g /= n; b /= n; sat /= n;
 	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return 3;
 	const double L = (r + g + b) / 3;
 	const double sd = std::sqrt(std::max(0.0, lsq / n - (lsum / n) * (lsum / n)));
-	// ยางมะตอย: มืดกว่ากำแพง/ทางเดิน (L ต่ำ) ไม่มีสี และไม่มีลายใหญ่ (sd ต่ำ เส้นจราจรบาง ๆ ไม่ทำให้สูงมาก)
-	// 4.20.43 กว้างขึ้น: ถนนสว่าง/ทางม้าลาย/เส้นขาวในรูปเดียวกัน (sd สูงขึ้น) และรูป 256 ก็นับ → ถนนเปลี่ยนครบ ไม่เหลือแถบขาว
-	if (sat < .08 && L > .05 && L < .48 && sd < .28 && W >= 256 && H >= 256 && (t == tkind::bc1 || t == tkind::bc23)) return 4;
+	double rs = 0, rq = 0;
+	for (auto &row : reg) for (double v : row) { rs += v; rq += v * v; }
+	const double regSd = std::sqrt(std::max(0.0, rq / 16 - (rs / 16) * (rs / 16)));
+	// 4.20.44 ลายต่อกันได้ (ขอบซ้ายต่อขอบขวา ขอบบนต่อขอบล่าง) = พื้นถนนที่ปูซ้ำ · รูปเสื้อผ้า/เสา/ของ ขอบไม่ต่อกัน
+	auto seam = [&](bool vert) {
+		const uint32_t len = vert ? ch : cw, last = (vert ? cw : ch) - 1;
+		if (last < 2) return false;
+		double wrap = 0, in = 0;
+		for (uint32_t k = 0; k < 32; ++k) {
+			const uint32_t v = (len * (2 * k + 1)) / 64;
+			const float a = vert ? lumAt(0, v) : lumAt(v, 0), z = vert ? lumAt(last, v) : lumAt(v, last), a2 = vert ? lumAt(1, v) : lumAt(v, 1);
+			wrap += std::fabs(a - z); in += std::fabs(a - a2);
+		}
+		return wrap / 32 < in / 32 * 2.5 + .05;
+	};
+	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
+	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .07 && W >= 256 && H >= 256 && bc && !alpha && seam(true) && seam(false)) return 4;
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	if (g > r + .03 && g > b + .06 && sat > .07 && W >= 256 && H >= 256) return alpha ? 5 : 6; // 4.20.43 ใบไม้ / หญ้าทั้งเมือง
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
