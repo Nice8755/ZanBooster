@@ -1,4 +1,7 @@
 {
+"ยังไม่ได้ติดตั้ง ReShade กดปุ่ม \"พร้อมใช้พรีเซ็ต\" ให้โปรแกรมลงให้": "ReShade is not installed. Press \"Ready to use preset\" to install it",
+"ReShade ในเครื่องไม่ได้ลงผ่าน Zan Booster กดปุ่ม \"พร้อมใช้พรีเซ็ต\" ให้โปรแกรมลงให้ (ปิดเกมก่อน)": "This ReShade was not installed by Zan Booster. Press \"Ready to use preset\" to install it (close the game first)",
+"ติดตั้ง ReShade ของ Zan Booster ทับตัวเดิม (ครั้งแรกใช้เวลาสักครู่)...": "Installing Zan Booster ReShade over the old one (takes a moment the first time)...",
 "ปรับภาพ FiveM": "FiveM graphics",
 "เพิ่ม FPS อีก: ปรับภาพ FiveM": "More FPS: FiveM graphics",
 "โหลดจาก Intel": "Download from Intel",

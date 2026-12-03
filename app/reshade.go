@@ -662,6 +662,7 @@ type zanMemo struct {
 	Key     string `json:"key"`
 	UserPre string `json:"userPre,omitempty"`
 	Backup  string `json:"backup,omitempty"`
+	Prev    string `json:"prev,omitempty"` // 4.20.32 พรีเซ็ตที่ใช้ก่อนพรีเซ็ต Zan (ปุ่มกลับไปพรีเซ็ตเดิม)
 }
 
 func (a *app) zanMemoGet() zanMemo {
@@ -1275,6 +1276,8 @@ func (a *app) reshadeAsync(op, dir string, reqID int) bool {
 			r = a.zanReset(dir)
 		case strings.HasPrefix(op, "zanlight:"):
 			r = a.zanSetLight(dir, op[9:])
+		case strings.HasPrefix(op, "zancustom:"):
+			r = a.zanCustom(dir, op[10:])
 		case strings.HasPrefix(op, "zan:"):
 			r = a.reshadeZan(dir, op[4:])
 		default:
