@@ -704,16 +704,8 @@ function Do-Apply {
 }
 
 # ------------------------------------------------------- graphics ----
-# 4.20.29: ไฟล์กราฟิกของบัญชีที่เล่นเกมจริง · โปรแกรมรันแบบแอดมิน ถ้าแอดมินเป็นคนละบัญชี $env:APPDATA จะชี้ผิดคน = ปรับแล้วในเกมไม่เปลี่ยน
-#  หาจากทุกบัญชีในเครื่อง เลือกไฟล์ที่ FiveM เขียนล่าสุด
-function Get-GfxFile {
-    $c = [Collections.Generic.List[string]]::new()
-    $c.Add((Join-Path $env:APPDATA 'CitizenFX\gta5_settings.xml'))
-    try { foreach ($d in @(Get-ChildItem "$env:SystemDrive\Users" -Directory -EA 0)) { $c.Add((Join-Path $d.FullName 'AppData\Roaming\CitizenFX\gta5_settings.xml')) } } catch { }
-    $f = @($c | Select-Object -Unique | Where-Object { Test-Path $_ } | Sort-Object { (Get-Item $_).LastWriteTime } -Descending)
-    if ($f.Count) { $f[0] } else { $c[0] }
-}
-$GfxFile   = Get-GfxFile
+# ไฟล์กราฟิก FiveM: ตัวโปรแกรมส่ง path ของบัญชีที่เล่นเกมจริงมาให้ (ZB_GFX) · ห้ามไล่หาไฟล์ในโฟลเดอร์ของผู้ใช้อื่นจาก engine (4.20.30: Defender จับว่าเป็นไวรัส)
+$GfxFile   = $(if ($env:ZB_GFX -and $env:ZB_GFX -like '*\CitizenFX\gta5_settings.xml') { $env:ZB_GFX } else { Join-Path $env:APPDATA 'CitizenFX\gta5_settings.xml' })
 $GfxBackup = Join-Path $DataDir 'gta5_settings.original.xml'
 
 # ----- ตรวจสเปกเพื่อคำนวณกราฟิก -----

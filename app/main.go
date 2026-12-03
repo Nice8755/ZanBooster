@@ -340,6 +340,7 @@ func (a *app) engine(action, ids, opt string) bool {
 		}
 		cmd := exec.Command("powershell.exe", args...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		cmd.Env = append(os.Environ(), "ZB_GFX="+gfxFile()) // 4.20.30 ไฟล์กราฟิกของบัญชีที่เล่นเกม (หาใน Go ไม่ใช่ใน engine)
 		out, err := cmd.StdoutPipe()
 		if err != nil {
 			a.emitErr(action, err)
