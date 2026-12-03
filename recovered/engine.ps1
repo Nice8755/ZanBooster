@@ -275,8 +275,8 @@ $Tweaks = [ordered]@{
         }
         Check = {
             if ((Get-ActiveScheme) -ne $SchemeGuid) { return $false }
-            $v = Get-PowercfgIndex $VIDEO_SUB $VIDEO_IDLE
-            if ($v -and $v[0] -ne 0) { return $false }
+            # 4.20.57 ไม่นับเวลาปิดหน้าจอแล้ว: Windows 11 (คำแนะนำประหยัดพลังงาน) หรือผู้ใช้ตั้งปิดจอเอง
+            # ทำให้ขึ้น "ค่าที่ตั้งไว้หายไป: Power Plan" ทั้งที่แผน ZAN ยังใช้อยู่ (ลูกค้า Ryzen เจอบ่อย)
             # ต้องเป็น ZAN_Project_Optimizer (ถ้า import ไม่ได้ ยอมรับตัวสำรองชื่อ Zan Booster)
             $line = (powercfg /list) | Where-Object { $_ -match $SchemeGuid } | Select-Object -First 1
             $hasPow = Test-Path (Join-Path $DataDir 'ZAN_Project_Optimizer.pow')
