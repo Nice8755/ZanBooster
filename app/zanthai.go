@@ -127,6 +127,9 @@ var zanThaiLabel = map[string]string{
 	"Raindrops on screen":                     "หยดฝนบนจอ",
 	"Raindrops mode":                          "หยดฝนขึ้นเมื่อไหร่",
 	"Distance fog":                            "หมอกระยะไกล",
+	"Mist (whole screen haze)": "หมอกทั้งจอ",
+	"Mist color":               "สีหมอกทั้งจอ",
+	"Soft dreamy blur":         "ภาพนุ่มฟุ้ง (เบลอนวล)",
 	"Fog color":                               "สีหมอก",
 	// 14 HUD
 	"Protect game HUD (mask from Zan Booster)": "ไม่แต่ง HUD ของเกม (ใช้ขอบเขตจาก Zan Booster)",
