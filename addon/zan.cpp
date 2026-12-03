@@ -462,6 +462,7 @@ struct orig_tex {
 	uint64_t baked = 0;  // แบบที่อยู่ในรูปของเกมเอง (แต่งตอนโหลด) · 0 = รูปเดิม
 	uint64_t shown = 0;  // แบบที่เห็นอยู่ตอนนี้ (baked หรือรูปที่สลับให้)
 	uint64_t gen = 0;    // ตรวจกับ g_gen ล่าสุดแล้วหรือยัง
+	bool gate = false;   // 4.20.51 ถนน/ทางเดินที่หาเจอเอง: สลับเฉพาะตอนวาดด้วยตัววาดพื้น (ไม่โดนเมฆ)
 	resource rep = { 0 }; // รูปที่สลับให้ (ของตัวเสริมเอง)
 	std::vector<std::pair<resource_view, resource_view_desc>> views; // มุมมองรูปที่เกมสร้าง
 	std::vector<std::pair<uint64_t, resource_view>> repViews;         // มุมมองของเกม -> มุมมองรูปที่สลับให้
@@ -481,7 +482,8 @@ bool g_scan = false;
 int g_live = 0, g_liveRep = 0; // จำนวนรูปที่จดไว้และอยู่ในเกมตอนนี้ / ที่สลับให้อยู่
 
 std::shared_mutex g_repMtx; // ล็อกแยก: ตอนเกมผูกรูป (บ่อยมาก หลายเธรด) อ่านพร้อมกันได้ ไม่ต้องรอกัน
-std::unordered_map<uint64_t, resource_view> g_viewRep;
+struct rep_ent { resource_view v = { 0 }; uint64_t hash = 0; bool gate = false; };
+std::unordered_map<uint64_t, rep_ent> g_viewRep;
 
 // ===== 4.20.42 ทำลายถนน Zan เบื้องหลัง + จำไว้ใช้ซ้ำ (เดิมทำตอนเกมโหลด/วาด → กระตุกนาน) =====
 // ลายถนน/ทางเดินของ Zan (surf) ใช้เวลานานต่อรูป → ให้เธรดเบื้องหลัง (ความสำคัญต่ำ) ทำ แล้วเก็บผลไว้ใน g_cache
@@ -632,9 +634,24 @@ bool rep_make(device *dev, orig_tex &o, const sub_bufs &out)
 		if (dev->create_resource_view(o.rep, resource_usage::shader_resource, v.second, &rv)) o.repViews.emplace_back(v.first.handle, rv);
 	}
 	std::unique_lock<std::shared_mutex> lock(g_repMtx);
-	for (auto &rv : o.repViews) g_viewRep[rv.first] = rv.second;
+	for (auto &rv : o.repViews) g_viewRep[rv.first] = rep_ent{ rv.second, o.hash, o.gate };
 	g_repN = int(g_viewRep.size());
 	return true;
+}
+
+// 4.20.51 ตัววาด (pixel shader) ที่เกมใช้อยู่ ต่อเธรด · ถนนที่หาเจอเอง สลับเฉพาะตอนตัววาดนั้นเคยวาดถนน/ทางเดินหลายรูป
+// (ตัววาดพื้นของเมืองวาดถนนหลายสิบรูป · ตัววาดเมฆวาดรูปเมฆไม่กี่รูป → เมฆไม่โดนเปลี่ยน ไม่เห็นเป็นแผ่นเหลี่ยม)
+thread_local command_list *t_psCmd = nullptr;
+thread_local uint64_t t_ps = 0;
+std::shared_mutex g_psMtx;
+std::unordered_map<uint64_t, std::vector<uint64_t>> g_psSeen; // ตัววาด -> รูปถนนที่เคยวาด (ไม่ซ้ำ)
+std::unordered_set<uint64_t> g_psOk;                          // ตัววาดที่วาดถนนมาแล้วหลายรูป = ตัววาดพื้น
+constexpr size_t PS_NEED = 6;
+
+void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
+{
+	if ((static_cast<uint32_t>(st) & static_cast<uint32_t>(pipeline_stage::pixel_shader)) == 0) return;
+	t_psCmd = cmd; t_ps = p.handle;
 }
 
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
@@ -643,14 +660,33 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	if (g_repN.load(std::memory_order_relaxed) == 0 || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
-	std::shared_lock<std::shared_mutex> lock(g_repMtx);
+	thread_local std::vector<uint64_t> learn;
+	const uint64_t ps = t_psCmd == cmd ? t_ps : 0;
+	learn.clear();
 	bool any = false;
-	for (uint32_t i = 0; i < u.count; ++i) {
-		if (v[i].handle == 0) continue;
-		auto it = g_viewRep.find(v[i].handle);
-		if (it == g_viewRep.end()) continue;
-		if (!any) { tmp.assign(v, v + u.count); any = true; }
-		tmp[i] = it->second;
+	{
+		std::shared_lock<std::shared_mutex> lock(g_repMtx);
+		int psOk = -1; // -1 = ยังไม่ได้ดู
+		for (uint32_t i = 0; i < u.count; ++i) {
+			if (v[i].handle == 0) continue;
+			auto it = g_viewRep.find(v[i].handle);
+			if (it == g_viewRep.end()) continue;
+			if (it->second.gate) {
+				if (ps == 0) continue;
+				if (psOk < 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); psOk = g_psOk.count(ps) != 0 ? 1 : 0; }
+				if (psOk == 0) { learn.push_back(it->second.hash); continue; }
+			}
+			if (!any) { tmp.assign(v, v + u.count); any = true; }
+			tmp[i] = it->second.v;
+		}
+	}
+	if (!learn.empty()) {
+		std::unique_lock<std::shared_mutex> l2(g_psMtx);
+		if (g_psOk.count(ps) == 0) {
+			auto &seen = g_psSeen[ps];
+			for (uint64_t h : learn) if (seen.size() < PS_NEED && std::find(seen.begin(), seen.end(), h) == seen.end()) seen.push_back(h);
+			if (seen.size() >= PS_NEED) { g_psOk.insert(ps); g_psSeen.erase(ps); }
+		}
 	}
 	if (!any) return;
 	descriptor_table_update n = u;
@@ -743,7 +779,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		s.p.push_back(static_cast<const uint8_t *>(init[i].data)); s.rp.push_back(init[i].row_pitch);
 		if (init[i].data == nullptr) full = false; else bytes += sub_size(d, init[i].row_pitch, i % levels);
 	}
-	style_req q; uint64_t sig; bool hold;
+	style_req q; uint64_t sig; bool hold, gate;
 	{
 		std::lock_guard<std::mutex> lock(g_mtx);
 		const int autoKind = cat == 4 ? 1 : cat == 5 ? 3 : cat == 6 ? 4 : cat == 7 ? 8 : cat == 9 ? 9 : cat == 8 ? 2 : 0; // 4.20.46 + เส้นเลน ลูกศร ทางเดิน/คอนกรีต/อิฐ
@@ -754,12 +790,14 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// รูปที่ต้องเปลี่ยนอยู่แล้ว (sig) ได้เกินอีกครึ่ง ไม่งั้นลาย Zan ที่ยังไม่ได้ทำจะค้างเป็นรูปเดิม
 		const size_t cap = sig != 0 || autoKind != 0 ? g_origCap + g_origCap / 2 : g_origCap; // 4.20.45 ที่หาเจอเอง (ใบไม้ด้วย) ได้ที่ก่อน → เปลี่ยนสีครบทุกต้น
 		hold = full && (g_marks.count(hash) != 0 || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
+		gate = g_marks.count(hash) == 0 && (autoKind == 1 || autoKind == 2); // 4.20.51 ถนนที่หาเอง ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
+		if (gate) sig = 0;
 	}
 	if (!hold && sig == 0) return false;
 	std::shared_ptr<orig_tex> o;
 	if (hold) {
 		o = std::make_shared<orig_tex>();
-		o->desc = d; o->levels = levels; o->layers = layers; o->hash = hash; o->bytes = bytes;
+		o->desc = d; o->levels = levels; o->layers = layers; o->hash = hash; o->bytes = bytes; o->gate = gate;
 		o->data.resize(n); o->rp = s.rp;
 		for (uint32_t i = 0; i < n; ++i) o->data[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], i % levels));
 	}
@@ -849,7 +887,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 		if (ok) {
 			o.repViews.emplace_back(view.handle, rv);
 			std::unique_lock<std::shared_mutex> l2(g_repMtx);
-			g_viewRep[view.handle] = rv;
+			g_viewRep[view.handle] = rep_ent{ rv, o.hash, o.gate };
 			g_repN = int(g_viewRep.size());
 		}
 	}
@@ -1079,9 +1117,6 @@ void draw_world()
 		}
 		if (fin && now - doneAt < 1.6) fancy_bar(1.f, true); // เสร็จ: หลอดเต็มสีเขียวแป๊บนึงแล้วหายไป
 
-		ch |= color_row("สีเส้นเลน", 8);
-		ch |= color_row("สีลูกศรแยกเลน", 9);
-
 		if (ImGui::CollapsingHeader("ปรับเองทีละอย่าง", 0)) {
 			if (ImGui::Checkbox("ถนนทั้งเมือง (หาให้เอง)", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
 			ImGui::SameLine();
@@ -1201,7 +1236,7 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 		}
 	r /= n; g /= n; b /= n; sat /= n;
 	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return 3;
-	if (alpha) { const int mk = marking_guess(d, s, t); if (mk != 0) return mk; } // 4.20.46 เส้นเลน / ลูกศร
+	// 4.20.51 เลิกหาเส้นเลน/ลูกศร (ไปโดนผมตัวละครแทน) → เส้นและลูกศรคงแบบเดิมของเกม
 	const double L = (r + g + b) / 3;
 	const double sd = std::sqrt(std::max(0.0, lsq / n - (lsum / n) * (lsum / n)));
 	double rs = 0, rq = 0;
@@ -1236,16 +1271,17 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 		return g > .035 && g < .30;
 	};
 	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
-	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .06 && W == H && W >= 512 && bc && !alpha && grain() && seam(true) && seam(false)) return 4;
+	const bool sq2 = W >= 512 && H >= 512 && W <= H * 2 && H <= W * 2; // 4.20.51 รวมรูปถนนผืนยาว (กว้าง:สูง ไม่เกิน 2 เท่า)
+	if (sat < .09 && L > .05 && L < .50 && sd < .30 && regSd < .07 && sq2 && bc && !alpha && grain() && seam(true) && seam(false)) return 4;
 	// 4.20.46 คอนกรีตกลางถนน/ทางเดิน (เทาสว่างกว่ายางมะตอย) + อิฐแดงตรงแยก → แบบทางเดินของประเทศ
-	if (bc && !alpha && W == H && W >= 512 && regSd < .07 && sd < .30 && grain()) { // 4.20.47 จัตุรัส 512+ มีเม็ด (ไม่ใช่ตู้/เสา)
+	if (bc && !alpha && sq2 && regSd < .07 && sd < .30 && grain()) { // 4.20.47 มีเม็ด (ไม่ใช่ตู้/เสา)
 		const bool grey = sat < .08 && L >= .48 && L < .62, brick = W >= 512 && H >= 512 && r > g + .04 && r > b + .06 && L > .2 && L < .55;
 		if ((grey || brick) && seam(true) && seam(false)) return 8;
 	}
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	// 4.20.45 ใบไม้: รวมปาล์ม/ใบเขียวอมเหลือง (เขียวพอ ๆ กับแดง) ที่มีจุดโปร่งใส · หญ้า: เขียวชัด ทึบ
-	if (alpha && g > b + .04 && g >= r - .03 && sat > .06 && L < .7 && W >= 128 && H >= 128) return 5;
-	if (g > r + .03 && g > b + .06 && sat > .07 && W >= 256 && H >= 256) return alpha ? 5 : 6;
+	if (alpha && g > b + .02 && g >= r - .05 && sat > .04 && L < .75 && W >= 64 && H >= 64) return 5; // 4.20.51 ใบไม้เขียวอ่อน/เขียวมะกอก/ต้นเล็กด้วย
+	if (g > r + .03 && g > b + .06 && sat > .07 && ((alpha && W >= 64 && H >= 64) || (W >= 256 && H >= 256))) return alpha ? 5 : 6;
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
 	return 0;
 }
@@ -1435,6 +1471,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);
 		reshade::register_event<reshade::addon_event::present>(on_present);
 		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
+		reshade::register_event<reshade::addon_event::bind_pipeline>(on_bind_pipeline);
 		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
