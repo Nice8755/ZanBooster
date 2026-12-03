@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.60",
-    "sha256": "4b698063fb29f3118bb5e3671624ed8208d244a424687628db1ad303cb00029b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/60e450deebfb0872d7b8813d98bb40592e64caae/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan หน้าใหม่ใช้ง่าย + ทุกเกมใช้แกนที่เร็วที่สุด"
+    "version": "4.20.61",
+    "sha256": "cc0e4a5be8876e49ac585a5defb87ca8aad21fa3dd28efdcaa7848bce75b4b7f",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/84c4d3f1f7996acd72d5e514566adcc9e61c5443/ZanBooster.exe",
+    "notes": "แก้ตัวไทยใน ReShade เป็น ? + ถนน/ต้นไม้ไม่เปลี่ยนเมื่อเปิดระหว่างเล่น + จำสีใบไม้"
   },
   "vip": {
     "version": "4.20.60",
