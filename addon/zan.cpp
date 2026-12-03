@@ -49,7 +49,17 @@ constexpr size_t MAX_TEX = 4000;
 std::mutex g_mtx;
 std::unordered_map<uint64_t, tex_info> g_tex; // resource handle -> info
 std::vector<resource_view> g_dead;           // ปล่อยตอนเฟรมถัดไป (ImGui อาจยังวาดรูปนี้อยู่)
-std::map<uint64_t, int> g_marks;              // รหัสรูป -> ชนิด
+std::map<uint64_t, int> g_marks;              // รหัสรูป -> ชนิด (0 = "ไม่ใช่ถนน" กันตัวหาเองจับผิด)
+std::unordered_map<uint64_t, bool> g_auto;    // 4.20.41 รหัสรูปที่ตัวเสริมเดาว่าเป็นยางมะตอย (ถนนทั้งเมือง)
+bool g_autoRoad = true;                       // ถนนทั้งเมือง: เปลี่ยนทุกรูปที่เดาว่าเป็นถนน ไม่ต้องจดเอง
+
+// ชนิดของรูปนี้ (เรียกตอนถือ g_mtx): จดเอง > หาเอง · 0 = ไม่แต่ง
+int kind_of(uint64_t hash)
+{
+	auto m = g_marks.find(hash);
+	if (m != g_marks.end()) return m->second;
+	return g_autoRoad && g_auto.count(hash) ? 1 : 0;
+}
 std::map<uint64_t, std::string> g_markInfo;
 uint64_t g_seq = 0;
 bool g_record = false;
@@ -282,7 +292,25 @@ struct src_set { // ชี้ไปที่ข้อมูลรูปเดิ
 
 struct style_req { int k = 0; look l{}; float amt = 1, extra = 0; int surf = 0; std::vector<uint16_t> lut; };
 
-// ทำข้อมูลรูปใหม่ทุกชั้น: k = 0 → สำเนารูปเดิม · อื่น ๆ → รูปที่แต่งแล้ว
+// 4.20.41 ทาทั้งรูปเป็นสีชมพู (ชี้รูปในหน้าหารูป → เห็นในเกมว่ารูปนั้นคือส่วนไหน)
+void fill_pink(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind t)
+{
+	if (t == tkind::bc1 || t == tkind::bc23) {
+		const uint32_t bx = (w + 3) / 4, by = (h + 3) / 4, bs = t == tkind::bc1 ? 8 : 16, off = t == tkind::bc1 ? 0 : 8;
+		for (uint32_t y = 0; y < by; ++y)
+			for (uint32_t x = 0; x < bx; ++x) {
+				uint8_t *cb = data + size_t(y) * row_pitch + size_t(x) * bs + off;
+				cb[0] = 0x1F; cb[1] = 0xF8; cb[2] = 0x1F; cb[3] = 0xF8; cb[4] = cb[5] = cb[6] = cb[7] = 0; // สี 565 ชมพู ทั้งบล็อก
+			}
+	} else {
+		for (uint32_t y = 0; y < h; ++y) {
+			uint8_t *p = data + size_t(y) * row_pitch;
+			for (uint32_t x = 0; x < w; ++x, p += 4) { p[0] = 255; p[1] = 0; p[2] = 255; }
+		}
+	}
+}
+
+// ทำข้อมูลรูปใหม่ทุกชั้น: k = 0 → สำเนารูปเดิม · k < 0 → ชมพูทั้งรูป · อื่น ๆ → รูปที่แต่งแล้ว
 void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector<std::vector<uint8_t>> &out)
 {
 	const resource_desc &d = *s.d;
@@ -292,6 +320,14 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 		if (s.p[i] != nullptr) out[i].assign(s.p[i], s.p[i] + sub_size(d, s.rp[i], uint32_t(i % s.levels)));
 	const tkind t = tex_kind(d.texture.format);
 	if (q.k == 0 || t == tkind::none) return;
+	if (q.k < 0) {
+		for (size_t i = 0; i < n; ++i) {
+			if (out[i].empty()) continue;
+			const uint32_t m = uint32_t(i % s.levels);
+			fill_pink(out[i].data(), s.rp[i], std::max(1u, d.texture.width >> m), std::max(1u, d.texture.height >> m), t);
+		}
+		return;
+	}
 	const int surf = q.surf;
 	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
 	const uint32_t W = d.texture.width, H = d.texture.height;
@@ -317,14 +353,17 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 	}
 }
 
+uint64_t g_flash = 0; // 4.20.41 รหัสรูปที่ชี้อยู่ในหน้าหารูป → โชว์เป็นสีชมพูในเกม (0 = ไม่มี)
+constexpr uint64_t FLASH_SIG = 0xF1A5F1A5F1A50001ull;
+
 // แบบที่ต้องการของรูปนี้ตอนนี้ (เรียกตอนถือ g_mtx) · คืน 0 = รูปเดิมของเกม · อื่น ๆ = ลายเซ็นของแบบ (เทียบว่าต้องทำใหม่ไหม)
-uint64_t want_sig(uint64_t hash, style_req *q)
+// live = ตอนเล่น (สลับรูป) · ตอนเกมโหลดรูปห้ามใช้สีชมพู ไม่งั้นติดถาวร
+uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 {
 	if (q) q->k = 0;
+	if (live && g_flash != 0 && hash == g_flash) { if (q) q->k = -1; return FLASH_SIG; }
 	if (!g_world) return 0;
-	auto m = g_marks.find(hash);
-	if (m == g_marks.end()) return 0;
-	const int k = m->second;
+	const int k = kind_of(hash);
 	if (k <= 0 || k >= KIND_N || g_style[k] <= 0 || g_style[k] >= KSTY[k].n || g_lut[k].empty()) return 0;
 	const float extra = k == 1 ? g_roadDark : 0;
 	if (q) {
@@ -443,9 +482,13 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 }
 
 // ทุกเฟรม: ถ้าแบบเปลี่ยน ไล่ทำรูปใหม่ทีละนิด (ไม่เกิน ~6 ms ต่อเฟรม เกมไม่กระตุก)
+uint64_t g_overlayTick = 0, g_seenTick = 0; // ปิดเมนู ReShade แล้ว เลิกโชว์สีชมพูเอง
+
 void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
+	if (g_overlayTick == g_seenTick) { if (g_flash != 0) { g_flash = 0; ++g_gen; } }
+	g_seenTick = g_overlayTick;
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
@@ -456,7 +499,7 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 		if (std::chrono::steady_clock::now() - t0 > std::chrono::milliseconds(6)) { more = true; break; }
 		o.gen = g_gen;
 		style_req q;
-		const uint64_t want = want_sig(o.hash, &q);
+		const uint64_t want = want_sig(o.hash, &q, true);
 		if (want == o.shown) continue;
 		rep_drop(dev, o);
 		o.shown = o.baked;
@@ -465,7 +508,7 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 	g_scan = more;
 	if (!more) g_doneGen = g_gen;
 	g_live = 0; g_liveRep = 0;
-	for (auto &e : g_orig) if (g_marks.count(e.second->hash)) { ++g_live; if (e.second->rep.handle != 0) ++g_liveRep; }
+	for (auto &e : g_orig) if (kind_of(e.second->hash) > 0) { ++g_live; if (e.second->rep.handle != 0) ++g_liveRep; }
 }
 
 void orig_forget(device *dev, uint64_t handle) // เรียกตอนถือ g_mtx
@@ -484,7 +527,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	t_pre.ok = false; t_orig.reset();
 	if (t_self || (!g_world && !g_record) || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const uint64_t hash = tex_hash(d, init[0]);
-	const int cat = g_record ? tex_guess(d, init[0]) : 0;
+	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
 	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
@@ -498,9 +541,11 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	style_req q; uint64_t sig; bool hold;
 	{
 		std::lock_guard<std::mutex> lock(g_mtx);
+		if (cat == 4) g_auto[hash] = true;
 		sig = want_sig(hash, &q);
-		const bool marked = g_marks.count(hash) != 0, big = d.texture.width >= 512 && d.texture.height >= 512;
-		hold = full && (marked || (g_record && big && (cat == 1 || cat == 2))) && g_origBytes + bytes < ORIG_CAP;
+		const bool big = d.texture.width >= 512 && d.texture.height >= 512;
+		// เก็บต้นฉบับ: รูปที่จด/ถนนที่หาเจอ (เปลี่ยนแบบระหว่างเล่นได้) + รูปใหญ่ทุกรูปตอนเปิดหารูป (ชี้ดูสีชมพู/จดแล้วเปลี่ยนทันที)
+		hold = full && (g_marks.count(hash) != 0 || cat == 4 || (g_record && big && cat != 3)) && g_origBytes + bytes < ORIG_CAP;
 	}
 	if (!hold && sig == 0) return false;
 	std::shared_ptr<orig_tex> o;
@@ -680,7 +725,13 @@ void draw_world()
 
 	int cnt[KIND_N] = {};
 	for (auto &m : g_marks) ++cnt[m.second];
+	int autoN = 0;
+	for (auto &a : g_auto) if (!g_marks.count(a.first)) ++autoN;
 	if (g_world) {
+		if (ImGui::Checkbox("ถนนทั้งเมือง (ตัวเสริมหาถนนให้เอง ไม่ต้องจด)", &g_autoRoad)) {
+			reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0");
+			ch = true;
+		}
 		// ชุดประเทศ: ปุ่มเดียวเปลี่ยนทั้งถนน ทางเดิน ใบไม้ หญ้า
 		ImGui::TextUnformatted("เลือกประเทศ");
 		int pk = -1;
@@ -720,23 +771,27 @@ void draw_world()
 
 	// สถานะ บอกตรง ๆ ว่าเกิดอะไรขึ้น
 	const int marked = cnt[1] + cnt[2] + cnt[3] + cnt[4] + cnt[5] + cnt[6] + cnt[7];
-	if (marked == 0) {
-		ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ยังไม่ได้จดรูปถนน จึงยังไม่มีอะไรเปลี่ยน");
-		ImGui::TextWrapped("ทำครั้งเดียว: เลื่อนลงไปที่ \"จดรูปถนน\" คลิกรูปที่เป็นพื้นถนน แล้วเลือก \"ถนน\" ทำแบบเดียวกันกับทางเดินและใบไม้ จดแล้วเปลี่ยนให้ทันที");
-	} else if (g_world) {
+	if (!g_world) {
+		ImGui::TextDisabled("ปิดอยู่ = ทุกอย่างเป็นของเกมเดิม");
+	} else if (marked == 0 && (!g_autoRoad || autoN == 0)) {
+		ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ยังไม่เจอรูปถนน");
+		ImGui::TextWrapped("ขับไปที่อื่นหรือเข้าเซิร์ฟใหม่ ให้เกมโหลดถนน ตัวเสริมจะหาและเปลี่ยนให้เอง");
+	} else {
 		if (g_scan || g_doneGen != g_gen) ImGui::TextColored(ImVec4(1.f, .8f, .3f, 1.f), "กำลังเปลี่ยน...");
-		else ImGui::TextColored(ImVec4(.45f, 1.f, .55f, 1.f), "จดไว้ %d รูป · อยู่ในเกมตอนนี้ %d รูป เปลี่ยนให้แล้ว", marked, g_live);
-		if (int(g_marks.size()) > g_live) ImGui::TextDisabled("รูปที่ยังไม่โหลด จะเปลี่ยนเองตอนขับไปถึง");
+		else ImGui::TextColored(ImVec4(.45f, 1.f, .55f, 1.f), "เปลี่ยนในเกมแล้ว %d รูป  (ถนนที่หาเจอเอง %d · จดเอง %d)", g_live, g_autoRoad ? autoN : 0, marked);
+		ImGui::TextDisabled("ที่ที่ยังไม่โหลด จะเปลี่ยนเองตอนขับไปถึง · เจอรูปที่ไม่ใช่ถนนโดนเปลี่ยน ดูวิธีแก้ด้านล่าง");
 	}
 	if (ch) changed();
 	ImGui::Spacing();
 }
 
 // เดาชนิดรูปจากสีเฉลี่ย (สุ่มอ่าน 256 จุด) ให้หารูปถนนในรายการง่ายขึ้น
+// 4.20.41 คืน 4 = น่าจะเป็นยางมะตอย (ถนนทั้งเมืองเปลี่ยนให้เอง): เทาเข้ม ไม่มีสี ลายสม่ำเสมอ รูปใหญ่
 int tex_guess(const resource_desc &d, const subresource_data &s)
 {
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none || s.data == nullptr) return 0;
+	double lsum = 0, lsq = 0;
 	const uint8_t *p = static_cast<const uint8_t *>(s.data);
 	const uint32_t W = d.texture.width, H = d.texture.height;
 	const bool bc = t == tkind::bc1 || t == tkind::bc23;
@@ -755,11 +810,15 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 				c[0] = q[bg ? 2 : 0] / 255.f; c[1] = q[1] / 255.f; c[2] = q[bg ? 0 : 2] / 255.f;
 			}
 			r += c[0]; g += c[1]; b += c[2];
+			const double l = (c[0] + c[1] + c[2]) / 3.0; lsum += l; lsq += l * l;
 			sat += std::max({ c[0], c[1], c[2] }) - std::min({ c[0], c[1], c[2] }); ++n;
 		}
 	r /= n; g /= n; b /= n; sat /= n;
 	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return 3;
 	const double L = (r + g + b) / 3;
+	const double sd = std::sqrt(std::max(0.0, lsq / n - (lsum / n) * (lsum / n)));
+	// ยางมะตอย: มืดกว่ากำแพง/ทางเดิน (L ต่ำ) ไม่มีสี และไม่มีลายใหญ่ (sd ต่ำ เส้นจราจรบาง ๆ ไม่ทำให้สูงมาก)
+	if (sat < .07 && L > .06 && L < .40 && sd < .14 && W >= 512 && H >= 512 && (t == tkind::bc1 || t == tkind::bc23)) return 4;
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
 	return 0;
@@ -773,6 +832,7 @@ void marks_load()
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long long h = 0; char kind[32] = {};
 		if (sscanf_s(line, "%llx=%31s", &h, kind, unsigned(sizeof(kind))) == 2) {
+			if (strcmp(kind, "None") == 0) { g_marks[h] = 0; g_markInfo[h] = ""; continue; } // ไม่ใช่ถนน (กันตัวหาเองจับผิด)
 			for (int k = 1; k < KIND_N; ++k) {
 				std::string n = KINDS[k];
 				n.erase(std::remove(n.begin(), n.end(), ' '), n.end());
@@ -788,7 +848,7 @@ std::string marks_text()
 	std::string s = "[Zan textures]\n";
 	char b[160];
 	for (auto &m : g_marks) {
-		std::string n = KINDS[m.second];
+		std::string n = m.second > 0 && m.second < KIND_N ? KINDS[m.second] : "None";
 		n.erase(std::remove(n.begin(), n.end(), ' '), n.end());
 		snprintf(b, sizeof(b), "%016llX=%s %s\n", (unsigned long long)m.first, n.c_str(), g_markInfo[m.first].c_str());
 		s += b;
@@ -809,7 +869,7 @@ void marks_save()
 void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 {
 	std::vector<uint64_t> drop;
-	for (auto &e : g_orig) if (!g_marks.count(e.second->hash) && e.second->rep.handle == 0) drop.push_back(e.first);
+	for (auto &e : g_orig) if (!g_marks.count(e.second->hash) && !g_auto.count(e.second->hash) && e.second->rep.handle == 0) drop.push_back(e.first);
 	for (uint64_t h : drop) orig_forget(dev, h);
 }
 
@@ -820,11 +880,15 @@ void draw_overlay(effect_runtime *rt)
 	{ self_scope self; for (resource_view v : g_dead) dev->destroy_resource_view(v); }
 	g_dead.clear();
 
+	++g_overlayTick;
+	uint64_t hovered = 0; // รูปที่ชี้อยู่เฟรมนี้ → สีชมพูในเกม
+	struct flash_end { uint64_t &h; ~flash_end() { if (h != g_flash) { g_flash = h; ++g_gen; } } } fe{ hovered };
+
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
 	draw_world();
-	ImGui::SeparatorText("จดรูปถนน");
+	ImGui::SeparatorText("ตรวจ / แก้ว่ารูปไหนเป็นถนน");
 
-	if (ImGui::Checkbox("หารูปในเกม", &g_record)) {
+	if (ImGui::Checkbox("แสดงรูปในเกม", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
 		if (!g_record) {
 			{ self_scope self; for (auto &e : g_tex) if (e.second.view.handle != 0) dev->destroy_resource_view(e.second.view); }
@@ -834,15 +898,15 @@ void draw_overlay(effect_runtime *rt)
 	ImGui::SameLine();
 	ImGui::TextDisabled("เจอ %u รูป  |  จดแล้ว %u รูป", unsigned(g_tex.size()), unsigned(g_marks.size()));
 	if (!g_record) {
-		ImGui::TextWrapped("เปิด \"หารูปในเกม\" แล้วขับรถไปที่ใหม่ (หรือเข้าเซิร์ฟใหม่) ให้เกมโหลดรูป จากนั้นคลิกรูปแล้วเลือกว่าเป็นอะไร");
+		ImGui::TextWrapped("ใช้เมื่อมีของที่ไม่ใช่ถนนโดนเปลี่ยน หรืออยากเปลี่ยนทางเดิน/ต้นไม้ด้วย: เปิด \"แสดงรูปในเกม\" แล้วขับไปที่ใหม่ให้เกมโหลดรูป");
 		return;
 	}
-	ImGui::TextWrapped("คลิกรูป แล้วเลือกว่าเป็น ถนน / ทางเดิน / ใบไม้ · ชี้เมาส์ค้างไว้เพื่อดูรูปใหญ่ · รูปสีเขียว = จดแล้ว");
+	ImGui::TextWrapped("ชี้เมาส์ที่รูป = ส่วนนั้นในเกมเป็นสีชมพู ดูได้เลยว่าคือถนนหรือไม่ · คลิกรูปเพื่อเลือกว่าเป็นอะไร หรือ \"ไม่ใช่ถนน\" · กรอบเหลือง = ถนนที่หาเจอเอง · สีเขียว = จดเอง");
 	if (ImGui::Checkbox("เฉพาะรูปใหญ่", &g_bigOnly)) g_page = 0;
 	ImGui::SameLine();
-	const char *shows[] = { "ทุกรูป", "ยังไม่จด", "จดแล้ว", "พื้นสีเทา (ถนน / ทางเดิน)", "สีเขียว (ใบไม้ / หญ้า)" };
+	const char *shows[] = { "ทุกรูป", "ยังไม่จด", "จดแล้ว", "พื้นสีเทา (ถนน / ทางเดิน)", "สีเขียว (ใบไม้ / หญ้า)", "ถนนที่หาเจอเอง" };
 	ImGui::SetNextItemWidth(230);
-	if (ImGui::Combo("แสดง", &g_show, shows, 5, -1)) g_page = 0;
+	if (ImGui::Combo("แสดง", &g_show, shows, 6, -1)) g_page = 0;
 	ImGui::SameLine();
 	if (ImGui::Button("คัดลอกรายการที่จด")) ImGui::SetClipboardText(marks_text().c_str());
 
@@ -851,7 +915,7 @@ void draw_overlay(effect_runtime *rt)
 		const tex_info &t = e.second;
 		if (g_bigOnly && (t.w < 512 || t.h < 512)) continue;
 		const bool marked = g_marks.count(t.hash) != 0;
-		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1) || (g_show == 4 && t.cat != 2)) continue;
+		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1 && t.cat != 4) || (g_show == 4 && t.cat != 2) || (g_show == 5 && !g_auto.count(t.hash))) continue;
 		list.emplace_back(t.seq, e.first);
 	}
 	std::sort(list.rbegin(), list.rend());
@@ -875,22 +939,31 @@ void draw_overlay(effect_runtime *rt)
 		if (n % cols != 0) ImGui::SameLine();
 		char id[40]; snprintf(id, sizeof(id), "##t%016llX", (unsigned long long)t.hash);
 		auto mk = g_marks.find(t.hash);
-		const ImVec4 bg = mk != g_marks.end() ? ImVec4(0.1f, 0.6f, 0.3f, 1.0f) : ImVec4(0, 0, 0, 0);
+		const bool manual = mk != g_marks.end() && mk->second > 0, isAuto = g_auto.count(t.hash) != 0 && mk == g_marks.end();
+		const ImVec4 bg = manual ? ImVec4(0.1f, 0.6f, 0.3f, 1.0f) : isAuto ? ImVec4(.85f, .65f, .15f, 1.f) : ImVec4(0, 0, 0, 0);
 		if (t.view.handle != 0) {
-			// จดแล้ว = รูปอมเขียว เห็นชัดว่าจดไปแล้ว
-			if (ImGui::ImageButton(id, t.view.handle, ImVec2(th, th), ImVec2(0, 0), ImVec2(1, 1), bg, mk != g_marks.end() ? ImVec4(.45f, 1.f, .5f, 1.f) : ImVec4(1, 1, 1, 1))) ImGui::OpenPopup(id);
+			// จดเอง = รูปอมเขียว · ถนนที่หาเจอเอง = พื้นหลังเหลือง
+			if (ImGui::ImageButton(id, t.view.handle, ImVec2(th, th), ImVec2(0, 0), ImVec2(1, 1), bg, manual ? ImVec4(.45f, 1.f, .5f, 1.f) : ImVec4(1, 1, 1, 1))) ImGui::OpenPopup(id);
 		} else if (ImGui::Button(id + 2, ImVec2(th, th))) ImGui::OpenPopup(id);
-		if (ImGui::IsItemHovered() && ImGui::BeginTooltip()) { // รูปใหญ่ ดูง่ายว่าเป็นถนนไหม
-			if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(320, 320), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
-			ImGui::Text("%u x %u %s\n%s", t.w, t.h, fmt_name(t.fmt), mk != g_marks.end() ? KINDS_TH[mk->second] : "ยังไม่จด");
-			ImGui::EndTooltip();
+		if (ImGui::IsItemHovered()) {
+			if (g_orig.count(list[i].second)) hovered = t.hash; // ชี้ = สีชมพูในเกม
+			if (ImGui::BeginTooltip()) { // รูปใหญ่ ดูง่ายว่าเป็นถนนไหม
+				if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(320, 320), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
+				const int k = kind_of(t.hash);
+				ImGui::Text("%u x %u %s\n%s%s", t.w, t.h, fmt_name(t.fmt), k > 0 ? KINDS_TH[k] : mk != g_marks.end() ? "ไม่ใช่ถนน" : "ไม่เปลี่ยน", isAuto ? " (หาเจอเอง)" : "");
+				ImGui::TextDisabled(g_orig.count(list[i].second) ? "ดูในเกม: ส่วนที่เป็นสีชมพูคือรูปนี้" : "รูปนี้โชว์สีชมพูในเกมไม่ได้");
+				ImGui::EndTooltip();
+			}
 		}
 		if (ImGui::BeginPopup(id, 0)) {
 			ImGui::TextDisabled("รูปนี้คือ");
+			const int cur = kind_of(t.hash);
 			for (int k = 0; k < KIND_N; ++k) {
-				if (ImGui::Selectable(k == 0 ? "ไม่ใช่ (ลบที่จด)" : KINDS_TH[k], mk != g_marks.end() ? mk->second == k : k == 0, 0, ImVec2(0, 0))) {
-					if (k == 0) { g_marks.erase(t.hash); g_markInfo.erase(t.hash); }
-					else {
+				if (ImGui::Selectable(k == 0 ? "ไม่ใช่ถนน (ไม่ต้องเปลี่ยน)" : KINDS_TH[k], cur == k, 0, ImVec2(0, 0))) {
+					if (k == 0) {
+						if (g_auto.count(t.hash)) { g_marks[t.hash] = 0; g_markInfo[t.hash] = ""; } // ตัวหาเองจับผิด: จำไว้ว่าไม่ใช่
+						else { g_marks.erase(t.hash); g_markInfo.erase(t.hash); }
+					} else {
 						g_marks[t.hash] = k;
 						char inf[64]; snprintf(inf, sizeof(inf), "%ux%u %s", t.w, t.h, fmt_name(t.fmt));
 						g_markInfo[t.hash] = inf;
@@ -922,7 +995,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		marks_load();
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = v[0] == '1'; }
-		if (g_marks.empty()) { g_record = true; g_show = 3; } // ยังไม่ได้จดอะไรเลย = เปิดหารูปให้เอง และโชว์เฉพาะพื้นสีเทา (น่าจะเป็นถนน) ก่อน
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
+		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
 		reshade::register_event<reshade::addon_event::init_resource_view>(on_init_resource_view);
