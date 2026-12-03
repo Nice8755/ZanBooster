@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.30",
-    "sha256": "71419e882c6c76dfc535003d305c10fe2aa9fb85d745b2cb6cecee24a132f86b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/7d5252a7c745db54916d3677432a6d92826f4932/ZanBooster.exe",
-    "notes": "แก้ Defender ไม่ให้เขียนไฟล์ engine"
+    "version": "4.20.31",
+    "sha256": "87f659fc2d7976ac5deb4df3009da453f4effbc35ba06d9ec7ca0d7c50b9129e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/41162061bc0d5911e174f453af14a79937638170/ZanBooster.exe",
+    "notes": "ตัวทดลองในเว็บลื่นขึ้น"
   },
   "vip": {
     "version": "4.20.30",
