@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.48",
-    "sha256": "b3642c7aeab0cb64bdcd7fcbf75860f36922555bd9d1214c5c5a3619d2991ee1",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/bcffc5a5057bdfee0e070ca564f84b1d000b0f7a/ZanBooster.exe",
-    "notes": "ฟีเจอร์ใหม่ขึ้นตามอัปเดตเอง · ป้ายพรีเซ็ต Zan สีตามธีม · NVIDIA ไม่ขึ้นยังไม่ได้ตั้ง · เอาแถวปุ่ม ReShade ออก"
+    "version": "4.20.49",
+    "sha256": "94ce4245f760582f8d4fb8401336f6fe3f96b27b0e205cefe5fdbf17f49995c0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/39a9d450f2ba10177e1cff2c9631293b50cba55a/ZanBooster.exe",
+    "notes": "เพลง: เพิ่มเพลงแล้วเล่นต่อกันทุกเพลง ไม่วนเพลงเดิม"
   },
   "vip": {
     "version": "4.20.31",
