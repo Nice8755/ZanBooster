@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.53",
-    "sha256": "2bfcd4e85230cecfe5499e0f0821fc14b29cc2a9771e1113ba63d8ce7425128e",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f1c2b48a3d9dccf1f4368bb0614c5e963a513591/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: แก้ถนนไม่เปลี่ยน + พรีเซ็ต Zan นุ่มฟุ้งมีหมอก"
+    "version": "4.20.54",
+    "sha256": "f74e7574ce04c423f391c89fab862244afc22dc5c7e4173f175422778d228d1b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ee6910f1bc114a87c5a0efd0428986d15daaa4c8/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: หน้าจดถนน + โหมดแม่นแบบม็อด"
   },
   "vip": {
     "version": "4.20.31",
