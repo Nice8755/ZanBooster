@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include "zan_road.hpp"
+#include "zan_roads.hpp"
 
 using namespace reshade::api;
 
@@ -61,16 +62,23 @@ std::unordered_map<uint64_t, int> g_auto;     // 4.20.41 รหัสรูป�
 bool g_autoTree = true;                       // 4.20.43 ใบไม้/หญ้าทั้งเมือง
 bool g_autoRoad = true;                       // ถนนทั้งเมือง: เปลี่ยนทุกรูปที่เดาว่าเป็นถนน ไม่ต้องจดเอง
 
-// ชนิดของรูปนี้ (เรียกตอนถือ g_mtx): จดเอง > หาเอง · 0 = ไม่แต่ง
+std::unordered_map<uint64_t, int> g_builtin; // 4.20.54 รายชื่อถนนที่ตรวจแล้ว (zan_roads.hpp) ติดมากับตัวเสริม
+bool g_exact = false; // 4.20.54 แม่นแบบม็อด: ถนน/ทางเดินเปลี่ยนเฉพาะรูปในรายชื่อ (ไม่เดาเอง) · ใบไม้/หญ้ายังหาเองเหมือนเดิม
+
+// ชนิดของรูปนี้ (เรียกตอนถือ g_mtx): จดเอง > รายชื่อ > หาเอง · 0 = ไม่แต่ง
 int kind_of(uint64_t hash)
 {
 	auto m = g_marks.find(hash);
 	if (m != g_marks.end()) return m->second;
+	auto b = g_builtin.find(hash);
+	if (b != g_builtin.end()) return g_autoRoad ? b->second : 0;
 	auto a = g_auto.find(hash);
 	if (a == g_auto.end()) return 0;
 	if (a->second == 3 || a->second == 4) return g_autoTree ? a->second : 0;
-	return g_autoRoad ? a->second : 0; // ถนน ทางเดิน เส้นเลน ลูกศร
+	if (g_exact) return 0; // แม่นแบบม็อด: ไม่เดาถนนเอง
+	return g_autoRoad ? a->second : 0; // ถนน ทางเดิน
 }
+bool listed(uint64_t hash) { return g_marks.count(hash) != 0 || g_builtin.count(hash) != 0; } // จดเอง/อยู่ในรายชื่อ
 std::map<uint64_t, std::string> g_markInfo;
 uint64_t g_seq = 0;
 bool g_adv = false; // 4.20.46 ส่วนหารูป (ขั้นสูง) ซ่อนไว้ เปิดด้วย Advanced=1
@@ -800,10 +808,10 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// เก็บต้นฉบับ: รูปที่จด/ที่หาเจอเอง (เปลี่ยนแบบระหว่างเล่นได้) + รูปใหญ่ทุกรูปตอนเปิดหารูป (ชี้ดูสีชมพู/จดแล้วเปลี่ยนทันที)
 		// รูปที่ต้องเปลี่ยนอยู่แล้ว (sig) ได้เกินอีกครึ่ง ไม่งั้นลาย Zan ที่ยังไม่ได้ทำจะค้างเป็นรูปเดิม
 		const size_t cap = sig != 0 || autoKind != 0 ? g_origCap + g_origCap / 2 : g_origCap; // 4.20.45 ที่หาเจอเอง (ใบไม้ด้วย) ได้ที่ก่อน → เปลี่ยนสีครบทุกต้น
-		hold = full && (g_marks.count(hash) != 0 || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
+		hold = full && (listed(hash) || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
 		// 4.20.53 เดิม (4.20.51) กั้นยางมะตอยด้วย → ในเกมจริงถนนไม่เปลี่ยนเลย · ตอนนี้กั้นแค่ทางเดิน/คอนกรีต (กลุ่มที่หน้าตาคล้ายรูปเมฆ)
-		road = g_marks.count(hash) == 0 && autoKind == 1;
-		gate = g_marks.count(hash) == 0 && autoKind == 2; // ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
+		road = !listed(hash) && autoKind == 1;
+		gate = !listed(hash) && autoKind == 2 && !g_exact; // ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
 		if (gate) sig = 0;
 	}
 	if (!hold && sig == 0) return false;
@@ -1342,11 +1350,74 @@ void marks_save()
 	fclose(f);
 }
 
+// 4.20.54 จดถนนทีละรูป (ทำรายชื่อแบบม็อดถนน): โชว์รูปที่น่าจะเป็นพื้น ทีละรูป ส่วนนั้นในเกมเป็นสีชมพู กดว่าใช่ถนนไหม
+std::unordered_set<uint64_t> g_skip;
+void orig_trim(device *dev);
+void draw_review(device *dev, uint64_t &hovered) // เรียกตอนถือ g_mtx
+{
+	if (!ImGui::CollapsingHeader("จดถนน (ทำรายชื่อแบบม็อด)", 0)) return;
+	int nRoad = 0, nWalk = 0, nNo = 0;
+	for (auto &m : g_marks) { if (m.second == 1) ++nRoad; else if (m.second == 2) ++nWalk; else if (m.second == 0) ++nNo; }
+	ImGui::Text("จดแล้ว: ถนน %d · ทางเดิน %d · ไม่ใช่ %d · รายชื่อในตัว %d", nRoad, nWalk, nNo, int(g_builtin.size()));
+	if (ImGui::Checkbox("แม่นแบบม็อด (ถนนเปลี่ยนเฉพาะที่อยู่ในรายชื่อ)", &g_exact)) { reshade::set_config_value(nullptr, "ZAN", "Exact", g_exact ? "1" : "0"); ++g_gen; }
+	if (!g_record) {
+		ImGui::TextWrapped("กดเริ่ม แล้วขับรถไปเรื่อย ๆ ให้เกมโหลดถนน ตัวเสริมจะโชว์รูปทีละรูป ส่วนที่เป็นสีชมพูในเกมคือรูปนั้น");
+		if (ImGui::Button("เริ่มจดถนน", ImVec2(200, 0))) { g_record = true; reshade::set_config_value(nullptr, "ZAN", "Record", "1"); }
+		return;
+	}
+	// รูปที่รอตรวจ: ที่ตัวเสริมเดาว่าเป็นพื้นก่อน แล้วค่อยรูปเทาใหญ่อื่น ๆ · ต้องโชว์สีชมพูได้ (มีต้นฉบับ)
+	uint64_t best = 0, bestKey = 0; int left = 0;
+	for (auto &e : g_tex) {
+		const tex_info &t = e.second;
+		if (listed(t.hash) || g_skip.count(t.hash) || !g_orig.count(e.first)) continue;
+		auto a = g_auto.find(t.hash);
+		const bool guess = a != g_auto.end() && (a->second == 1 || a->second == 2);
+		if (!guess && !(t.cat == 1 && t.w >= 512 && t.h >= 512)) continue;
+		++left;
+		const uint64_t key = (guess ? (1ull << 62) : 0) + t.seq;
+		if (key > bestKey) { bestKey = key; best = e.first; }
+	}
+	ImGui::Text("รอตรวจ %d รูป", left);
+	ImGui::SameLine();
+	if (ImGui::Button("หยุดจด")) {
+		g_record = false; reshade::set_config_value(nullptr, "ZAN", "Record", "0"); g_skip.clear();
+		{ self_scope self; for (auto &e : g_tex) if (e.second.view.handle != 0) dev->destroy_resource_view(e.second.view); }
+		g_tex.clear(); orig_trim(dev);
+		return;
+	}
+	if (best == 0) { ImGui::TextWrapped("ไม่มีรูปรอตรวจแล้ว ขับไปที่ใหม่ ให้เกมโหลดถนนเพิ่ม"); return; }
+	tex_info &t = g_tex[best];
+	if (t.view.handle == 0) {
+		const resource r = { best };
+		self_scope self;
+		if (!dev->create_resource_view(r, resource_usage::shader_resource, resource_view_desc(format_to_default_typed(t.fmt, 0)), &t.view)) t.view = { 0 };
+	}
+	hovered = t.hash; // ส่วนนี้ในเกมเป็นสีชมพู
+	if (t.view.handle != 0) ImGui::Image(t.view.handle, ImVec2(220, 220), ImVec2(0, 0), ImVec2(1, 1), ImVec4(1, 1, 1, 1), ImVec4(0, 0, 0, 0));
+	ImGui::TextWrapped("ดูในเกม: ส่วนที่เป็นสีชมพูคือรูปนี้ (%u x %u)", t.w, t.h);
+	auto mark = [&](int k) {
+		g_marks[t.hash] = k;
+		char inf[64]; snprintf(inf, sizeof(inf), "%ux%u %s", t.w, t.h, fmt_name(t.fmt));
+		g_markInfo[t.hash] = inf;
+		marks_save();
+		++g_gen;
+	};
+	if (ImGui::Button("ถนน", ImVec2(110, 34))) mark(1);
+	ImGui::SameLine();
+	if (ImGui::Button("ทางเดิน", ImVec2(110, 34))) mark(2);
+	ImGui::SameLine();
+	if (ImGui::Button("ไม่ใช่ถนน", ImVec2(110, 34))) mark(0);
+	ImGui::SameLine();
+	if (ImGui::Button("ไม่แน่ใจ ข้าม", ImVec2(120, 34))) g_skip.insert(t.hash);
+	ImGui::TextDisabled("ไม่เห็นสีชมพูตรงไหนเลย = กดข้าม");
+	ImGui::Spacing();
+}
+
 // ปิดหารูป: ทิ้งต้นฉบับของรูปที่ไม่ได้จด (คืนแรม)
 void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 {
 	std::vector<uint64_t> drop;
-	for (auto &e : g_orig) if (!g_marks.count(e.second->hash) && !g_auto.count(e.second->hash) && e.second->rep.handle == 0) drop.push_back(e.first);
+	for (auto &e : g_orig) if (!listed(e.second->hash) && !g_auto.count(e.second->hash) && e.second->rep.handle == 0) drop.push_back(e.first);
 	for (uint64_t h : drop) orig_forget(dev, h);
 }
 
@@ -1364,6 +1435,7 @@ void draw_overlay(effect_runtime *rt)
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
 	draw_world();
 	ImGui::Spacing();
+	draw_review(dev, hovered); // 4.20.54 โชว์ทุกคน (พับไว้) ไม่ต้องตั้ง Advanced
 	if (!g_adv || !ImGui::CollapsingHeader("ขั้นสูง: แก้จุดที่เปลี่ยนผิด", 0)) return; // 4.20.46 ซ่อนหมด (เปิดได้ด้วย ReShade.ini [ZAN] Advanced=1)
 
 	if (ImGui::Checkbox("แสดงรูปในเกม", &g_record)) {
@@ -1471,6 +1543,9 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = p;
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		marks_load();
+		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
+		g_exact = g_builtin.size() >= 30; // รายชื่อมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Exact", v, &n)) g_exact = v[0] == '1'; }
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Advanced", v, &n)) g_adv = v[0] == '1'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }
