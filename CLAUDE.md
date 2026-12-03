@@ -108,3 +108,4 @@
 - 2026-12-04 4.20.58 ปล่อยลูกค้าทุกคน (everyone) ตามคำสั่งเจ้าของในแชท
 - 2026-12-04 4.20.59 (owner): เจ้าของ: เน็ตในผลบูสต์แกว่ง → (วัดด้วย ICMP จากโปรแกรมอยู่แล้ว ไม่ได้ผ่านเว็บ) เพิ่ม binding `pingFast(target, n)` ยิง ICMP n ครั้งห่าง 150 ms ส่ง onPing · bmNet ใช้ 16 ครั้ง ค่ากลาง + jitter ตัด 20% ที่แรงสุด · exe เก่าไม่มี pingFast ใช้ pingStart แบบเดิม
 - 2026-12-04 4.20.60: เจ้าของ (คลิปตัวเสริมคู่แข่ง): หน้า Zan ใหม่ `draw_world` = ถนน/ทางเดิน/ต้นไม้/หญ้า `style_row` (◀ Combo ▶) + `dark_row` 0-200% (100 = 0, 200 = +.6, 0 = -.5; `g_walkDark` ini WalkDark, extra ของ k=2) + `color_line` (ColorEdit3 RGB + วงล้อ + คืนค่า) ไม่มีหลอดความแรงแล้ว (amount=1) · เจ้าของ: Per core ทุกเกม → gamemode.go ทุกเกมได้ affinity (perfCoreMask + `bigL3Mask` Ryzen X3D) + `gamePriorityHigh` · ไม่มี leaf 4K/upscaler แบบในคลิป · ยังไม่ได้ลองในเกม
+- 2026-12-04 4.20.60 ปล่อยลูกค้าทุกคน (everyone, รวมวัดปิง 4.20.59) ตามคำสั่งเจ้าของในแชท
