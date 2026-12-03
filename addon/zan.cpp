@@ -713,7 +713,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 			for (uint32_t i = 0; i < n; ++i) {
 				const std::vector<uint8_t> &v = ready ? (*ready)[i] : t_keep[t_keep.size() - n + i];
 				if (v.empty()) continue;
-				init[i].data = v.data();
+				init[i].data = const_cast<uint8_t *>(v.data());
 			}
 			baked = true;
 			if (o) o->baked = o->shown = sig;
