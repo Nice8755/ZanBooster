@@ -6,6 +6,7 @@
 // สร้างด้วย tools/build-addon.ps1 (หัวไฟล์ ReShade 6.3.3, ใช้ได้กับ ReShade 6.3.3 ขึ้นไป)
 // ฐานจากตัวอย่าง texture_dump / texture_replace ของ ReShade (BSD-3-Clause OR MIT, Patrick Mours)
 
+#define NOMINMAX
 #define IMGUI_DISABLE_INCLUDE_IMCONFIG_H
 #define ImTextureID ImU64
 #include <imgui.h>
