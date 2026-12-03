@@ -226,6 +226,16 @@ function Set-PowercfgIndex([string]$Sub, [string]$Setting, [int]$Value) {
     powercfg /setactive SCHEME_CURRENT | Out-Null
 }
 function Get-UpAdapters { @(Get-NetAdapter -Physical -EA 0 | Where-Object { $_.Status -eq 'Up' }) }
+$AdapterKeys = '*InterruptModeration', '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GigaLite', 'PowerSavingMode', '*FlowControl'
+# 4.20.55 มีค่าในการ์ดแลนที่ยังไม่ได้ปิดไหม (ไม่มีเลย = ข้อนี้ถือว่าเรียบร้อย)
+function Test-AdapterTunable {
+    foreach ($a in Get-UpAdapters) {
+        foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $AdapterKeys -EA 0)) {
+            if ([string]($p.RegistryValue | Select-Object -First 1) -ne '0') { return $true }
+        }
+    }
+    $false
+}
 function Get-FolderSize([string]$p) {
     if (-not (Test-Path $p)) { return 0 }
     $s = (Get-ChildItem $p -Recurse -Force -File -EA 0 | Measure-Object Length -Sum).Sum
@@ -405,22 +415,26 @@ $Tweaks = [ordered]@{
         Apply = {
             $changed = @()
             foreach ($a in Get-UpAdapters) {
-                foreach ($kw in '*InterruptModeration', '*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'GigaLite', 'PowerSavingMode', '*FlowControl') {
+                foreach ($kw in $AdapterKeys) {
                     $prop = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $kw -EA 0
                     if (-not $prop) { continue }
+                    $old = [string]($prop.RegistryValue | Select-Object -First 1)
+                    if ($old -eq '0') { continue } # ปิดอยู่แล้ว
                     $id = "$($a.Name)|$kw"
-                    if (-not $Script:Backup.Adapters.ContainsKey($id)) { $Script:Backup.Adapters[$id] = [string]($prop.RegistryValue | Select-Object -First 1) }
-                    Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $kw -RegistryValue 0 -NoRestart -ErrorAction Stop
+                    # 4.20.55 ค่าไหนการ์ดไม่ยอมให้ตั้ง ข้ามค่านั้น (เดิมพังทั้งข้อ)
+                    try { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $kw -RegistryValue 0 -NoRestart -ErrorAction Stop } catch { continue }
+                    if (-not $Script:Backup.Adapters.ContainsKey($id)) { $Script:Backup.Adapters[$id] = $old }
                     if ($changed -notcontains $a.Name) { $changed += $a.Name }
                 }
             }
             Save-Backup
-            if ($changed.Count -eq 0) { throw 'การ์ดแลนเครื่องนี้ไม่มีตัวเลือกนี้' }
+            # 4.20.55 การ์ดแลน (เช่น Wi-Fi/การ์ดบางรุ่น) ไม่มีค่าที่ต้องปรับ = ไม่ต้องทำอะไร ไม่ใช่ข้อผิดพลาด (เดิมขึ้นกากบาทแดง)
+            if ($changed.Count -eq 0) { Write-Log 'การ์ดแลนเครื่องนี้ไม่มีค่าที่ต้องปรับ ใช้ได้เลย'; return }
             Write-Log 'รีสตาร์ทการ์ดแลน (เน็ตหลุดไม่กี่วินาที)...'
             foreach ($n in $changed) { Restart-NetAdapter -Name $n -Confirm:$false }
             for ($i = 0; $i -lt 40 -and @(Get-NetAdapter -Name $changed -EA 0 | Where-Object { $_.Status -eq 'Up' }).Count -lt $changed.Count; $i++) { Start-Sleep -Milliseconds 500 }
         }
-        Check = { $Script:Backup.Adapters.Count -gt 0 }
+        Check = { $Script:Backup.Adapters.Count -gt 0 -or -not (Test-AdapterTunable) }
     }
     HVCI = @{
         # Memory Integrity (Core Isolation) บางเครื่องกิน FPS 5-15% ต้องรีสตาร์ทถึงมีผล
