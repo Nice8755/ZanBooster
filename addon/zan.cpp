@@ -503,6 +503,7 @@ bool g_stop = false;
 std::vector<std::thread> g_workers; // 4.20.43 หลายเธรด (ความสำคัญต่ำ) ถนนขึ้นเร็วขึ้น
 std::atomic<uint64_t> g_styleGen{ 1 }; // เปลี่ยนแบบ = งานเก่าที่ยังไม่ได้ทำ ทิ้งได้
 std::atomic<int> g_jobsLeft{ 0 };
+std::atomic<int> g_jobsDone{ 0 }; // 4.20.50 งานที่ทำเสร็จรอบนี้ (หลอดโหลด)
 std::atomic<int> g_jobsTotal{ 0 }, g_jobsBusy{ 0 }; // 4.20.45 หลอดโหลด: งานทั้งหมดรอบนี้ / ที่กำลังทำ
 
 uint64_t cache_key(uint64_t hash, uint64_t sig) { return hash ^ (sig * 0x9E3779B97F4A7C15ull) ^ (sig >> 29); }
@@ -534,7 +535,7 @@ void worker_main()
 		}
 		std::lock_guard<std::mutex> lock(g_cacheMtx);
 		g_jobKeys.erase(j.key);
-		--g_jobsBusy;
+		--g_jobsBusy; ++g_jobsDone;
 		g_jobsLeft = int(g_jobs.size());
 		if (!out) continue;
 		size_t b = 0;
@@ -933,7 +934,7 @@ void changed() // เรียกตอนถือ g_mtx · เฟรมถั�
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
 	++g_styleGen;
 	g_jobs.clear(); g_jobKeys.clear();
-	g_jobsLeft = 0; g_jobsTotal = 0;
+	g_jobsLeft = 0; g_jobsTotal = 0; g_jobsDone = 0;
 }
 
 // ปุ่มเลือกแบบ: เลือกอยู่ = สีทอง
@@ -1060,22 +1061,23 @@ void draw_world()
 	if (g_colorDirty != 0 && GetTickCount64() - g_colorDirty > 250) { g_colorDirty = 0; ch = true; }
 
 	// หลอดโหลด อยู่ใต้ปุ่มประเทศ (ไม่โชว์จำนวน)
+	// 4.20.50 เดิมเปอร์เซ็นต์เด้งไปมา (งานใหม่เข้ามาเรื่อย ๆ ตัวหารเปลี่ยน) → คิดจาก ทำเสร็จ / (เสร็จ + ค้าง) ของรอบที่กด
+	// หลอดเดินหน้าอย่างเดียว ไม่ถอยหลัง ค่อย ๆ ไหลไปหาค่าจริง · 1 รอบ = ตั้งแต่กดเปลี่ยนจนเสร็จ แล้วหายไป (งานตอนขับรถไม่โชว์หลอด)
 	if (g_world) {
-		const int total = g_jobsTotal.load(), left = g_jobsLeft.load() + std::max(0, g_jobsBusy.load());
-		const bool busy = left > 0 || ((g_scan || g_doneGen != g_gen) && GetTickCount64() - g_changeAt < 20000); // แค่โหลดรูปใหม่ตอนขับ ไม่ต้องโชว์หลอด
-		static double doneAt = -10; static bool showing = false;
+		static uint64_t sess = 0; static bool fin = true; static float shown = 0; static double doneAt = -10, startAt = 0;
 		const double now = ImGui::GetTime();
-		if (busy) {
-			float frac = left == 0 ? .98f : total > 0 ? 1.f - float(left) / float(std::max(total, left)) : .1f;
-			frac = std::max(.04f, std::min(frac, left == 0 ? .98f : .95f));
-			fancy_bar(frac, false);
-			doneAt = now; showing = true;
-		} else if (showing && now - doneAt < 1.6) {
-			fancy_bar(1.f, true); // เสร็จ: หลอดเต็มสีเขียวแป๊บนึงแล้วหายไป
-			g_jobsTotal = 0;
-		} else {
-			g_jobsTotal = 0; showing = false;
+		if (g_changeAt != sess) { sess = g_changeAt; fin = false; shown = 0; startAt = now; }
+		if (!fin) {
+			const int done = g_jobsDone.load(), left = g_jobsLeft.load() + std::max(0, g_jobsBusy.load());
+			const bool busy = (left > 0 || g_scan || g_doneGen != g_gen) && now - startAt < 45; // ขับไปเรื่อย ๆ มีรูปใหม่ตลอด: ไม่ค้างหลอดเกิน 45 วิ
+			if (busy || now - startAt < .4) {
+				float target = done + left > 0 ? float(done) / float(done + left) : .9f;
+				target = std::min(target, .97f);
+				if (target > shown) shown = std::min(target, shown + std::max(.002f, (target - shown) * .12f)); // ไหลขึ้นนุ่ม ๆ ไม่กระโดด ไม่ถอยหลัง
+				fancy_bar(std::max(.03f, shown), false);
+			} else { fin = true; doneAt = now; }
 		}
+		if (fin && now - doneAt < 1.6) fancy_bar(1.f, true); // เสร็จ: หลอดเต็มสีเขียวแป๊บนึงแล้วหายไป
 
 		ch |= color_row("สีเส้นเลน", 8);
 		ch |= color_row("สีลูกศรแยกเลน", 9);
