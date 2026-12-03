@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.49",
-    "sha256": "94ce4245f760582f8d4fb8401336f6fe3f96b27b0e205cefe5fdbf17f49995c0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/39a9d450f2ba10177e1cff2c9631293b50cba55a/ZanBooster.exe",
-    "notes": "เพลง: เพิ่มเพลงแล้วเล่นต่อกันทุกเพลง ไม่วนเพลงเดิม"
+    "version": "4.20.51",
+    "sha256": "8e6c60f1664200b56ab755e0482eb9c4391350d0e1fe34f62778f72064fe2cc6",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ca9696dd2eae479be55156bbaea436a420f9d85b/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ผมไม่เปลี่ยนสี เมฆไม่เป็นแผ่น ถนน/ใบไม้เปลี่ยนครบขึ้น"
   },
   "vip": {
     "version": "4.20.31",
