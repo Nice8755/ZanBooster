@@ -239,7 +239,7 @@ void look_apply(const look &l, float amt, float extraDark, float &r, float &g, f
 	const float s = 1 + (l.sat - 1) * amt;
 	r = L + (r - L) * s; g = L + (g - L) * s; b = L + (b - L) * s;
 	if (l.mix >= 2) { // ทาสีใหม่: สีที่เลือก x ความสว่างเดิม (เส้นขาว = สีเต็ม · คราบมืด = สีเข้ม)
-		const float k = std::min(1.f, L * 1.25f);
+		const float k = l.mix >= 3 ? std::min(1.6f, L / .28f) : std::min(1.f, L * 1.25f); // 3 = ภาพตัวอย่างถนน: สีพื้นของประเทศ x ลายเดิม
 		r += (l.tr * k - r) * amt; g += (l.tg * k - g) * amt; b += (l.tb * k - b) * amt;
 	} else if (l.mix > 0) {
 		const float tl = std::max(.0001f, .299f * l.tr + .587f * l.tg + .114f * l.tb), k = L / tl, m = l.mix * amt;
@@ -429,6 +429,28 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 	return 1 | col << 1 | uint64_t(k) << 56 | uint64_t(g_style[k]) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(extra * 100) + 100) << 16;
 }
 
+// 4.20.47 ภาพตัวอย่างของลาย Zan: เปลี่ยนสีพื้นเป็นสีของประเทศทันที (ทำเร็ว) ระหว่างเธรดเบื้องหลังทำลายจริง · เรียกตอนถือ g_mtx
+std::map<int64_t, std::vector<uint16_t>> g_pvLut;
+bool preview_req(const style_req &q, style_req &pv)
+{
+	const zroad::surf *zs = q.surf > 0 && q.surf <= zroad::SURF_N ? &zroad::SURFS[q.surf - 1] : q.surf > 100 && q.surf - 100 <= zroad::WALK_N ? &zroad::WALKS[q.surf - 101] : nullptr;
+	if (zs == nullptr) return false;
+	pv = q; pv.surf = 0;
+	pv.l = { .35f, zs->base[0], zs->base[1], zs->base[2], 3, 0, 0 };
+	const int64_t key = int64_t(q.surf) * 1000000 + lroundf(q.amt * 100) * 1000 + lroundf(q.extra * 100) + 500;
+	std::vector<uint16_t> &lut = g_pvLut[key];
+	if (lut.empty()) {
+		lut.resize(65536);
+		for (uint32_t c = 0; c < 65536; ++c) {
+			float r = ((c >> 11) & 31) / 31.f, g = ((c >> 5) & 63) / 63.f, b = (c & 31) / 31.f;
+			look_apply(pv.l, q.amt, q.extra, r, g, b);
+			lut[c] = uint16_t((uint32_t(r * 31 + .5f) << 11) | (uint32_t(g * 63 + .5f) << 5) | uint32_t(b * 31 + .5f));
+		}
+	}
+	pv.lut = lut;
+	return true;
+}
+
 // ===== รูปที่เก็บต้นฉบับไว้ (รูปที่จดแล้ว + รูปพื้นเทา/เขียวตอนเปิดหารูป) → เปลี่ยนแบบระหว่างเล่นได้ทันที =====
 struct orig_tex {
 	resource_desc desc;
@@ -468,7 +490,8 @@ std::unordered_map<uint64_t, resource_view> g_viewRep;
 using sub_bufs = std::vector<std::vector<uint8_t>>;
 struct cache_ent { std::shared_ptr<const sub_bufs> d; size_t bytes = 0; };
 struct job { uint64_t key = 0, styleGen = 0; std::shared_ptr<orig_tex> o; style_req q; };
-constexpr size_t CACHE_CAP = size_t(384) << 20;
+constexpr uint64_t PV_TAG = 0x5EED5EED00000000ull; // 4.20.47 ลายเซ็น ^ PV_TAG = ภาพตัวอย่าง (สีของประเทศ ทำเร็ว) ระหว่างรอลายจริง
+size_t g_cacheCap = size_t(384) << 20; // 4.20.47 ตามแรม (แรม/12, 384 MB - 1 GB) สลับประเทศกลับไปมาได้ทันที
 std::mutex g_cacheMtx;
 std::condition_variable g_cv;
 std::unordered_map<uint64_t, cache_ent> g_cache;
@@ -521,7 +544,7 @@ void worker_main()
 			g_cacheOrder.push_back(j.key);
 			g_cacheBytes += b;
 		}
-		while (g_cacheBytes > CACHE_CAP && !g_cacheOrder.empty()) { // ลืมของเก่าสุด
+		while (g_cacheBytes > g_cacheCap && !g_cacheOrder.empty()) { // ลืมของเก่าสุด
 			auto it = g_cache.find(g_cacheOrder.front());
 			g_cacheOrder.pop_front();
 			if (it == g_cache.end()) continue;
@@ -531,13 +554,13 @@ void worker_main()
 	}
 }
 
-void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &q)
+void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &q, bool front = false)
 {
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
 	if (g_stop || g_jobKeys.count(key) || g_cache.count(key)) return;
-	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(1u, std::min(2u, hc / 6)); for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
+	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(2u, std::min(4u, hc / 3)); /* 4.20.47 ความสำคัญต่ำสุด เกมแย่งได้เสมอ → ใช้หลายตัวได้ ถนนขึ้นไว */ for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
 	g_jobKeys.insert(key);
-	g_jobs.push_back({ key, g_styleGen.load(), o, q });
+	if (front) g_jobs.push_front({ key, g_styleGen.load(), o, q }); else g_jobs.push_back({ key, g_styleGen.load(), o, q }); // ภาพตัวอย่างทำก่อน
 	++g_jobsTotal;
 	g_jobsLeft = int(g_jobs.size());
 	g_cv.notify_one();
@@ -660,7 +683,22 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 		if (q.k >= 0) { // 4.20.43 ทุกแบบ (ลาย Zan / สี / รูปเดิม) ทำในเธรดเบื้องหลัง ระหว่างนี้เห็นแบบเดิม → เกมไม่แลคตอนกดเปลี่ยน
 			const uint64_t key = cache_key(o.hash, want);
 			ready = cache_get(key);
-			if (!ready) { job_add(key, e.second, q); more = true; continue; }
+			if (!ready) {
+				job_add(key, e.second, q);
+				more = true;
+				// 4.20.47 ลาย Zan ยังไม่เสร็จ → โชว์ภาพตัวอย่าง (สีของประเทศ) ก่อน เห็นผลแทบทันที แล้วค่อยสลับเป็นลายจริง
+				const uint64_t pvSig = want ^ PV_TAG;
+				style_req pv;
+				if (q.surf == 0 || o.shown == pvSig || !preview_req(q, pv)) continue;
+				const uint64_t pk = cache_key(o.hash, pvSig);
+				ready = cache_get(pk);
+				if (!ready) { job_add(pk, e.second, pv, true); continue; }
+				if (pvSig == o.baked) { rep_drop(dev, o); o.shown = o.baked; continue; }
+				rep_drop(dev, o);
+				o.shown = o.baked;
+				if (rep_make(dev, o, *ready)) o.shown = pvSig;
+				continue; // ยังไม่ตั้ง o.gen → เฟรมหลัง ๆ กลับมาดูว่าลายจริงเสร็จหรือยัง
+			}
 		} else { // สีชมพู (ชี้รูปในหน้าหารูป): รูปเดียว ทำเลย
 			auto out = std::make_shared<sub_bufs>();
 			style_subs(o.src(), q, o.hash, *out);
@@ -732,6 +770,11 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		sub_bufs out;
 		ready = cache_get(cache_key(hash, sig));
 		if (!ready && q.surf == 0) { style_subs(s, q, hash, out); } // แบบสี: เร็ว ทำตอนโหลดได้
+		else if (!ready) { // 4.20.47 ลาย Zan ยังไม่มี → ใส่ภาพตัวอย่าง (สีของประเทศ) ตอนโหลดเลย ไม่เห็นถนนเดิมโผล่ แล้วค่อยสลับเป็นลายจริง
+			style_req pv; bool okp;
+			{ std::lock_guard<std::mutex> lock(g_mtx); okp = preview_req(q, pv); }
+			if (okp) { style_subs(s, pv, hash, out); sig ^= PV_TAG; }
+		}
 		if (ready) t_keepRef = ready; // ใช้ของที่จำไว้ตรง ๆ ไม่ต้องคัดลอก
 		else { for (auto &v : out) t_keep.push_back(std::move(v)); }
 		const size_t got = ready ? ready->size() : out.size();
@@ -1174,10 +1217,26 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 		}
 		return wrap / 32 < in / 32 * 2.5 + .05;
 	};
+	// 4.20.47 เม็ดหิน: ในบล็อก 4x4 มีจุดสว่าง/มืดต่างกันพอสมควร (ยางมะตอย) · โลหะ/พลาสติก/สีเรียบ ต่างกันน้อย
+	auto grain = [&]() {
+		if (!bc) return true;
+		double sum = 0; int cnt = 0;
+		for (int i = 0; i < 8; ++i)
+			for (int j = 0; j < 8; ++j) {
+				const uint32_t x = (cw * (2 * j + 1)) / 16, y = (ch * (2 * i + 1)) / 16;
+				float blk[16][4];
+				zroad::bc_decode_color(p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16) + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, blk);
+				float lo = 9, hi = -9;
+				for (auto &q : blk) { const float l = (q[0] + q[1] + q[2]) / 3; lo = std::min(lo, l); hi = std::max(hi, l); }
+				sum += hi - lo; ++cnt;
+			}
+		const double g = sum / cnt;
+		return g > .035 && g < .30;
+	};
 	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
-	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .07 && W >= 256 && H >= 256 && bc && !alpha && seam(true) && seam(false)) return 4;
+	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .06 && W == H && W >= 512 && bc && !alpha && grain() && seam(true) && seam(false)) return 4;
 	// 4.20.46 คอนกรีตกลางถนน/ทางเดิน (เทาสว่างกว่ายางมะตอย) + อิฐแดงตรงแยก → แบบทางเดินของประเทศ
-	if (bc && !alpha && W >= 256 && H >= 256 && regSd < .08 && sd < .30) {
+	if (bc && !alpha && W == H && W >= 512 && regSd < .07 && sd < .30 && grain()) { // 4.20.47 จัตุรัส 512+ มีเม็ด (ไม่ใช่ตู้/เสา)
 		const bool grey = sat < .08 && L >= .48 && L < .62, brick = W >= 512 && H >= 512 && r > g + .04 && r > b + .06 && L > .2 && L < .55;
 		if ((grey || brick) && seam(true) && seam(false)) return 8;
 	}
@@ -1364,7 +1423,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoTree", v, &n)) g_autoTree = v[0] != '0'; }
-		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); }
+		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) { g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); g_cacheCap = std::max(size_t(384) << 20, std::min(size_t(1024) << 20, size_t(ms.ullTotalPhys / 12))); } }
 		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
 		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
