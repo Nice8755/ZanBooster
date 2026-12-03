@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.56",
-    "sha256": "5c64a93ce5d8f378047961777c1068b1f80d44207b6783ffdf4c7cabaa96db61",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c52c85114dc07dc1fa052cb3cf545ecd82657a84/ZanBooster.exe",
-    "notes": "ผลบูสต์: รอ CPU เย็นก่อนวัดหลังบูสต์"
+    "version": "4.20.57",
+    "sha256": "95d5e3041782a9f60ef34c9d4bf64243ffa1427eedfae444d0aeb66259e484e9",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/e1f7e012a56d86c95beddfc03527fe37137663c0/ZanBooster.exe",
+    "notes": "Power Plan: ไม่เตือนค่าหายผิด ๆ"
   },
   "vip": {
     "version": "4.20.56",
