@@ -137,6 +137,7 @@ type reshadeState struct {
 	DN        string     `json:"dn,omitempty"`
 	Hud       bool       `json:"hud,omitempty"`
 	Addon     bool       `json:"addon,omitempty"` // 4.20.33 ตัวเสริม Zan อยู่ในเครื่อง
+	AddonCfg  string     `json:"zcfg,omitempty"`  // 4.20.36 ค่าของตัวเสริม (ReShade.ini [ZAN])
 }
 
 var (
@@ -170,6 +171,9 @@ func (a *app) reshadeStatus(dir string) reshadeState {
 	}
 	zanAddonRefresh(plugins)
 	st.Addon = fileExists(zanAddonPath(plugins))
+	if st.Addon {
+		st.AddonCfg = zanAddonCfgGet(plugins)
+	}
 	if !fivemRunningAny() {
 		if id, fixed := reshadeFixAck(dir); fixed {
 			st.Fixed = true
@@ -1280,6 +1284,8 @@ func (a *app) reshadeAsync(op, dir string, reqID int) bool {
 			r = a.zanReset(dir)
 		case strings.HasPrefix(op, "zanlight:"):
 			r = a.zanSetLight(dir, op[9:])
+		case strings.HasPrefix(op, "addoncfg:"):
+			r = a.zanAddonCfg(dir, op[9:])
 		case op == "addon:on" || op == "addon:off":
 			r = a.zanAddon(dir, op == "addon:on")
 		case strings.HasPrefix(op, "zancustom:"):

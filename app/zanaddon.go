@@ -9,6 +9,7 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -23,6 +24,51 @@ func zanAddonBytes() []byte {
 }
 
 func zanAddonPath(plugins string) string { return filepath.Join(plugins, zanAddonFile) }
+
+// ค่าของตัวเสริมอยู่ใน ReShade.ini หมวด [ZAN] (ตัวเสริมอ่านตอนเกมเปิด) · โปรแกรมแก้ได้ตอนเกมปิดเท่านั้น (ReShade เขียนทับตอนปิดเกม)
+var (
+	zanCfgKeyRx = regexp.MustCompile(`^(World|Style[1-7]|Amount[1-7]|RoadDark)$`)
+	zanCfgValRx = regexp.MustCompile(`^-?[0-9]{1,2}(\.[0-9]{1,2})?$`)
+	zanCfgKeys  = []string{"World", "Style1", "Style2", "Style3", "Style4", "Style5", "Style6", "Style7", "Amount1", "Amount2", "Amount3", "Amount4", "RoadDark"}
+)
+
+func zanAddonCfgGet(plugins string) string {
+	ini := filepath.Join(plugins, "ReShade.ini")
+	var out []string
+	for _, k := range zanCfgKeys {
+		if v := u8IniGet(ini, "ZAN", k); v != "" {
+			out = append(out, k+"="+v)
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+// zanAddonCfg: "World=1;Style1=7;..." → ReShade.ini [ZAN]
+func (a *app) zanAddonCfg(dir, opt string) reshadeState {
+	if !licGet().Premium {
+		return reshadeState{Msg: "ตัวเสริม Zan เป็นฟีเจอร์พรีเมียม"}
+	}
+	if dir == "" || !dirExists(filepath.Join(dir, "FiveM.app")) {
+		return reshadeState{Msg: "ยังไม่เจอโฟลเดอร์ FiveM ตั้งในแท็บเครื่องมือก่อน"}
+	}
+	if fivemRunningAny() {
+		return reshadeState{Msg: "ปิด FiveM ก่อน แล้วกดใหม่"}
+	}
+	_, plugins, _ := reshadePaths(dir)
+	ini := filepath.Join(plugins, "ReShade.ini")
+	if !fileExists(ini) {
+		return reshadeState{Msg: "ยังไม่ได้ติดตั้ง ReShade"}
+	}
+	for _, kv := range strings.Split(opt, ";") {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && zanCfgKeyRx.MatchString(k) && zanCfgValRx.MatchString(v) {
+			u8IniSet(ini, "ZAN", k, v)
+		}
+	}
+	st := a.reshadeStatus(dir)
+	st.OK, st.Msg = true, "addoncfg"
+	return st
+}
 
 // zanAddonRefresh: โปรแกรมอัปเดตแล้วตัวเสริมเปลี่ยน → เขียนตัวใหม่ทับ (เฉพาะตอนเกมปิด)
 func zanAddonRefresh(plugins string) {

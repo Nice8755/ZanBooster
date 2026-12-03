@@ -99,7 +99,7 @@ const char *fmt_name(format f)
 // รูปที่โหลดไปแล้วไม่เปลี่ยน → เปลี่ยนแบบแล้วต้องออกเข้าเซิร์ฟใหม่ (หรือไปที่ใหม่ให้เกมโหลดรูปใหม่)
 
 struct look { float sat, tr, tg, tb, mix, cool, dark; };
-struct style_set { const char *name; look l; int surf = 0; }; // surf = พื้นผิวถนนของ Zan (zroad::SURFS ลำดับที่ surf-1)
+struct style_set { const char *name; look l; int surf = 0; }; // surf 1-99 = ถนนของ Zan (zroad::SURFS[surf-1]) · 101+ = ทางเดินของ Zan (zroad::WALKS[surf-101])
 //                                   sat   tint r g b       mix   cool  dark(+ = เข้ม, - = สว่าง)
 const style_set ROAD[] = {
 	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -122,6 +122,13 @@ const style_set WALK[] = {
 	{ "Warm stone",          { .90f, .85f, .72f, .58f, .35f, 0, -.05f } },
 	{ "Cool grey",           { .25f, 0, 0, 0, 0, .10f, 0 } },
 	{ "Dark stone",          { .50f, 0, 0, 0, 0, .03f, .30f } },
+	{ "Zan Europe pavers",   { 1, 0, 0, 0, 0, 0, 0 }, 101 },
+	{ "Zan Japan clean",     { 1, 0, 0, 0, 0, 0, 0 }, 102 },
+	{ "Zan USA concrete",    { 1, 0, 0, 0, 0, 0, 0 }, 103 },
+	{ "Zan Thailand tiles",  { 1, 0, 0, 0, 0, 0, 0 }, 104 },
+	{ "Zan UK slabs",        { 1, 0, 0, 0, 0, 0, 0 }, 105 },
+	{ "Zan Korea blocks",    { 1, 0, 0, 0, 0, 0, 0 }, 106 },
+	{ "Zan Russia worn",     { 1, 0, 0, 0, 0, 0, 0 }, 107 },
 };
 const style_set LEAF[] = {
 	{ "Original",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -262,14 +269,15 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	uint32_t levels = d.texture.levels;
 	if (levels == 0) { levels = 1; for (uint32_t m = std::max(d.texture.width, d.texture.height); m > 1; m >>= 1) ++levels; }
 	const uint32_t layers = std::max<uint32_t>(1, d.texture.depth_or_layers);
-	if (surf > 0 && surf <= zroad::SURF_N) { // พื้นผิวถนนของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
+	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
+	if (zs != nullptr) { // พื้นผิวของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
 		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
 		const uint32_t W = d.texture.width, H = d.texture.height;
 		std::vector<float> px;
 		for (uint32_t a = 0; a < layers; ++a) {
 			if (init[a * levels].data == nullptr) continue;
 			zroad::decode(static_cast<const uint8_t *>(init[a * levels].data), init[a * levels].row_pitch, W, H, zf, px);
-			zroad::make_surface(zroad::SURFS[surf - 1], W, H, px, amt, uint32_t(hash) ^ (a * 977));
+			zroad::make_surface(*zs, W, H, px, amt, uint32_t(hash) ^ (a * 977));
 			if (extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = extra > 0 ? px[i + c] * (1 - extra) : px[i + c] + (1 - px[i + c]) * -extra;
 			for (uint32_t m = 0; m < levels; ++m) {
 				subresource_data &s = init[a * levels + m];
@@ -331,6 +339,19 @@ void draw_world()
 	bool ch = ImGui::Checkbox("Restyle marked textures", &g_world);
 	ImGui::TextDisabled("%u textures marked. New looks show after you rejoin the server.", unsigned(g_marks.size()));
 	if (g_world) {
+		// ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ ในทีเดียว (ตรงกับชุดในโปรแกรม)
+		static const struct { const char *n; int road, walk, leaf, grass; } PACKS[] = {
+			{ "Custom", -1, -1, -1, -1 }, { "Japan", 7, 6, 1, 1 }, { "Europe", 6, 5, 2, 2 }, { "USA", 8, 7, 1, 1 }, { "Thailand", 9, 8, 1, 1 },
+			{ "UK", 10, 9, 2, 2 }, { "Korea", 11, 10, 1, 1 }, { "Russia", 12, 11, 3, 3 } };
+		int pk = 0;
+		for (int i = 1; i < int(sizeof(PACKS) / sizeof(PACKS[0])); ++i)
+			if (g_style[1] == PACKS[i].road && g_style[2] == PACKS[i].walk && g_style[3] == PACKS[i].leaf) pk = i;
+		const char *pn[8]; for (int i = 0; i < 8; ++i) pn[i] = PACKS[i].n;
+		ImGui::SetNextItemWidth(200);
+		if (ImGui::Combo("Country pack", &pk, pn, 8, -1) && pk > 0) {
+			g_style[1] = PACKS[pk].road; g_style[2] = PACKS[pk].walk; g_style[3] = PACKS[pk].leaf; g_style[4] = PACKS[pk].grass;
+			g_amount[1] = g_amount[2] = g_amount[3] = g_amount[4] = 1; ch = true;
+		}
 		int cnt[KIND_N] = {};
 		for (auto &m : g_marks) ++cnt[m.second];
 		for (int k = 1; k < KIND_N; ++k) {

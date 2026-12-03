@@ -21,6 +21,7 @@ struct surf {
 	float blotch;      // คราบ/ด่างใหญ่
 	float patch;       // รอยปะซ่อม (0 = ไม่มี)
 	float keep;        // เก็บรอยใหญ่ของถนนเดิม (0-1)
+	float joints = 0;  // เก็บร่องรอยต่อแผ่น/เส้นมืดของรูปเดิม (ทางเดิน: 1)
 };
 
 // แบบถนนของ Zan (ตั้งค่าเองจากลักษณะทั่วไปของถนนแต่ละที่ ไม่ได้คัดลอกจากม็อดไหน)
@@ -35,6 +36,19 @@ const surf SURFS[] = {
 	{ "Russia worn",       { .300f, .300f, .295f }, .38f, .55f, .14f, { .55f, .54f, .52f }, .30f, .55f, .65f },
 };
 constexpr int SURF_N = int(sizeof(SURFS) / sizeof(SURFS[0]));
+
+// ทางเดินของ Zan (คู่กับถนนแต่ละประเทศ) · เก็บร่องรอยต่อแผ่นของรูปเดิม เปลี่ยนเนื้อวัสดุและสี
+const surf WALKS[] = {
+	//  name                 base                  grain fine  stones stone              blotch patch keep joints
+	{ "Europe pavers",     { .460f, .460f, .470f }, .22f, .80f, .06f, { .62f, .62f, .63f }, .12f, .00f, .55f, 1 },
+	{ "Japan clean",       { .620f, .610f, .590f }, .10f, 1.0f, .02f, { .70f, .70f, .68f }, .06f, .00f, .50f, 1 },
+	{ "USA concrete",      { .600f, .580f, .540f }, .14f, .70f, .04f, { .70f, .68f, .64f }, .20f, .00f, .55f, 1 },
+	{ "Thailand tiles",    { .550f, .420f, .360f }, .20f, .70f, .05f, { .66f, .56f, .50f }, .28f, .20f, .60f, 1 },
+	{ "UK slabs",          { .500f, .490f, .470f }, .20f, .75f, .05f, { .62f, .61f, .58f }, .16f, .00f, .55f, 1 },
+	{ "Korea blocks",      { .520f, .500f, .500f }, .14f, .85f, .03f, { .64f, .62f, .62f }, .08f, .00f, .50f, 1 },
+	{ "Russia worn",       { .450f, .440f, .420f }, .30f, .60f, .10f, { .58f, .57f, .55f }, .30f, .45f, .65f, 1 },
+};
+constexpr int WALK_N = int(sizeof(WALKS) / sizeof(WALKS[0]));
 
 inline uint32_t hash2(uint32_t x, uint32_t y, uint32_t s)
 {
@@ -100,8 +114,9 @@ inline void make_surface(const surf &S, uint32_t w, uint32_t h, std::vector<floa
 			// รอยใหญ่ของถนนเดิม (คราบล้อ แสงเงาที่อบไว้)
 			const float ratio = std::min(1.6f, std::max(.55f, lowAt(u, v) / avg));
 			const float lay = 1 + (ratio - 1) * S.keep;
-			// เส้นจราจร/ทางม้าลาย: สว่างกว่าถนนเฉลี่ยมาก → ใช้ของเดิม
-			const float mk = sstep(avg * 1.55f + .05f, avg * 2.1f + .1f, L);
+			// เส้นจราจร/ทางม้าลาย: สว่างกว่าถนนเฉลี่ยมาก → ใช้ของเดิม · ทางเดิน: ร่องรอยต่อแผ่น (มืดกว่ารอบ ๆ มาก) → ใช้ของเดิม
+			const float lo = std::max(.01f, lowAt(u, v));
+			const float mk = std::max(sstep(avg * 1.55f + .05f, avg * 2.1f + .1f, L), S.joints * sstep(.22f, .42f, (lo - L) / lo));
 			const float k = lay * (1 + S.grain * g) * (1 + S.blotch * bl) * (1 - .22f * pz);
 			for (int c = 0; c < 3; ++c) {
 				float nc = S.base[c] * k;
