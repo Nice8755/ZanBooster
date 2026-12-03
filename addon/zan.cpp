@@ -47,8 +47,9 @@ struct tex_info {
 };
 
 // ชื่อในไฟล์ Zan_Tex.ini (ห้ามแปล ไฟล์เดิมของลูกค้าใช้ชื่อนี้) · ชื่อที่โชว์อยู่ใน KINDS_TH
-const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other" };
-const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ" };
+// 4.20.46 ต่อท้าย: เส้นเลน (8) ลูกศรแยกเลน (9) · ห้ามแทรกกลาง (ini เก็บเป็นเลข)
+const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -67,11 +68,12 @@ int kind_of(uint64_t hash)
 	if (m != g_marks.end()) return m->second;
 	auto a = g_auto.find(hash);
 	if (a == g_auto.end()) return 0;
-	if (a->second == 1) return g_autoRoad ? 1 : 0;
-	return g_autoTree ? a->second : 0;
+	if (a->second == 3 || a->second == 4) return g_autoTree ? a->second : 0;
+	return g_autoRoad ? a->second : 0; // ถนน ทางเดิน เส้นเลน ลูกศร
 }
 std::map<uint64_t, std::string> g_markInfo;
 uint64_t g_seq = 0;
+bool g_adv = false; // 4.20.46 ส่วนหารูป (ขั้นสูง) ซ่อนไว้ เปิดด้วย Advanced=1
 bool g_record = false;
 bool g_bigOnly = true;
 int g_show = 0, g_page = 0;
@@ -181,23 +183,37 @@ const style_set PLAIN[] = {
 	{ "อุ่นขึ้น",                { 1, .70f, .52f, .36f, .30f, 0, 0 } },
 	{ "เย็นขึ้น",               { .80f, 0, 0, 0, 0, .12f, 0 } },
 };
+// 4.20.46 สีเส้นเลน/ลูกศร: mix 2 = ทาสีใหม่ทั้งเส้น (สีที่เลือก x ความสว่างเดิม) ไม่เหลือขาว/ดำ
+const style_set LINE[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "เหลืองทอง",             { 1, 1.f, .78f, .10f, 2, 0, 0 } },
+	{ "ฟ้านีออน",              { 1, .10f, .75f, 1.f, 2, 0, 0 } },
+	{ "ชมพูนีออน",             { 1, 1.f, .28f, .78f, 2, 0, 0 } },
+	{ "เขียวมะนาว",            { 1, .55f, 1.f, .12f, 2, 0, 0 } },
+	{ "ส้ม",                   { 1, 1.f, .50f, .06f, 2, 0, 0 } },
+	{ "แดง",                   { 1, 1.f, .14f, .12f, 2, 0, 0 } },
+	{ "ม่วง",                  { 1, .65f, .28f, 1.f, 2, 0, 0 } },
+	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 } },
+};
+constexpr int LINE_CUSTOM = 8;
 struct kind_styles { const style_set *s; int n; };
 template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
-// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other
-const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN) };
+// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow
+const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN), ks(LINE), ks(LINE) };
+inline bool is_custom(int k, int style) { return ((k == 3 || k == 4) && style == LEAF_CUSTOM) || ((k == 8 || k == 9) && style == LINE_CUSTOM); }
 
-// ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ + หญ้า ในทีเดียว (ตรงกับชุดในโปรแกรม) · ต้นฉบับ = ทุกอย่างกลับเป็นของเกม
-const struct { const char *n; int road, walk, leaf, grass; } PACKS[] = {
-	{ "ต้นฉบับเกม", 0, 0, 0, 0 }, { "ญี่ปุ่น", 7, 6, 1, 1 }, { "ยุโรป", 6, 5, 2, 2 }, { "อเมริกา", 8, 7, 1, 1 }, { "ไทย", 9, 8, 1, 1 },
-	{ "อังกฤษ", 10, 9, 2, 2 }, { "เกาหลี", 11, 10, 1, 1 }, { "รัสเซีย", 12, 11, 3, 3 } };
+// ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ + หญ้า + 4.20.46 สีเส้นเลน/ลูกศร ในทีเดียว · ต้นฉบับ = ทุกอย่างกลับเป็นของเกม
+const struct { const char *n; int road, walk, leaf, grass, line, arrow; } PACKS[] = {
+	{ "ต้นฉบับเกม", 0, 0, 0, 0, 0, 0 }, { "ญี่ปุ่น", 7, 6, 1, 1, 5, 3 }, { "ยุโรป", 6, 5, 2, 2, 1, 2 }, { "อเมริกา", 8, 7, 1, 1, 1, 5 }, { "ไทย", 9, 8, 1, 1, 1, 2 },
+	{ "อังกฤษ", 10, 9, 2, 2, 1, 6 }, { "เกาหลี", 11, 10, 1, 1, 2, 1 }, { "รัสเซีย", 12, 11, 3, 3, 5, 1 } };
 constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
 bool g_world = false;
 int g_style[KIND_N] = {};
-float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1 };
+float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 float g_roadDark = 0;
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
-float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, {}, {}, {} }; // 4.20.43 สีที่หมุนวงล้อเลือก (ใบไม้ หญ้า)
+float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, {}, {}, {}, { .10f, .75f, 1.f }, { 1.f, .28f, .78f } }; // สีที่หมุนวงล้อเลือก (ใบไม้ หญ้า เส้นเลน ลูกศร)
 uint64_t g_colorDirty = 0; // เวลาที่หมุนวงล้อสีล่าสุด (0 = ไม่ได้หมุน)
 uint64_t g_changeAt = 0;   // 4.20.45 เวลาที่กดเปลี่ยนล่าสุด (โชว์หลอดโหลด)
 
@@ -207,7 +223,8 @@ inline float clamp01(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 look look_of(int k)
 {
 	look l = KSTY[k].s[g_style[k]].l;
-	if ((k == 3 || k == 4) && g_style[k] == LEAF_CUSTOM) {
+	if ((k == 8 || k == 9) && g_style[k] == LINE_CUSTOM) { l.tr = g_color[k][0]; l.tg = g_color[k][1]; l.tb = g_color[k][2]; }
+	else if ((k == 3 || k == 4) && g_style[k] == LEAF_CUSTOM) {
 		const float *c = g_color[k];
 		const float lc = .299f * c[0] + .587f * c[1] + .114f * c[2];
 		if (lc < .02f) { l.tr = l.tg = l.tb = .02f; } else { l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; }
@@ -221,7 +238,10 @@ void look_apply(const look &l, float amt, float extraDark, float &r, float &g, f
 	const float L = .299f * r + .587f * g + .114f * b;
 	const float s = 1 + (l.sat - 1) * amt;
 	r = L + (r - L) * s; g = L + (g - L) * s; b = L + (b - L) * s;
-	if (l.mix > 0) {
+	if (l.mix >= 2) { // ทาสีใหม่: สีที่เลือก x ความสว่างเดิม (เส้นขาว = สีเต็ม · คราบมืด = สีเข้ม)
+		const float k = std::min(1.f, L * 1.25f);
+		r += (l.tr * k - r) * amt; g += (l.tg * k - g) * amt; b += (l.tb * k - b) * amt;
+	} else if (l.mix > 0) {
 		const float tl = std::max(.0001f, .299f * l.tr + .587f * l.tg + .114f * l.tb), k = L / tl, m = l.mix * amt;
 		r += (l.tr * k - r) * m; g += (l.tg * k - g) * m; b += (l.tb * k - b) * m;
 	}
@@ -404,7 +424,7 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 		if (q->surf == 0) q->lut = g_lut[k];
 	}
 	uint64_t col = 0; // สีจากวงล้อ (5 บิตต่อช่อง) อยู่ในลายเซ็นด้วย → หมุนสีแล้วทำใหม่
-	if ((k == 3 || k == 4) && g_style[k] == LEAF_CUSTOM)
+	if (is_custom(k, g_style[k]))
 		col = uint64_t(lroundf(g_color[k][0] * 31)) << 10 | uint64_t(lroundf(g_color[k][1] * 31)) << 5 | uint64_t(lroundf(g_color[k][2] * 31));
 	return 1 | col << 1 | uint64_t(k) << 56 | uint64_t(g_style[k]) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(extra * 100) + 100) << 16;
 }
@@ -473,7 +493,7 @@ std::shared_ptr<const sub_bufs> cache_get(uint64_t key)
 
 void worker_main()
 {
-	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); // ไม่แย่ง CPU เกม
+	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); // ไม่แย่ง CPU เกม (4.20.46 ต่ำสุด เห็น CPU 100% ตอนเปลี่ยน)
 	for (;;) {
 		job j;
 		{
@@ -515,7 +535,7 @@ void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &
 {
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
 	if (g_stop || g_jobKeys.count(key) || g_cache.count(key)) return;
-	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(1u, std::min(3u, hc / 4)); for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
+	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(1u, std::min(2u, hc / 6)); for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
 	g_jobKeys.insert(key);
 	g_jobs.push_back({ key, g_styleGen.load(), o, q });
 	++g_jobsTotal;
@@ -687,7 +707,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	style_req q; uint64_t sig; bool hold;
 	{
 		std::lock_guard<std::mutex> lock(g_mtx);
-		const int autoKind = cat == 4 ? 1 : cat == 5 ? 3 : cat == 6 ? 4 : 0; // 4.20.43 ใบไม้/หญ้าทั้งเมืองด้วย
+		const int autoKind = cat == 4 ? 1 : cat == 5 ? 3 : cat == 6 ? 4 : cat == 7 ? 8 : cat == 9 ? 9 : cat == 8 ? 2 : 0; // 4.20.46 + เส้นเลน ลูกศร ทางเดิน/คอนกรีต/อิฐ
 		if (autoKind != 0) g_auto[hash] = autoKind;
 		sig = want_sig(hash, &q);
 		const bool big = d.texture.width >= 512 && d.texture.height >= 512;
@@ -844,7 +864,7 @@ void world_save()
 		snprintf(k, sizeof(k), "Amount%d", i); snprintf(v, sizeof(v), "%.2f", g_amount[i]); reshade::set_config_value(nullptr, "ZAN", k, v);
 	}
 	snprintf(v, sizeof(v), "%.2f", g_roadDark); reshade::set_config_value(nullptr, "ZAN", "RoadDark", v);
-	for (int i = 3; i <= 4; ++i) { char c[48]; snprintf(k, sizeof(k), "Color%d", i); snprintf(c, sizeof(c), "%.3f,%.3f,%.3f", g_color[i][0], g_color[i][1], g_color[i][2]); reshade::set_config_value(nullptr, "ZAN", k, c); }
+	for (int i : { 3, 4, 8, 9 }) { char c[48]; snprintf(k, sizeof(k), "Color%d", i); snprintf(c, sizeof(c), "%.3f,%.3f,%.3f", g_color[i][0], g_color[i][1], g_color[i][2]); reshade::set_config_value(nullptr, "ZAN", k, c); }
 }
 
 void world_load()
@@ -854,11 +874,12 @@ void world_load()
 	for (int i = 1; i < KIND_N; ++i) {
 		snprintf(k, sizeof(k), "Style%d", i); n = sizeof(v);
 		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_style[i] = std::max(0, std::min(atoi(v), KSTY[i].n - 1));
+		else if (i == 8 || i == 9) g_style[i] = i == 8 ? 1 : 2; // 4.20.46 ครั้งแรก: เส้นเลนเหลืองทอง ลูกศรฟ้า (ไม่ขาว/ดำ)
 		snprintf(k, sizeof(k), "Amount%d", i); n = sizeof(v);
 		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_amount[i] = clamp01(float(atof(v)));
 	}
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "RoadDark", v, &n)) g_roadDark = std::max(-.5f, std::min(float(atof(v)), .8f));
-	for (int i = 3; i <= 4; ++i) { float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && sscanf_s(v, "%f,%f,%f", &c[0], &c[1], &c[2]) == 3) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
+	for (int i : { 3, 4, 8, 9 }) { float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && sscanf_s(v, "%f,%f,%f", &c[0], &c[1], &c[2]) == 3) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
 	lut_build();
 }
 
@@ -932,28 +953,49 @@ void fancy_bar(float frac, bool done)
 	dl->AddText(tp, IM_COL32(255, 255, 255, 255), txt);
 }
 
-// เมนูแท็บ Zan ส่วนแต่งพื้นผิว (เรียกตอนถือ g_mtx)
+// 4.20.46 แถวปุ่มสี (เส้นเลน / ลูกศร): เดิม + สีสำเร็จรูป + สีที่เลือกเอง (กดแล้วมีวงล้อสี) · เรียกตอนถือ g_mtx
+bool color_row(const char *title, int k)
+{
+	bool ch = false;
+	ImGui::PushID(k);
+	ImGui::TextUnformatted(title);
+	if (pick_button("เดิม", g_style[k] == 0, 48)) { g_style[k] = 0; ch = true; }
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	for (int i = 1; i < KSTY[k].n; ++i) {
+		ImGui::SameLine();
+		ImGui::PushID(i);
+		const bool cust = i == LINE_CUSTOM;
+		const look &l = KSTY[k].s[i].l;
+		const ImVec4 c = cust ? ImVec4(g_color[k][0], g_color[k][1], g_color[k][2], 1) : ImVec4(l.tr, l.tg, l.tb, 1);
+		if (ImGui::ColorButton(KSTY[k].s[i].name, c, ImGuiColorEditFlags_NoAlpha, ImVec2(cust ? 40.f : 26.f, 22))) {
+			g_style[k] = i; if (g_amount[k] <= 0) g_amount[k] = 1; ch = true;
+			if (cust) ImGui::OpenPopup("wheel");
+		}
+		const ImVec2 a = ImGui::GetItemRectMin(), z = ImGui::GetItemRectMax();
+		if (cust) { const ImVec2 ts = ImGui::CalcTextSize("+"); dl->AddText(ImVec2((a.x + z.x - ts.x) * .5f, (a.y + z.y - ts.y) * .5f), IM_COL32(255, 255, 255, 230), "+"); }
+		if (g_style[k] == i) dl->AddRect(ImVec2(a.x - 2, a.y - 2), ImVec2(z.x + 2, z.y + 2), IM_COL32(255, 215, 90, 255), 4.f, 0, 2.f);
+		if (cust && ImGui::BeginPopup("wheel")) {
+			ImGui::TextUnformatted("หมุนวงล้อเลือกสี");
+			ImGui::SetNextItemWidth(200);
+			if (ImGui::ColorPicker3("##w", g_color[k], ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha)) {
+				g_style[k] = LINE_CUSTOM; g_colorDirty = GetTickCount64();
+			}
+			ImGui::EndPopup();
+		}
+		ImGui::PopID();
+	}
+	ImGui::PopID();
+	return ch;
+}
+
+// เมนูแท็บ Zan ส่วนแต่งพื้นผิว (เรียกตอนถือ g_mtx) · 4.20.46 ไม่มีตัวเลข/เรื่องรูป มีแค่ปุ่ม + หลอดโหลด
 void draw_world()
 {
 	ImGui::SeparatorText("เปลี่ยนถนน / ทางเดิน / ต้นไม้");
 	bool ch = ImGui::Checkbox("เปิดใช้", &g_world);
-	ImGui::SameLine();
-	ImGui::TextDisabled("กดเปลี่ยนแล้วเห็นในเกมทันที");
 
-	int cnt[KIND_N] = {}, autoCnt[KIND_N] = {};
-	for (auto &m : g_marks) ++cnt[m.second];
-	int autoN = 0;
-	for (auto &a : g_auto) if (!g_marks.count(a.first)) { ++autoN; if (a.second > 0 && a.second < KIND_N) ++autoCnt[a.second]; }
 	if (g_world) {
-		if (ImGui::Checkbox("ถนนทั้งเมือง (ตัวเสริมหาถนนให้เอง ไม่ต้องจด)", &g_autoRoad)) {
-			reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0");
-			ch = true;
-		}
-		if (ImGui::Checkbox("ใบไม้ / หญ้าทั้งเมือง", &g_autoTree)) {
-			reshade::set_config_value(nullptr, "ZAN", "AutoTree", g_autoTree ? "1" : "0");
-			ch = true;
-		}
-		// ชุดประเทศ: ปุ่มเดียวเปลี่ยนทั้งถนน ทางเดิน ใบไม้ หญ้า
+		// ชุดประเทศ: ปุ่มเดียวเปลี่ยนทั้งถนน ทางเดิน ใบไม้ หญ้า สีเส้นเลน ลูกศร
 		ImGui::TextUnformatted("เลือกประเทศ");
 		int pk = -1;
 		for (int i = 0; i < PACK_N; ++i)
@@ -965,47 +1007,17 @@ void draw_world()
 			ImGui::PushID(i);
 			if (pick_button(PACKS[i].n, pk == i, bw)) {
 				g_style[1] = PACKS[i].road; g_style[2] = PACKS[i].walk; g_style[3] = PACKS[i].leaf; g_style[4] = PACKS[i].grass;
-				g_amount[1] = g_amount[2] = g_amount[3] = g_amount[4] = 1; ch = true;
+				g_style[8] = PACKS[i].line; g_style[9] = PACKS[i].arrow;
+				g_amount[1] = g_amount[2] = g_amount[3] = g_amount[4] = g_amount[8] = g_amount[9] = 1; ch = true;
 			}
 			ImGui::PopID();
-		}
-		if (pk < 0) ImGui::TextDisabled("ตอนนี้ใช้แบบที่ปรับเอง");
-
-		if (ImGui::CollapsingHeader("ปรับเองทีละอย่าง", 0)) {
-			for (int k = 1; k < KIND_N; ++k) {
-				if (cnt[k] == 0 && autoCnt[k] == 0 && k != 1 && k != 2 && k != 3 && k != 4) continue;
-				ImGui::PushID(k);
-				const char *items[16]; const int n = std::min(KSTY[k].n, 16);
-				for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
-				char label[96];
-				snprintf(label, sizeof(label), "%s", KINDS_TH[k]); // 4.20.45 ไม่โชว์จำนวนรูป
-				ImGui::SetNextItemWidth(220);
-				ch |= ImGui::Combo(label, &g_style[k], items, n, -1);
-				if (g_style[k] > 0) {
-					ImGui::SetNextItemWidth(220);
-					ch |= ImGui::SliderFloat("ความแรง", &g_amount[k], 0.f, 1.f, "%.2f", 0);
-					if (k == 1) { ImGui::SetNextItemWidth(220); ch |= ImGui::SliderFloat("ความเข้มของถนน", &g_roadDark, -.5f, .8f, "%.2f", 0); }
-				}
-				if (k == 3 || k == 4) { // 4.20.43 หมุนวงล้อเลือกสีได้ทุกสี (แตะวงล้อ = ใช้สีที่เลือกเอง)
-					ImGui::TextDisabled("หมุนวงล้อเลือกสี%sได้ทุกสี", KINDS_TH[k]);
-					ImGui::SetNextItemWidth(200);
-					if (ImGui::ColorPicker3("##col", g_color[k], ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha)) {
-						if (g_style[k] != LEAF_CUSTOM) { g_style[k] = LEAF_CUSTOM; if (g_amount[k] <= 0) g_amount[k] = 1; }
-						g_colorDirty = GetTickCount64();
-					}
-				}
-				ImGui::PopID();
-			}
 		}
 	}
 	// หมุนสีอยู่ = รอให้หยุดหมุนแป๊บนึงค่อยเปลี่ยนในเกม (ไม่ทำใหม่ทุกเฟรมที่ลาก)
 	if (g_colorDirty != 0 && GetTickCount64() - g_colorDirty > 250) { g_colorDirty = 0; ch = true; }
 
-	const int marked = cnt[1] + cnt[2] + cnt[3] + cnt[4] + cnt[5] + cnt[6] + cnt[7];
-	// 4.20.45 สถานะ = หลอดโหลดมีอนิเมชัน (ไม่โชว์จำนวนรูป)
-	if (!g_world) {
-		ImGui::TextDisabled("ปิดอยู่ = ทุกอย่างเป็นของเกมเดิม");
-	} else {
+	// หลอดโหลด อยู่ใต้ปุ่มประเทศ (ไม่โชว์จำนวน)
+	if (g_world) {
 		const int total = g_jobsTotal.load(), left = g_jobsLeft.load() + std::max(0, g_jobsBusy.load());
 		const bool busy = left > 0 || ((g_scan || g_doneGen != g_gen) && GetTickCount64() - g_changeAt < 20000); // แค่โหลดรูปใหม่ตอนขับ ไม่ต้องโชว์หลอด
 		static double doneAt = -10; static bool showing = false;
@@ -1019,9 +1031,40 @@ void draw_world()
 			fancy_bar(1.f, true); // เสร็จ: หลอดเต็มสีเขียวแป๊บนึงแล้วหายไป
 			g_jobsTotal = 0;
 		} else {
-			g_jobsTotal = 0;
-			showing = false;
-			if (marked == 0 && autoN == 0) ImGui::TextDisabled("ขับไปรอบ ๆ สักพัก ตัวเสริมจะเปลี่ยนให้เอง");
+			g_jobsTotal = 0; showing = false;
+		}
+
+		ch |= color_row("สีเส้นเลน", 8);
+		ch |= color_row("สีลูกศรแยกเลน", 9);
+
+		if (ImGui::CollapsingHeader("ปรับเองทีละอย่าง", 0)) {
+			if (ImGui::Checkbox("ถนนทั้งเมือง (หาให้เอง)", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
+			ImGui::SameLine();
+			if (ImGui::Checkbox("ใบไม้ / หญ้าทั้งเมือง", &g_autoTree)) { reshade::set_config_value(nullptr, "ZAN", "AutoTree", g_autoTree ? "1" : "0"); ch = true; }
+			int cnt[KIND_N] = {};
+			for (auto &m : g_marks) ++cnt[m.second];
+			for (int k = 1; k < KIND_N; ++k) {
+				if (k == 8 || k == 9 || (k > 4 && cnt[k] == 0)) continue; // เส้นเลน/ลูกศร มีปุ่มสีด้านบนแล้ว
+				ImGui::PushID(k);
+				const char *items[16]; const int n = std::min(KSTY[k].n, 16);
+				for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
+				ImGui::SetNextItemWidth(220);
+				ch |= ImGui::Combo(KINDS_TH[k], &g_style[k], items, n, -1);
+				if (g_style[k] > 0) {
+					ImGui::SetNextItemWidth(220);
+					ch |= ImGui::SliderFloat("ความแรง", &g_amount[k], 0.f, 1.f, "%.2f", 0);
+					if (k == 1) { ImGui::SetNextItemWidth(220); ch |= ImGui::SliderFloat("ความเข้มของถนน", &g_roadDark, -.5f, .8f, "%.2f", 0); }
+				}
+				if (k == 3 || k == 4) { // หมุนวงล้อเลือกสีได้ทุกสี (แตะวงล้อ = ใช้สีที่เลือกเอง)
+					ImGui::TextDisabled("หมุนวงล้อเลือกสี%sได้ทุกสี", KINDS_TH[k]);
+					ImGui::SetNextItemWidth(200);
+					if (ImGui::ColorPicker3("##col", g_color[k], ImGuiColorEditFlags_PickerHueWheel | ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoAlpha)) {
+						if (g_style[k] != LEAF_CUSTOM) { g_style[k] = LEAF_CUSTOM; if (g_amount[k] <= 0) g_amount[k] = 1; }
+						g_colorDirty = GetTickCount64();
+					}
+				}
+				ImGui::PopID();
+			}
 		}
 	}
 	if (ch) changed();
@@ -1030,6 +1073,56 @@ void draw_world()
 
 // เดาชนิดรูปจากสีเฉลี่ย (สุ่มอ่าน 256 จุด) ให้หารูปถนนในรายการง่ายขึ้น
 // 4.20.41 คืน 4 = น่าจะเป็นยางมะตอย (ถนนทั้งเมืองเปลี่ยนให้เอง): เทาเข้ม ไม่มีสี ลายสม่ำเสมอ รูปใหญ่
+// 4.20.46 เส้นเลน (คืน 7) / ลูกศร (คืน 9): รูปโปร่งใส ส่วนทึบเป็นขาว/เหลือง ขอบคม (ควัน/เมฆโปร่งแบบนุ่ม ไม่นับ)
+// รูปยาว (ยาวกว่ากว้าง 2 เท่าขึ้นไป) = เส้น · รูปเกือบจัตุรัส = ลูกศร/ตัวหนังสือบนถนน
+int marking_guess(const resource_desc &d, const subresource_data &s, tkind t)
+{
+	const uint32_t W = d.texture.width, H = d.texture.height;
+	if (W < 64 || H < 64 || s.data == nullptr) return 0;
+	const uint8_t *p = static_cast<const uint8_t *>(s.data);
+	const bool bc = t == tkind::bc1 || t == tkind::bc23;
+	const bool bc3 = d.texture.format >= format::bc3_typeless && d.texture.format <= format::bc3_unorm_srgb;
+	const uint32_t cw = bc ? (W + 3) / 4 : W, ch = bc ? (H + 3) / 4 : H;
+	int tot = 0, opq = 0, soft = 0; double r = 0, g = 0, b = 0;
+	for (int i = 0; i < 24; ++i)
+		for (int j = 0; j < 24; ++j) {
+			const uint32_t x = (cw * (2 * j + 1)) / 48, y = (ch * (2 * i + 1)) / 48;
+			float px[16][4]; int np = 16;
+			if (bc) {
+				const uint8_t *blk = p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16);
+				zroad::bc_decode_color(blk + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, px);
+				if (t == tkind::bc23) {
+					if (bc3) {
+						const float a0 = blk[0] / 255.f, a1 = blk[1] / 255.f; float pal[8] = { a0, a1 };
+						if (blk[0] > blk[1]) for (int k = 1; k <= 6; ++k) pal[k + 1] = ((7 - k) * a0 + k * a1) / 7;
+						else { for (int k = 1; k <= 4; ++k) pal[k + 1] = ((5 - k) * a0 + k * a1) / 5; pal[6] = 0; pal[7] = 1; }
+						uint64_t bits = 0; for (int k = 0; k < 6; ++k) bits |= uint64_t(blk[2 + k]) << (8 * k);
+						for (int q = 0; q < 16; ++q) px[q][3] = pal[(bits >> (3 * q)) & 7];
+					} else {
+						for (int q = 0; q < 16; ++q) px[q][3] = ((blk[q / 2] >> ((q & 1) * 4)) & 15) / 15.f;
+					}
+				}
+			} else {
+				np = 1;
+				const uint8_t *q = p + size_t(y) * s.row_pitch + size_t(x) * 4; const bool bg = t == tkind::bgra;
+				px[0][0] = q[bg ? 2 : 0] / 255.f; px[0][1] = q[1] / 255.f; px[0][2] = q[bg ? 0 : 2] / 255.f; px[0][3] = q[3] / 255.f;
+			}
+			for (int q = 0; q < np; ++q) {
+				++tot;
+				const float a = px[q][3];
+				if (a > .85f) { ++opq; r += px[q][0]; g += px[q][1]; b += px[q][2]; }
+				else if (a > .15f) ++soft;
+			}
+		}
+	if (tot == 0 || opq < tot * .03 || opq > tot * .75 || soft > tot * .2) return 0;
+	r /= opq; g /= opq; b /= opq;
+	const double L = (r + g + b) / 3, sat = std::max({ r, g, b }) - std::min({ r, g, b });
+	const bool white = sat < .12 && L > .5;
+	const bool yellow = r > .5 && g > .38 && b < r - .2 && r - g < .3;
+	if (!white && !yellow) return 0;
+	return float(std::max(W, H)) / float(std::min(W, H)) >= 2.f ? 7 : 9;
+}
+
 int tex_guess(const resource_desc &d, const subresource_data &s)
 {
 	const tkind t = tex_kind(d.texture.format);
@@ -1063,6 +1156,7 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 		}
 	r /= n; g /= n; b /= n; sat /= n;
 	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return 3;
+	if (alpha) { const int mk = marking_guess(d, s, t); if (mk != 0) return mk; } // 4.20.46 เส้นเลน / ลูกศร
 	const double L = (r + g + b) / 3;
 	const double sd = std::sqrt(std::max(0.0, lsq / n - (lsum / n) * (lsum / n)));
 	double rs = 0, rq = 0;
@@ -1082,6 +1176,11 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 	};
 	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
 	if (sat < .08 && L > .05 && L < .48 && sd < .28 && regSd < .07 && W >= 256 && H >= 256 && bc && !alpha && seam(true) && seam(false)) return 4;
+	// 4.20.46 คอนกรีตกลางถนน/ทางเดิน (เทาสว่างกว่ายางมะตอย) + อิฐแดงตรงแยก → แบบทางเดินของประเทศ
+	if (bc && !alpha && W >= 256 && H >= 256 && regSd < .08 && sd < .30) {
+		const bool grey = sat < .08 && L >= .48 && L < .62, brick = W >= 512 && H >= 512 && r > g + .04 && r > b + .06 && L > .2 && L < .55;
+		if ((grey || brick) && seam(true) && seam(false)) return 8;
+	}
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	// 4.20.45 ใบไม้: รวมปาล์ม/ใบเขียวอมเหลือง (เขียวพอ ๆ กับแดง) ที่มีจุดโปร่งใส · หญ้า: เขียวชัด ทึบ
 	if (alpha && g > b + .04 && g >= r - .03 && sat > .06 && L < .7 && W >= 128 && H >= 128) return 5;
@@ -1153,7 +1252,7 @@ void draw_overlay(effect_runtime *rt)
 	ImGui::TextUnformatted("Zan  |  Zan Booster Premium");
 	draw_world();
 	ImGui::Spacing();
-	if (!ImGui::CollapsingHeader("ขั้นสูง: แก้จุดที่เปลี่ยนผิด", 0)) return; // 4.20.45 ซ่อนเรื่องรูปไว้ เปิดเมื่ออยากแก้เท่านั้น
+	if (!g_adv || !ImGui::CollapsingHeader("ขั้นสูง: แก้จุดที่เปลี่ยนผิด", 0)) return; // 4.20.46 ซ่อนหมด (เปิดได้ด้วย ReShade.ini [ZAN] Advanced=1)
 
 	if (ImGui::Checkbox("แสดงรูปในเกม", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
@@ -1182,7 +1281,7 @@ void draw_overlay(effect_runtime *rt)
 		const tex_info &t = e.second;
 		if (g_bigOnly && (t.w < 512 || t.h < 512)) continue;
 		const bool marked = g_marks.count(t.hash) != 0;
-		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1 && t.cat != 4) || (g_show == 4 && t.cat != 2 && t.cat != 5 && t.cat != 6) || (g_show == 5 && !g_auto.count(t.hash))) continue;
+		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1 && t.cat != 4 && t.cat != 8) || (g_show == 4 && t.cat != 2 && t.cat != 5 && t.cat != 6) || (g_show == 5 && !g_auto.count(t.hash))) continue;
 		list.emplace_back(t.seq, e.first);
 	}
 	std::sort(list.rbegin(), list.rend());
@@ -1261,7 +1360,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		marks_load();
 		world_load();
-		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = v[0] == '1'; }
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Advanced", v, &n)) g_adv = v[0] == '1'; }
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoTree", v, &n)) g_autoTree = v[0] != '0'; }
 		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); }
