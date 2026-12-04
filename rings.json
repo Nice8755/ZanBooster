@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.68",
-    "sha256": "d093c436c1fec967d44c1cf65a0d1a63b2e12561705fdf6152f0d56124dc8f1e",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b8b64f823972473f9cdab1f96b9d16e16a799069/ZanBooster.exe",
-    "notes": "ถนนเปียกเงาทั้งเส้น หิมะทั้งเมือง ใบไม้ร่วง เมฆสีใหม่ ไฟหน้าต่างตึก ภาพคม HD ใบไม้/หญ้า พรีเซ็ต Zan เพิ่ม 3 โทนคมชัด"
+    "version": "4.20.69",
+    "sha256": "478454423f512c11d14edc83a6604dd79954fd416bde95fdb315133d5abac419",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/69da092f059b112b4762df579151413b4f8d7a94/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan หน้าใหม่ แยกแท็บตามหมวด ใช้ง่ายขึ้น หลอดโหลดใหม่"
   },
   "vip": {
     "version": "4.20.65",
