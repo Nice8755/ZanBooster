@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.71",
-    "sha256": "2827c0ff8f5b6d127964a108e7e7a462ccd1cad4bb1d43a88b263fd57509cad0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c6f6dc85ce4a4969cb897750506033e3f9e2778a/ZanBooster.exe",
-    "notes": "ตั้งตัวเสริม Zan จากโปรแกรมได้ (ชุดประเทศ บรรยากาศ ถนนเปียกเงา HD) · การ์ดคริสต์มาสในเกม · ภาพตัวอย่างพรีเซ็ต Hollywood / Vivid HDR / City Night"
+    "version": "4.20.72",
+    "sha256": "88349f593634800515c7d5437702a14df34bd4e804c3f8c06b57a9929275ea0e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/28638493e97d20a9ad7425dfa8701e15aeda0463/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: กดเลือกชุด/แบบในเกมแล้วเปิดใช้ให้เอง · ถนนที่หาเจอเองเปลี่ยนได้ทุกเครื่อง · เมนูบอกเมื่อยังไม่เจอรูปให้เปลี่ยน"
   },
   "vip": {
     "version": "4.20.71",
