@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: เมฆไม่เป็นกรอบ ถนน/ใบไม้เปลี่ยนครบขึ้น"
   },
   "vip": {
-    "version": "4.20.61",
-    "sha256": "cc0e4a5be8876e49ac585a5defb87ca8aad21fa3dd28efdcaa7848bce75b4b7f",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/84c4d3f1f7996acd72d5e514566adcc9e61c5443/ZanBooster.exe",
-    "notes": "แก้ตัวหนังสือไทยใน ReShade ขึ้นเป็น ? + ถนน/ต้นไม้ไม่เปลี่ยนเมื่อเปิดระหว่างเล่น + จำสีใบไม้/หญ้าที่เลือกเอง"
+    "version": "4.20.62",
+    "sha256": "4436feaf84e51734b638e985572de6c49cbaed0cae89de3f2666a65d453245c0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/cd51d8e1ee4b8267ce189c7e2a6d4043c58c0aa5/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เมฆไม่เป็นกรอบแล้ว ถนนและใบไม้เปลี่ยนครบขึ้น (รวมปาล์ม/ใบอมเหลือง)"
   }
 }
