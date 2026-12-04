@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.63",
-    "sha256": "6f343762f8f553f80ccb9a401c4361bf5864f08aa4af8a1b591b5f88b2b74bed",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4356641c6228528044d32aa969ce9d72f4fe7c53/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เมฆ 4 แบบ ทางช้างเผือก กาแล็กซี่ ดวงจันทร์ สีรถ"
+    "version": "4.20.64",
+    "sha256": "d7758430e06fe0235064713fa0ecbba7c6d860d6529840df4e2470f42326885d",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/08575f5df72ccaee881f2a31bddbf34495ba5ae1/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ออโรร่าบนท้องฟ้าจริงของเกม · เปลี่ยนสีสายฟ้า"
   },
   "vip": {
     "version": "4.20.62",
