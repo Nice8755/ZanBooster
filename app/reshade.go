@@ -336,6 +336,7 @@ func (a *app) reshadeRemove(dir string) reshadeState {
 		os.Remove(dst + ".zanbak")
 	}
 	zanThaiFontUndo(plugins) // คืนฟอนต์เดิมของ ReShade
+	zanThemeUndo(plugins)    // คืนธีมเดิมของ ReShade
 	os.Remove(filepath.Join(plugins, "ReShade.zanver"))
 	os.Remove(filepath.Join(plugins, "ReShade.zankind"))
 	os.Remove(zanAddonPath(plugins)) // ถอด ReShade = ถอดตัวเสริม Zan ด้วย
@@ -956,6 +957,7 @@ func (a *app) zanWatch(dir string) {
 					// 4.20.61 ฟอนต์ไทยเช็กทุกครั้งที่เกมปิดอยู่ (เดิมเช็กแค่ตอนเกมเพิ่งปิด ติดตั้ง ReShade ใหม่แล้วเปิดเกมเลย = ตัวไทยเป็น ?)
 					if !run && zanInstalled(plugins) {
 						zanThaiFont(plugins)
+						zanTheme(plugins) // 4.20.70 หน้าตา ReShade เข้ากับตัวเสริม Zan
 					}
 				}
 				rsMu.Unlock()
