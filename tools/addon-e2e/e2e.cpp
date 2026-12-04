@@ -97,6 +97,18 @@ int main(int argc, char **argv)
 				double a[2][3] = {};
 				for (UINT y = 0; y < 256; ++y)
 					for (UINT x = 0; x < 512; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[x >= 256][c] += p[c]; }
+				if (f + 1 == frames) { // ภาพสุดท้าย → shot.bmp (ให้ดูเทียบกัน)
+					FILE *bf = fopen("shot.bmp", "wb");
+					if (bf) {
+						const uint32_t W = 512, H = 256, rs = W * 3, sz = 54 + rs * H;
+						uint8_t h[54] = { 'B', 'M' };
+						memcpy(h + 2, &sz, 4); h[10] = 54; h[14] = 40; memcpy(h + 18, &W, 4); memcpy(h + 22, &H, 4); h[26] = 1; h[28] = 24;
+						fwrite(h, 1, 54, bf);
+						std::vector<uint8_t> row(rs);
+						for (int y = H - 1; y >= 0; --y) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch; for (uint32_t x = 0; x < W; ++x) { row[x * 3] = p[x * 4 + 2]; row[x * 3 + 1] = p[x * 4 + 1]; row[x * 3 + 2] = p[x * 4]; } fwrite(row.data(), 1, rs, bf); }
+						fclose(bf);
+					}
+				}
 				ctx->Unmap(st, 0);
 				const double n = 256.0 * 256;
 				printf("E2E frame %d road %.1f %.1f %.1f leaf %.1f %.1f %.1f\n", f + 1, a[0][0] / n, a[0][1] / n, a[0][2] / n, a[1][0] / n, a[1][1] / n, a[1][2] / n);

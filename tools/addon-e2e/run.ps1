@@ -34,6 +34,9 @@ foreach ($c in $cases) {
   if (Test-Path (Join-Path $d 'ReShade.log')) { '--- ReShade.log (addon lines)'; Select-String -Path (Join-Path $d 'ReShade.log') -Pattern 'add-on|Zan|ERROR|Skipping' | Select-Object -First 20 | ForEach-Object { $_.Line } }
 }
 
+# screenshots -> base64 jpg lines in the log (artifacts are not reachable from the cloud session)
+python -m pip install -q pillow 2>$null
+foreach ($c in $cases) { $f = Join-Path (Join-Path $work $c.name) 'shot.bmp'; if (Test-Path $f) { python -c "import sys,io,base64; from PIL import Image; b=io.BytesIO(); Image.open(sys.argv[1]).save(b,'JPEG',quality=88); s=base64.b64encode(b.getvalue()).decode(); [print('IMG',sys.argv[2],i,s[i:i+3000]) for i in range(0,len(s),3000)]" $f $c.name } }
 # pass/fail: last frame of each run
 $last = @{}
 foreach ($c in $cases) { $l = Get-Content (Join-Path (Join-Path $work $c.name) 'out.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -like 'E2E frame*' } | Select-Object -Last 1; $last[$c.name] = ($l -replace '^E2E frame \d+ ', '') }
