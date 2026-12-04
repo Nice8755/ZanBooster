@@ -849,6 +849,8 @@ std::shared_mutex g_psMtx;
 std::unordered_map<uint64_t, std::vector<uint64_t>> g_psSeen; // ตัววาด -> รูปถนนที่เคยวาด (ไม่ซ้ำ)
 std::unordered_set<uint64_t> g_psOk;                          // ตัววาดที่วาดถนนมาแล้วหลายรูป = ตัววาดพื้น
 constexpr size_t PS_NEED = 2; // 4.20.53 เคยวาดยางมะตอยต่างกัน 2 รูป = ตัววาดพื้น
+std::unordered_set<uint64_t> g_psStrong; // 4.20.72 ตัววาดที่วาดยางมะตอยต่างกัน ≥ 6 รูป = ตัววาดพื้นแน่ ๆ (ใช้จดอัตโนมัติ ถือ g_psMtx)
+std::unordered_map<uint64_t, std::vector<uint64_t>> g_psWide;
 std::unordered_map<uint64_t, uint64_t> g_roadView; // มุมมองของเกมที่เป็นยางมะตอย -> รหัสรูป (ถือ g_repMtx)
 std::atomic<int> g_roadN{ 0 };
 
@@ -859,6 +861,15 @@ thread_local uint32_t t_rtN = 0;
 std::atomic<bool> g_rtSeen{ false };
 std::atomic<uint32_t> g_gatePass{ 0 }, g_gateBlock{ 0 }; // 4.20.72 นับว่าตัวกั้นปล่อยผ่าน/กันไว้กี่ครั้ง
 std::atomic<bool> g_gateOff{ false };
+// 4.20.72 จดอัตโนมัติ: รูปที่เดาว่าเป็นถนน/ทางเดิน/ความเงา เก็บหลักฐานว่าเกมวาดมันยังไง
+//   ground = ตอนวาดพื้น (G-buffer หลายจอ) ด้วยตัววาดที่เคยวาดยางมะตอยหลายรูป · single = ตอนวาดจอเดียว (ท้องฟ้า เมฆ ควัน)
+//   พอหลักฐานพอ → จดเป็นถนนเอง / จดว่า "ไม่ใช่" เอง (เก็บใน Zan_Tex.ini เหมือนจดด้วยมือ) → แม่นขึ้นเรื่อย ๆ ทุกครั้งที่เล่น
+struct ev_t { uint64_t hash = 0; int kind = 0; std::atomic<uint32_t> ground{ 0 }, other{ 0 }, single{ 0 }; };
+std::unordered_map<uint64_t, std::shared_ptr<ev_t>> g_evView; // มุมมองของเกม -> หลักฐาน (ถือ g_repMtx)
+std::unordered_map<uint64_t, std::shared_ptr<ev_t>> g_evHash; // รหัสรูป -> หลักฐาน (ถือ g_mtx)
+std::atomic<int> g_evN{ 0 };
+bool g_autoMark = true; // ini AutoMark
+int g_autoRoadN = 0, g_autoNoN = 0; // จดเองไปแล้วในรอบนี้
 void on_bind_rts(command_list *cmd, uint32_t count, const resource_view *rtvs, resource_view)
 {
 	uint32_t n = 0;
@@ -876,7 +887,7 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
 	thread_local std::vector<uint64_t> learn; // ยางมะตอยที่ตัววาดนี้วาด
@@ -888,6 +899,18 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
 			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
+			if (!g_evView.empty() && t_rtCmd == cmd) {
+				auto ev = g_evView.find(v[i].handle);
+				if (ev != g_evView.end()) {
+					ev_t &e = *ev->second;
+					if (t_rtN <= 1) e.single.fetch_add(1, std::memory_order_relaxed);
+					else {
+						bool roadPs = false;
+						if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); roadPs = g_psStrong.count(ps) != 0; }
+						(roadPs ? e.ground : e.other).fetch_add(1, std::memory_order_relaxed);
+					}
+				}
+			}
 			auto it = g_viewRep.find(v[i].handle);
 			if (it == g_viewRep.end()) continue;
 			if (it->second.gate && g_rtSeen.load(std::memory_order_relaxed) && !g_gateOff.load(std::memory_order_relaxed)) {
@@ -901,8 +924,14 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			tmp[i] = it->second.v;
 		}
 	}
-	bool known = true;
-	if (!learn.empty()) { std::shared_lock<std::shared_mutex> l2(g_psMtx); known = g_psOk.count(ps) != 0; }
+	bool known = true, strong = true;
+	if (!learn.empty()) { std::shared_lock<std::shared_mutex> l2(g_psMtx); known = g_psOk.count(ps) != 0; strong = g_psStrong.count(ps) != 0; }
+	if (!strong) {
+		std::unique_lock<std::shared_mutex> l2(g_psMtx);
+		auto &seen = g_psWide[ps];
+		for (uint64_t h : learn) if (seen.size() < 6 && std::find(seen.begin(), seen.end(), h) == seen.end()) seen.push_back(h);
+		if (seen.size() >= 6) { g_psStrong.insert(ps); g_psWide.erase(ps); }
+	}
 	if (!known) {
 		std::unique_lock<std::shared_mutex> l2(g_psMtx);
 		if (g_psOk.count(ps) == 0) {
@@ -921,11 +950,45 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 // ทุกเฟรม: ถ้าแบบเปลี่ยน ไล่ทำรูปใหม่ทีละนิด (ไม่เกิน ~6 ms ต่อเฟรม เกมไม่กระตุก)
 uint64_t g_overlayTick = 0, g_seenTick = 0; // ปิดเมนู ReShade แล้ว เลิกโชว์สีชมพูเอง
 
+void marks_save();
+// 4.20.72 จดอัตโนมัติ (เรียกตอนถือ g_mtx ทุกเฟรม ทำงานจริงทุก ~3 วิ)
+//   ถนน: วาดตอนวาดพื้นด้วยตัววาดพื้น ≥ 24 ครั้ง ไม่เคยวาดจอเดียว และวาดด้วยตัววาดอื่นไม่เกิน 1/4 (ตัววาดคน/รถไม่ใช่ตัววาดพื้น)
+//   ไม่ใช่: วาดจอเดียว ≥ 24 ครั้ง ไม่เคยวาดตอนวาดพื้น (เมฆ ท้องฟ้า ควัน ที่หน้าตาคล้ายถนน)
+void auto_mark_tick()
+{
+	static uint64_t last = 0;
+	const uint64_t now = GetTickCount64();
+	if (!g_autoMark || g_evHash.empty() || now - last < 3000) return;
+	last = now;
+	bool any = false;
+	for (auto it = g_evHash.begin(); it != g_evHash.end();) {
+		ev_t &e = *it->second;
+		const uint32_t gr = e.ground.load(), ot = e.other.load(), si = e.single.load();
+		int mark = -1;
+		if (gr >= 24 && si == 0 && ot * 4 <= gr) mark = e.kind;
+		else if (si >= 24 && gr == 0 && ot == 0) mark = 0;
+		if (mark < 0 || listed(e.hash)) { ++it; continue; }
+		g_marks[e.hash] = mark;
+		g_markInfo[e.hash] = mark > 0 ? "auto" : "auto-no";
+		if (mark > 0) ++g_autoRoadN; else ++g_autoNoN;
+		if (mark > 0) for (auto &oe : g_orig) if (oe.second->hash == e.hash && oe.second->gate) { // จดแล้ว = ไม่ต้องกั้นอีก สลับทุกครั้งที่เกมวาด
+			oe.second->gate = false;
+			std::unique_lock<std::shared_mutex> l2(g_repMtx);
+			for (auto &rv : oe.second->repViews) { auto r = g_viewRep.find(rv.first); if (r != g_viewRep.end()) r->second.gate = false; }
+		}
+		any = true;
+		{ std::unique_lock<std::shared_mutex> l2(g_repMtx); for (auto v = g_evView.begin(); v != g_evView.end();) { if (v->second.get() == &e) v = g_evView.erase(v); else ++v; } g_evN = int(g_evView.size()); }
+		it = g_evHash.erase(it);
+	}
+	if (any) { marks_save(); ++g_gen; }
+}
+
 void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) { if (g_flash != 0) { g_flash = 0; ++g_gen; } }
 	g_seenTick = g_overlayTick;
+	auto_mark_tick();
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
@@ -987,6 +1050,7 @@ void orig_forget(device *dev, uint64_t handle) // เรียกตอนถื
 		for (auto &v : o.views) g_roadView.erase(v.first.handle);
 		g_roadN = int(g_roadView.size());
 	}
+	if (!g_evView.empty()) { std::unique_lock<std::shared_mutex> l2(g_repMtx); for (auto &v : o.views) g_evView.erase(v.first.handle); g_evN = int(g_evView.size()); }
 	g_origBytes -= std::min(g_origBytes, o.bytes);
 	g_orig.erase(it);
 }
@@ -1124,6 +1188,11 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 	orig_tex &o = *it->second;
 	o.views.emplace_back(view, desc);
 	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView[view.handle] = o.hash; g_roadN = int(g_roadView.size()); }
+	if (o.gate && g_autoMark && !listed(o.hash)) {
+		auto &e = g_evHash[o.hash];
+		if (!e) { e = std::make_shared<ev_t>(); e->hash = o.hash; auto a = g_auto.find(o.hash); e->kind = a != g_auto.end() ? a->second : 1; }
+		std::unique_lock<std::shared_mutex> l2(g_repMtx); g_evView[view.handle] = e; g_evN = int(g_evView.size());
+	}
 	g_viewOwner[view.handle] = res.handle;
 	if (o.rep.handle != 0) { // มีรูปที่สลับให้อยู่แล้ว → มุมมองใหม่ก็สลับด้วย
 		resource_view rv = { 0 };
@@ -1150,6 +1219,7 @@ void on_destroy_resource_view(device *dev, resource_view view)
 	orig_tex &o = *oi->second;
 	o.views.erase(std::remove_if(o.views.begin(), o.views.end(), [&](const auto &v) { return v.first.handle == view.handle; }), o.views.end());
 	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView.erase(view.handle); g_roadN = int(g_roadView.size()); }
+	{ std::unique_lock<std::shared_mutex> l2(g_repMtx); if (g_evView.erase(view.handle)) g_evN = int(g_evView.size()); }
 	for (auto r = o.repViews.begin(); r != o.repViews.end();) {
 		if (r->first != view.handle) { ++r; continue; }
 		{
@@ -1753,6 +1823,12 @@ bool draw_world()
 			if (ImGui::Checkbox("ถนนทั้งเมือง", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
 			ImGui::SameLine(0, 24);
 			if (ImGui::Checkbox("ใบไม้ / หญ้าทั้งเมือง", &g_autoTree)) { reshade::set_config_value(nullptr, "ZAN", "AutoTree", g_autoTree ? "1" : "0"); ch = true; }
+			if (ImGui::Checkbox("จดถนนให้อัตโนมัติ (ดูว่าเกมวาดรูปไหนเป็นพื้น แม่นขึ้นทุกครั้งที่เล่น)", &g_autoMark)) reshade::set_config_value(nullptr, "ZAN", "AutoMark", g_autoMark ? "1" : "0");
+			if (g_autoMark) {
+				int nr = 0, nn = 0;
+				for (auto &m : g_markInfo) if (m.second.rfind("auto", 0) == 0) { if (m.second == "auto") ++nr; else ++nn; }
+				ImGui::TextDisabled(nr + nn > 0 ? "จดเองแล้ว: ถนน %d · ไม่ใช่ถนน %d (เก็บใน Zan_Tex.ini)" : "ยังไม่ได้จด · ขับรถไปรอบเมืองสักพัก ตัวเสริมจะจดเอง", nr, nn);
+			}
 			card_end();
 			int marked = 0;
 			for (int k = 5; k < KIND_N; ++k) if (need_mark(k)) marked += g_kindCnt[k];
@@ -2200,6 +2276,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoTree", v, &n)) g_autoTree = v[0] != '0'; }
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoMark", v, &n)) g_autoMark = v[0] != '0'; }
 		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) { g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); g_cacheCap = std::max(size_t(384) << 20, std::min(size_t(1024) << 20, size_t(ms.ullTotalPhys / 12))); } }
 		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
