@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: ถนนกลับมาเปลี่ยนตอนเกมโหลด เลิกจดไม่ใช่ถนนอัตโนมัติ และมีไฟล์ Zan_Log.txt ไว้ตรวจอาการ"
   },
   "vip": {
-    "version": "4.20.74",
-    "sha256": "86a60db014485c534d94e5680517bc15795993860b9eab29b1b4873af3dd14e4",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4604aabfbcb30f601d757fbd957d4f806ed276f7/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: กดเลือกชุด/แบบในเกมแล้วเปิดใช้ให้เอง · ถนนที่หาเจอเองเปลี่ยนได้ทุกเครื่อง · จดถนนให้อัตโนมัติ ยิ่งเล่นยิ่งแม่น · เมนูบอกเมื่อยังไม่เจอรูปให้เปลี่ยน"
+    "version": "4.20.75",
+    "sha256": "991515c32a09616897189d973c0add827055894be96ab88fa4e2f9ac544c2494",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/cf22edb66165aee31661dceb5b63160d1fdf833a/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ถนนกลับมาเปลี่ยนตอนเกมโหลด เลิกจดไม่ใช่ถนนอัตโนมัติ และมีไฟล์ Zan_Log.txt ไว้ตรวจอาการ"
   }
 }
