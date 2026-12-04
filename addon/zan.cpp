@@ -785,6 +785,7 @@ void worker_stop() // ตอนปิดเกม (นอก loader lock)
 }
 
 void on_destroy_device(device *) { worker_stop(); }
+std::atomic<uint32_t> g_pushN{ 0 }, g_swapN{ 0 }; // 4.20.75 ตรวจอาการ
 std::atomic<int> g_repN{ 0 }; // 0 = ไม่มีรูปที่สลับ → ตอนเกมผูกรูปออกทันที (แทบไม่กินเครื่อง)
 
 thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลรูปที่แต่งแล้ว ต้องอยู่จนเกมสร้างรูปเสร็จ (ปล่อยใน init_resource)
@@ -888,6 +889,7 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
 	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
 	thread_local std::vector<uint64_t> learn; // ยางมะตอยที่ตัววาดนี้วาด
@@ -945,6 +947,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	descriptor_table_update n = u;
 	n.descriptors = tmp.data();
 	self_scope self;
+	g_swapN.fetch_add(1, std::memory_order_relaxed);
 	cmd->push_descriptors(stages, layout, param, n);
 }
 
@@ -967,7 +970,6 @@ void auto_mark_tick()
 		const uint32_t gr = e.ground.load(), ot = e.other.load(), si = e.single.load();
 		int mark = -1;
 		if (gr >= 24 && si * 8 <= gr && ot * 4 <= gr) mark = e.kind; // วาดจอเดียวบ้างเล็กน้อยได้ (เงาสะท้อน)
-		else if (si >= 24 && gr == 0 && ot == 0) mark = 0;
 		if (mark < 0 || listed(e.hash)) { ++it; continue; }
 		g_marks[e.hash] = mark;
 		g_markInfo[e.hash] = mark > 0 ? "auto" : "auto-no";
@@ -984,12 +986,33 @@ void auto_mark_tick()
 	if (any) { marks_save(); ++g_gen; }
 }
 
+std::wstring g_logFile;
+void diag_tick()
+{
+	static uint64_t last = 0;
+	const uint64_t now = GetTickCount64();
+	if (now - last < 10000 || g_logFile.empty()) return;
+	last = now;
+	int ak[KIND_N] = {}, live[KIND_N] = {}, rep[KIND_N] = {};
+	for (auto &a : g_auto) if (a.second > 0 && a.second < KIND_N) ++ak[a.second];
+	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
+	fprintf(f, "Zan 4.20.75 diag t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
+	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
+	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
+	for (int k = 1; k < KIND_N; ++k) if (ak[k] || live[k] || g_style[k]) fprintf(f, "k%d %s style=%d found=%d loaded=%d changed=%d\n", k, KINDS[k], g_style[k], ak[k], live[k], rep[k]);
+	fclose(f);
+}
+
 void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) { if (g_flash != 0) { g_flash = 0; ++g_gen; } }
 	g_seenTick = g_overlayTick;
 	auto_mark_tick();
+	diag_tick();
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
@@ -1099,7 +1122,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// 4.20.53 เดิม (4.20.51) กั้นยางมะตอยด้วย → ในเกมจริงถนนไม่เปลี่ยนเลย · ตอนนี้กั้นแค่ทางเดิน/คอนกรีต (กลุ่มที่หน้าตาคล้ายรูปเมฆ)
 		road = !listed(hash) && autoKind == 1;
 		// 4.20.62 ยางมะตอยก็กั้นด้วย: ไม่แต่งตอนโหลด สลับเฉพาะตอนเกมวาดพื้น (G-buffer) รูปเมฆที่หน้าตาคล้ายถนนเลยไม่โดน
-		gate = !listed(hash) && (autoKind == 1 || autoKind == 2 || autoKind == 22) && !g_exact;
+		gate = !listed(hash) && (autoKind == 2 || autoKind == 22) && !g_exact; // 4.20.75 ยางมะตอยไม่กั้นแล้ว (กั้นแล้วถนนไม่เปลี่ยนเลยในเกมจริง)
 		if (gate) sig = 0;
 	}
 	if (!hold && sig == 0) return false;
@@ -2045,7 +2068,7 @@ void marks_load()
 	while (fgets(line, sizeof(line), f)) {
 		unsigned long long h = 0; char kind[32] = {};
 		if (sscanf_s(line, "%llx=%31s", &h, kind, unsigned(sizeof(kind))) == 2) {
-			if (strcmp(kind, "None") == 0) { g_marks[h] = 0; g_markInfo[h] = ""; continue; } // ไม่ใช่ถนน (กันตัวหาเองจับผิด)
+			if (strcmp(kind, "None") == 0) { if (strstr(line, "auto-no") == nullptr) { g_marks[h] = 0; g_markInfo[h] = ""; } continue; } // 4.20.75 ไม่เอา "ไม่ใช่" ที่จดอัตโนมัติ (จดผิด) // ไม่ใช่ถนน (กันตัวหาเองจับผิด)
 			for (int k = 1; k < KIND_N; ++k) {
 				std::string n = KINDS[k];
 				n.erase(std::remove(n.begin(), n.end(), ' '), n.end());
@@ -2268,6 +2291,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		GetModuleFileNameW(mod, p, MAX_PATH);
 		g_file = p;
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
+		g_logFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Log.txt";
 		marks_load();
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
 		{ size_t nr = 0; for (auto &b : g_builtin) if (b.second == 1) ++nr; g_exact = nr >= 30; } // 4.20.71 นับเฉพาะรูปถนน (รายชื่อมีหมวดอื่นด้วย) · ถนนมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
