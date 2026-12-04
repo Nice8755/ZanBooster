@@ -660,6 +660,19 @@ constexpr size_t PS_NEED = 2; // 4.20.53 เคยวาดยางมะตอ
 std::unordered_map<uint64_t, uint64_t> g_roadView; // มุมมองของเกมที่เป็นยางมะตอย -> รหัสรูป (ถือ g_repMtx)
 std::atomic<int> g_roadN{ 0 };
 
+// 4.20.62 จำนวนจอวาด (render target) ที่เกมผูกอยู่ ต่อเธรด · พื้น/ถนนของ GTA วาดลง G-buffer ทีละ 4 จอ
+// เมฆ/ท้องฟ้า/ควันวาดทีหลังลงจอเดียว → ถนน/ทางเดินที่หาเอง สลับเฉพาะตอนวาด 2 จอขึ้นไป เมฆเลยไม่เป็นกรอบ
+thread_local command_list *t_rtCmd = nullptr;
+thread_local uint32_t t_rtN = 0;
+std::atomic<bool> g_rtSeen{ false };
+void on_bind_rts(command_list *cmd, uint32_t count, const resource_view *rtvs, resource_view)
+{
+	uint32_t n = 0;
+	for (uint32_t i = 0; i < count; ++i) if (rtvs != nullptr && rtvs[i].handle != 0) ++n;
+	t_rtCmd = cmd; t_rtN = n;
+	if (!g_rtSeen.load(std::memory_order_relaxed)) g_rtSeen = true;
+}
+
 void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 {
 	if ((static_cast<uint32_t>(st) & static_cast<uint32_t>(pipeline_stage::pixel_shader)) == 0) return;
@@ -678,17 +691,12 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	bool any = false;
 	{
 		std::shared_lock<std::shared_mutex> lock(g_repMtx);
-		int psOk = -1; // -1 = ยังไม่ได้ดู
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
 			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
 			auto it = g_viewRep.find(v[i].handle);
 			if (it == g_viewRep.end()) continue;
-			if (it->second.gate) {
-				if (ps == 0) continue;
-				if (psOk < 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); psOk = g_psOk.count(ps) != 0 ? 1 : 0; }
-				if (psOk == 0) continue;
-			}
+			if (it->second.gate && g_rtSeen.load(std::memory_order_relaxed) && !(t_rtCmd == cmd && t_rtN >= 2)) continue; // ไม่ใช่ตอนวาดพื้น (G-buffer) = ไม่สลับ
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = it->second.v;
 		}
@@ -813,7 +821,8 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		hold = full && (listed(hash) || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
 		// 4.20.53 เดิม (4.20.51) กั้นยางมะตอยด้วย → ในเกมจริงถนนไม่เปลี่ยนเลย · ตอนนี้กั้นแค่ทางเดิน/คอนกรีต (กลุ่มที่หน้าตาคล้ายรูปเมฆ)
 		road = !listed(hash) && autoKind == 1;
-		gate = !listed(hash) && autoKind == 2 && !g_exact; // ไม่แต่งตอนโหลด สลับตอนวาดพื้นเท่านั้น
+		// 4.20.62 ยางมะตอยก็กั้นด้วย: ไม่แต่งตอนโหลด สลับเฉพาะตอนเกมวาดพื้น (G-buffer) รูปเมฆที่หน้าตาคล้ายถนนเลยไม่โดน
+		gate = !listed(hash) && (autoKind == 1 || autoKind == 2) && !g_exact;
 		if (gate) sig = 0;
 	}
 	if (!hold && sig == 0) return false;
@@ -1364,7 +1373,8 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 	};
 	// ยางมะตอย: ไม่มีสี มืดกว่ากำแพง/ทางเดิน ทึบ (เส้นถนน = รูปโปร่งใสวางทับ ไม่ใช่ถนน) สม่ำเสมอ และปูต่อกันได้
 	const bool sq2 = W >= 512 && H >= 512 && W <= H * 2 && H <= W * 2; // 4.20.51 รวมรูปถนนผืนยาว (กว้าง:สูง ไม่เกิน 2 เท่า)
-	if (sat < .09 && L > .05 && L < .50 && sd < .30 && regSd < .07 && sq2 && bc && !alpha && grain() && seam(true) && seam(false)) return 4;
+	// 4.20.62 รับถนนแบบ BC3 (มีช่องโปร่งใส) ด้วย ถนนหลายเส้นเป็นแบบนี้ · ตอนนี้กั้นด้วยการวาดพื้นแล้ว ไม่ไปโดนของอื่น
+	if (sat < .09 && L > .05 && L < .50 && sd < .30 && regSd < .07 && sq2 && bc && grain() && seam(true) && seam(false)) return 4;
 	// 4.20.46 คอนกรีตกลางถนน/ทางเดิน (เทาสว่างกว่ายางมะตอย) + อิฐแดงตรงแยก → แบบทางเดินของประเทศ
 	if (bc && !alpha && sq2 && regSd < .07 && sd < .30 && grain()) { // 4.20.47 มีเม็ด (ไม่ใช่ตู้/เสา)
 		const bool grey = sat < .08 && L >= .48 && L < .62, brick = W >= 512 && H >= 512 && r > g + .04 && r > b + .06 && L > .2 && L < .55;
@@ -1372,7 +1382,7 @@ int tex_guess(const resource_desc &d, const subresource_data &s)
 	}
 	if (sat < .09 && L > .1 && L < .75) return 1;
 	// 4.20.45 ใบไม้: รวมปาล์ม/ใบเขียวอมเหลือง (เขียวพอ ๆ กับแดง) ที่มีจุดโปร่งใส · หญ้า: เขียวชัด ทึบ
-	if (alpha && g > b + .02 && g >= r - .05 && sat > .04 && L < .75 && W >= 64 && H >= 64) return 5; // 4.20.51 ใบไม้เขียวอ่อน/เขียวมะกอก/ต้นเล็กด้วย
+	if (alpha && g > b && g >= r - .08 && sat > .03 && L < .80 && W >= 64 && H >= 64) return 5; // 4.20.62 หลวมขึ้น: ปาล์ม/ใบอมเหลือง/ใบซีด
 	if (g > r + .03 && g > b + .06 && sat > .07 && ((alpha && W >= 64 && H >= 64) || (W >= 256 && H >= 256))) return alpha ? 5 : 6;
 	if (g > r + .02 && g > b + .04 && sat > .05) return 2;
 	return 0;
@@ -1631,6 +1641,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::present>(on_present);
 		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
 		reshade::register_event<reshade::addon_event::bind_pipeline>(on_bind_pipeline);
+		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_rts);
 		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
