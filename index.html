@@ -70,11 +70,16 @@ section{padding:64px 0}h2{font-size:34px;margin:0 0 8px}.sub{color:var(--mut);ma
 .more{margin-top:6px}
 .skel{height:84px;border-radius:16px;background:linear-gradient(90deg,var(--card),var(--card2),var(--card));background-size:200% 100%;animation:sk 1.2s linear infinite}@keyframes sk{to{background-position:-200% 0}}
 /* ---- ReShade ---- */
-.rs{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.rs{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .rp{overflow:hidden;cursor:pointer;transition:transform .2s,border-color .2s}.rp:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--c1) 50%,transparent)}
 .rp .im{position:relative;aspect-ratio:384/186}.rp img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:opacity .35s}.rp img+img{opacity:0}.rp:hover img+img,.rp.n img+img{opacity:1}
 .rp div.t{padding:12px 14px}.rp b{display:block;font-size:15px}.rp span{font-size:13px;color:var(--mut)}
 .rshint{font-size:13px;color:var(--mut);margin-top:10px}
+/* ---- ตัวเสริม Zan World ---- */
+.zw{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+.zw .tc em{font-size:24px}
+.zwi{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.zwi figure{margin:0}.zwi img{width:100%;border-radius:14px;border:1px solid var(--line);display:block}.zwi figcaption{font-size:13px;color:var(--mut);margin-top:6px}
+@media (max-width:820px){.zw,.zwi{grid-template-columns:1fr}}
 /* ---- ฟีเจอร์ / ราคา / ถามตอบ ---- */
 .trust{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .tc{padding:22px}.tc b{display:block;font-size:18px;margin:6px 0}.tc span{color:var(--mut);font-size:15px}.tc em{font-style:normal;font-size:28px}
@@ -97,7 +102,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--mut);font-siz
 </style>
 </head>
 <body>
-<nav><div class="wrap"><img src="site/logo.png" alt=""><b>ZAN <span class="gt">BOOSTER</span></b><span class="sp"></span><a class="l" href="#update">อัปเดต</a><a class="l" href="#try">ลองใช้</a><a class="l" href="#reshade">ReShade</a><a class="l" href="#features">ฟีเจอร์</a><a class="l" href="#price">ราคา</a><a class="l" href="#faq">คำถาม</a><a class="l lg" id="lgBtn" href="#" data-nt>EN</a></div></nav>
+<nav><div class="wrap"><img src="site/logo.png" alt=""><b>ZAN <span class="gt">BOOSTER</span></b><span class="sp"></span><a class="l" href="#update">อัปเดต</a><a class="l" href="#try">ลองใช้</a><a class="l" href="#reshade">ReShade</a><a class="l" href="#world">Zan World</a><a class="l" href="#features">ฟีเจอร์</a><a class="l" href="#price">ราคา</a><a class="l" href="#faq">คำถาม</a><a class="l lg" id="lgBtn" href="#" data-nt>EN</a></div></nav>
 
 <header><div class="wrap">
   <div>
@@ -143,9 +148,24 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--mut);font-siz
 </div></section>
 
 <section id="reshade" style="padding-top:20px"><div class="wrap">
-  <h2>พรีเซ็ต ReShade <span class="gt">5 โทน</span> <span class="tag">PRO</span></h2><p class="sub">ปรับแค่สี ไม่เปิดเอฟเฟกต์หนัก กิน FPS น้อยมาก · กดปุ่ม "พร้อมใช้พรีเซ็ต" ปุ่มเดียวก่อนเข้าเกม</p>
+  <h2>พรีเซ็ต ReShade <span class="gt">8 โทน</span> <span class="tag">PRO</span></h2><p class="sub">ปรับแค่สี ไม่เปิดเอฟเฟกต์หนัก กิน FPS น้อยมาก · กดปุ่ม "พร้อมใช้พรีเซ็ต" ปุ่มเดียวก่อนเข้าเกม</p>
   <div class="rs" id="rs"></div>
   <div class="rshint">ภาพจำลองจากสูตรสีของพรีเซ็ต · ชี้หรือแตะเพื่อดูกลางคืน</div>
+</div></section>
+
+<section id="world" style="padding-top:20px"><div class="wrap">
+  <h2>ตัวเสริม <span class="gt">Zan World</span> <span class="tag">PRO</span></h2><p class="sub">เปลี่ยนเมืองในเกมจากเมนู ReShade (กด Home → แท็บ Zan) วาดลงพื้นผิวของเกมตรง ๆ ไม่มีภาพซ้อนบนจอ ไม่แตะไฟล์เกม</p>
+  <div class="zw">
+    <div class="card tc rv"><em>🛣️</em><b>ถนนทั้งเมือง</b><span>ถนนไทย ญี่ปุ่น ยุโรป อเมริกา · ถนนเปียกเงาทั้งเส้น (ไม่มีแอ่ง) · หิมะ</span></div>
+    <div class="card tc rv"><em>🌳</em><b>ต้นไม้ หญ้า ใบไม้ร่วง</b><span>เลือกสีใบไม้/หญ้าเองด้วยวงล้อสี · ใบไม้ร่วงบนทางเดิน · ลายคมขึ้นด้วยโหมด HD</span></div>
+    <div class="card tc rv"><em>🌌</em><b>ท้องฟ้า รถ และเมือง</b><span>เมฆ ดาว ออโรร่า ไฟหน้าต่างตึก · ชุดบรรยากาศ หน้าหนาว / ใบไม้ร่วง / ไซเบอร์ กดเดียวเปลี่ยนทั้งเมือง</span></div>
+  </div>
+  <div class="zwi">
+    <figure><img src="site/zw-1.jpg" alt="" loading="lazy"></figure>
+    <figure><img src="site/zw-2.jpg" alt="" loading="lazy"></figure>
+    <figure><img src="site/zw-3.jpg" alt="" loading="lazy"></figure>
+  </div>
+  <div class="rshint">ภาพเมนูตัวเสริม (ภาพจำลอง) · บางเซิร์ฟไม่อนุญาตตัวเสริม ReShade เช็กกฎเซิร์ฟก่อนใช้</div>
 </div></section>
 
 <section><div class="wrap">
@@ -166,7 +186,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--mut);font-siz
       <li>ฟังเพลง YouTube ในโปรแกรม · เคอร์เซอร์ 18 แบบ · เสียงตามธีม</li><li>สำรอง / ย้ายค่าที่ตั้งไว้</li></ul></div>
     <div class="card fc pro rv"><h3>Premium <span class="tag">PRO</span></h3><ul>
       <li>เข้าเซิร์ฟคลิกเดียว: ตั้ง build · Pure · Pool size ให้ ไม่ต้องรีเกม</li><li>รอคิวเซิร์ฟเต็ม เข้าให้อัตโนมัติ</li><li>โหมดเล่นเกม · ล้างแรมอัตโนมัติ · กู้ FPS · บอกโปรแกรมที่แย่ CPU ระหว่างเล่น</li>
-      <li>ReShade 5 โทนใหม่ + ปุ่มพร้อมใช้ · ไดรเวอร์การ์ดจอ · เฟรมเจน · Zan Upscale</li><li>กราฟิกแยกตามเซิร์ฟ · โปรไฟล์ดวลปืน / เที่ยวเมือง · เป้าเล็ง</li><li>ธีม 22 แบบ ขยับได้ + ธีมการ์ตูน + สร้างธีมเอง</li></ul></div>
+      <li>ReShade 8 โทนใหม่ + ปุ่มพร้อมใช้ · ไดรเวอร์การ์ดจอ · เฟรมเจน · Zan Upscale</li><li>กราฟิกแยกตามเซิร์ฟ · โปรไฟล์ดวลปืน / เที่ยวเมือง · เป้าเล็ง</li><li>ธีม 22 แบบ ขยับได้ + ธีมการ์ตูน + สร้างธีมเอง</li></ul></div>
   </div>
 </div></section>
 
@@ -273,7 +293,7 @@ window.WL = (() => { let l = null; try { l = localStorage.getItem('zbWebLang'); 
   })();
 
   /* ---------- พรีเซ็ต ReShade ---------- */
-  const RS = [['z1', 'Night Tungsten', 'เมืองกลางคืนโทนฟ้า ไฟส้มอุ่น'], ['z2', 'Portra Warm', 'อุ่นนวลแบบฟิล์มถ่ายคน ผิวสวย'], ['z3', 'Clear Day', 'ธรรมชาติใส ฟ้าน้ำสด เห็นไกล'], ['z4', 'Eterna Calm', 'สีหม่นเย็น สบายตา เล่นนาน'], ['z5', 'Vision Cinema', 'หนังโรง คอนทราสต์ลึก ส้ม-ฟ้าบาง ๆ']];
+  const RS = [['z1', 'Night Tungsten', 'เมืองกลางคืนโทนฟ้า ไฟส้มอุ่น'], ['z2', 'Portra Warm', 'อุ่นนวลแบบฟิล์มถ่ายคน ผิวสวย'], ['z3', 'Clear Day', 'ธรรมชาติใส ฟ้าน้ำสด เห็นไกล'], ['z4', 'Eterna Calm', 'สีหม่นเย็น สบายตา เล่นนาน'], ['z5', 'Vision Cinema', 'หนังโรง คอนทราสต์ลึก ส้ม-ฟ้าบาง ๆ'], ['z6', 'Hollywood', 'คมแบบหนังฮอลลีวูด เงาฟ้าอมเขียว ไฮไลต์ส้ม'], ['z7', 'Vivid HDR', 'สดคม ฟ้าน้ำเข้ม เมฆชัด'], ['z8', 'City Night', 'เมืองกลางคืนคม ไฟนีออนเด่น']];
   $('#rs').innerHTML = RS.map(([k, n, d]) => `<div class="card rp rv"><div class="im"><img src="site/zp/${k}-0.jpg" alt="${n} กลางวัน" loading="lazy"><img src="site/zp/${k}-1.jpg" alt="${n} กลางคืน" loading="lazy"></div><div class="t"><b>${n}</b><span>${d}</span></div></div>`).join('');
   document.querySelectorAll('.rp').forEach(c => c.onclick = () => c.classList.toggle('n'));
 

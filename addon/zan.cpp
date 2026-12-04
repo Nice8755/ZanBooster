@@ -75,7 +75,12 @@ int kind_of(uint64_t hash)
 	auto m = g_marks.find(hash);
 	if (m != g_marks.end()) return m->second;
 	auto b = g_builtin.find(hash);
-	if (b != g_builtin.end()) return g_autoRoad ? b->second : 0;
+	if (b != g_builtin.end()) { // 4.20.71 รายชื่อในตัว: ถนน/ทางเดิน/ความเงาตามสวิตช์ถนน · ใบไม้/หญ้าตามสวิตช์ต้นไม้ · หมวดอื่น (ฟ้า น้ำ ไฟ รถ) ใช้เสมอ
+		const int k = b->second;
+		if (k == 1 || k == 2 || k == 22) return g_autoRoad ? k : 0;
+		if (k == 3 || k == 4) return g_autoTree ? k : 0;
+		return k;
+	}
 	auto a = g_auto.find(hash);
 	if (a == g_auto.end()) return 0;
 	if (a->second == 3 || a->second == 4) return g_autoTree ? a->second : 0;
@@ -1609,6 +1614,19 @@ bool draw_world()
 			tab_hint("กดปุ่มเดียวเปลี่ยนหลายหมวดพร้อมกัน แล้วค่อยปรับทีละหมวดในแท็บอื่นได้");
 			const float bw = 104.f;
 			const int per = std::max(1, int((ImGui::GetContentRegionAvail().x - PAD * 2 + 8) / (bw + 8)));
+			// 4.20.71 ช่วงคริสต์มาส (1 ธ.ค. - 6 ม.ค.) ชวนลองบรรยากาศหน้าหนาว (MOODS[1])
+			SYSTEMTIME now; GetLocalTime(&now);
+			if (now.wMonth == 12 || (now.wMonth == 1 && now.wDay <= 6)) {
+				const ImU32 ICE = IM_COL32(170, 220, 255, 255);
+				card_begin("ช่วงคริสต์มาส", ICE, "หิมะทั้งเมือง", ICE);
+				ImGui::TextDisabled("ถนน ทางเดิน ต้นไม้ มีหิมะเกาะ ฟ้าขาวฟู ไฟอุ่น ๆ กดครั้งเดียว");
+				if (tile("ลองบรรยากาศหน้าหนาว", false, 220, ICE)) {
+					for (const auto &kv : MOODS[1].kv) if (kv[0] > 0 && kv[0] < KIND_N) g_style[kv[0]] = std::min(kv[1], KSTY[kv[0]].n - 1);
+					for (int k = 1; k < KIND_N; ++k) g_amount[k] = 1;
+					g_world = true; ch = true;
+				}
+				card_end();
+			}
 			card_begin("ชุดประเทศ", GOLD, "ถนน ทางเดิน ต้นไม้ น้ำ ไฟ", GREY);
 			int pk = -1;
 			for (int i = 0; i < PACK_N; ++i)
@@ -2152,7 +2170,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		marks_load();
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
-		g_exact = g_builtin.size() >= 30; // รายชื่อมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
+		{ size_t nr = 0; for (auto &b : g_builtin) if (b.second == 1) ++nr; g_exact = nr >= 30; } // 4.20.71 นับเฉพาะรูปถนน (รายชื่อมีหมวดอื่นด้วย) · ถนนมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Exact", v, &n)) g_exact = v[0] == '1'; }
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Advanced", v, &n)) g_adv = v[0] == '1'; }
