@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.69",
-    "sha256": "478454423f512c11d14edc83a6604dd79954fd416bde95fdb315133d5abac419",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/69da092f059b112b4762df579151413b4f8d7a94/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan หน้าใหม่ แยกแท็บตามหมวด ใช้ง่ายขึ้น หลอดโหลดใหม่"
+    "version": "4.20.70",
+    "sha256": "b4d7dcaba5e49a600a9eb1811ab7828ea84ff8f3157e5ea1564d40fefd130267",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/27b82d46c1a20a45b2b2045e269c6e7a3cafb403/ZanBooster.exe",
+    "notes": "หน้า ReShade เป็นธีม Zan เข้ากับตัวเสริม"
   },
   "vip": {
     "version": "4.20.65",
