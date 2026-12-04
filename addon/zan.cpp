@@ -905,9 +905,10 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 					ev_t &e = *ev->second;
 					if (t_rtN <= 1) e.single.fetch_add(1, std::memory_order_relaxed);
 					else {
-						bool roadPs = false;
-						if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); roadPs = g_psStrong.count(ps) != 0; }
-						(roadPs ? e.ground : e.other).fetch_add(1, std::memory_order_relaxed);
+						bool roadPs = false, anyStrong = false;
+						if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); roadPs = g_psStrong.count(ps) != 0; anyStrong = !g_psStrong.empty(); }
+						if (roadPs) e.ground.fetch_add(1, std::memory_order_relaxed);
+						else if (anyStrong) e.other.fetch_add(1, std::memory_order_relaxed); // ยังไม่รู้จักตัววาดพื้นเลย = ยังไม่นับ (ไม่งั้นถนนจริงช่วงแรกโดนนับเป็นอื่น)
 					}
 				}
 			}
@@ -952,7 +953,7 @@ uint64_t g_overlayTick = 0, g_seenTick = 0; // ปิดเมนู ReShade แ
 
 void marks_save();
 // 4.20.72 จดอัตโนมัติ (เรียกตอนถือ g_mtx ทุกเฟรม ทำงานจริงทุก ~3 วิ)
-//   ถนน: วาดตอนวาดพื้นด้วยตัววาดพื้น ≥ 24 ครั้ง ไม่เคยวาดจอเดียว และวาดด้วยตัววาดอื่นไม่เกิน 1/4 (ตัววาดคน/รถไม่ใช่ตัววาดพื้น)
+//   ถนน: วาดตอนวาดพื้นด้วยตัววาดพื้น ≥ 24 ครั้ง วาดจอเดียวไม่เกิน 1/8 และวาดด้วยตัววาดอื่นไม่เกิน 1/4 (ตัววาดคน/รถไม่ใช่ตัววาดพื้น)
 //   ไม่ใช่: วาดจอเดียว ≥ 24 ครั้ง ไม่เคยวาดตอนวาดพื้น (เมฆ ท้องฟ้า ควัน ที่หน้าตาคล้ายถนน)
 void auto_mark_tick()
 {
@@ -965,7 +966,7 @@ void auto_mark_tick()
 		ev_t &e = *it->second;
 		const uint32_t gr = e.ground.load(), ot = e.other.load(), si = e.single.load();
 		int mark = -1;
-		if (gr >= 24 && si == 0 && ot * 4 <= gr) mark = e.kind;
+		if (gr >= 24 && si * 8 <= gr && ot * 4 <= gr) mark = e.kind; // วาดจอเดียวบ้างเล็กน้อยได้ (เงาสะท้อน)
 		else if (si >= 24 && gr == 0 && ot == 0) mark = 0;
 		if (mark < 0 || listed(e.hash)) { ++it; continue; }
 		g_marks[e.hash] = mark;
