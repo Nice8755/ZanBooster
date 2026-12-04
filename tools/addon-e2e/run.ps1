@@ -14,7 +14,9 @@ $cases = @(
   @{ name = 'A-noaddon'; addon = $false; zan = '' },
   @{ name = 'B-off'; addon = $true; zan = "World=0`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'C-on'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6" },
-  @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" }
+  @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" },
+  @{ name = 'E-wet'; addon = $true; zan = "World=1`r`nStyle1=0`r`nWet=1" },
+  @{ name = 'F-wetzan'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6`r`nWet=0.6" }
 )
 foreach ($c in $cases) {
   $d = Join-Path $work $c.name
@@ -44,6 +46,9 @@ $last.GetEnumerator() | Sort-Object Name | ForEach-Object { "RESULT $($_.Name): 
 $bad = @()
 if (-not $last['A-noaddon']) { $bad += 'no baseline' }
 if ($last['B-off'] -ne $last['A-noaddon']) { $bad += 'World=0 changed the picture' }
+function road($n) { (($last[$n] -split ' ')[1..3]) -join ' ' }
+if ((road 'E-wet') -eq (road 'A-noaddon')) { $bad += 'wet road not changed' }
+if ((road 'F-wetzan') -eq (road 'C-on')) { $bad += 'wet on Zan road not changed' }
 foreach ($n in 'C-on', 'D-color') {
   $a = $last['A-noaddon'] -split ' '; $b = $last[$n] -split ' '
   if (-not $last[$n] -or $a[1] -eq $b[1]) { $bad += "$n road not changed" }

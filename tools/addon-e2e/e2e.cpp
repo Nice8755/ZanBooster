@@ -47,24 +47,29 @@ int main(int argc, char **argv)
 	if (FAILED(hr)) { printf("E2E device failed %08lx\n", hr); return 2; }
 
 	// รูปแบบเกม: IMMUTABLE + ข้อมูลตอนสร้าง
-	std::vector<std::vector<uint8_t>> rd, ld; std::vector<D3D11_SUBRESOURCE_DATA> ri, li;
+	std::vector<std::vector<uint8_t>> rd, ld, gd; std::vector<D3D11_SUBRESOURCE_DATA> ri, li, gi;
 	make_bc(1024, 11, 8, c565(.34f, .34f, .34f), c565(.20f, .20f, .20f), 1, rd, ri);
+	// รูปความเงาของถนน: เทาเรียบ ไม่มีสี ขนาดเท่าถนน โหลดต่อจากถนน (แบบชุดรูปของเกม)
+	const uint16_t gl = c565(.50f, .50f, .50f);
+	make_bc(1024, 11, 8, uint16_t(gl + 1), gl, 3, gd, gi);
 	make_bc(512, 10, 16, c565(.25f, .45f, .15f), c565(.18f, .35f, .10f), 2, ld, li);
 	D3D11_TEXTURE2D_DESC td = {};
 	td.Width = td.Height = 1024; td.MipLevels = 11; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC1_UNORM; td.SampleDesc.Count = 1;
 	td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	ID3D11Texture2D *road = nullptr, *leaf = nullptr;
+	ID3D11Texture2D *road = nullptr, *leaf = nullptr, *gls = nullptr;
 	if (FAILED(dev->CreateTexture2D(&td, ri.data(), &road))) { printf("E2E road tex failed\n"); return 2; }
+	if (FAILED(dev->CreateTexture2D(&td, gi.data(), &gls))) { printf("E2E gloss tex failed\n"); return 2; }
 	td.Width = td.Height = 512; td.MipLevels = 10; td.Format = DXGI_FORMAT_BC3_UNORM;
 	if (FAILED(dev->CreateTexture2D(&td, li.data(), &leaf))) { printf("E2E leaf tex failed\n"); return 2; }
-	ID3D11ShaderResourceView *srv[2] = {};
+	ID3D11ShaderResourceView *srv[3] = {};
 	dev->CreateShaderResourceView(road, nullptr, &srv[0]);
 	dev->CreateShaderResourceView(leaf, nullptr, &srv[1]);
+	dev->CreateShaderResourceView(gls, nullptr, &srv[2]);
 
 	const char *src =
-		"Texture2D t0 : register(t0); Texture2D t1 : register(t1); SamplerState s : register(s0);\n"
+		"Texture2D t0 : register(t0); Texture2D t1 : register(t1); Texture2D t2 : register(t2); SamplerState s : register(s0);\n"
 		"void vs(uint id : SV_VertexID, out float4 p : SV_Position, out float2 uv : TEXCOORD) { uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
-		"float4 ps(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { float2 u = float2(frac(uv.x * 2), uv.y); return uv.x < .5 ? t0.Sample(s, u) : t1.Sample(s, u); }\n";
+		"float4 ps(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { float2 u = float2(frac(uv.x * 3), uv.y); return uv.x < 1.0 / 3 ? t0.Sample(s, u) : uv.x < 2.0 / 3 ? t2.Sample(s, u) : t1.Sample(s, u); }\n";
 	ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
 	if (FAILED(D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vb, &err)) ||
 	    FAILED(D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &pb, &err))) { printf("E2E shader failed %s\n", err ? (char *)err->GetBufferPointer() : ""); return 2; }
@@ -88,15 +93,15 @@ int main(int argc, char **argv)
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0);
 		ctx->PSSetSamplers(0, 1, &ss);
-		ctx->PSSetShaderResources(0, 2, srv);
+		ctx->PSSetShaderResources(0, 3, srv);
 		ctx->Draw(3, 0);
 		if (f == 2 || f % 150 == 149) {
 			ctx->CopyResource(st, bb);
 			D3D11_MAPPED_SUBRESOURCE m;
 			if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
-				double a[2][3] = {};
+				double a[3][3] = {}, cnt[3] = {};
 				for (UINT y = 0; y < 256; ++y)
-					for (UINT x = 0; x < 512; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[x >= 256][c] += p[c]; }
+					for (UINT x = 0; x < 512; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; const int z = x * 3 / 512; cnt[z] += 1; for (int c = 0; c < 3; ++c) a[z][c] += p[c]; }
 				if (f + 1 == frames) { // ภาพสุดท้าย → shot.bmp (ให้ดูเทียบกัน)
 					FILE *bf = fopen("shot.bmp", "wb");
 					if (bf) {
@@ -110,8 +115,7 @@ int main(int argc, char **argv)
 					}
 				}
 				ctx->Unmap(st, 0);
-				const double n = 256.0 * 256;
-				printf("E2E frame %d road %.1f %.1f %.1f leaf %.1f %.1f %.1f\n", f + 1, a[0][0] / n, a[0][1] / n, a[0][2] / n, a[1][0] / n, a[1][1] / n, a[1][2] / n);
+				printf("E2E frame %d road %.1f %.1f %.1f leaf %.1f %.1f %.1f gloss %.1f %.1f %.1f\n", f + 1, a[0][0] / cnt[0], a[0][1] / cnt[0], a[0][2] / cnt[0], a[2][0] / cnt[2], a[2][1] / cnt[2], a[2][2] / cnt[2], a[1][0] / cnt[1], a[1][1] / cnt[1], a[1][2] / cnt[1]);
 				fflush(stdout);
 			}
 		}
