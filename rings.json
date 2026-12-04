@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: กดเลือกแล้วเปิดใช้ให้เอง · ถนนเปลี่ยนได้ทุกเครื่อง · จดถนนอัตโนมัติ ยิ่งเล่นยิ่งแม่น"
   },
   "vip": {
-    "version": "4.20.71",
-    "sha256": "2827c0ff8f5b6d127964a108e7e7a462ccd1cad4bb1d43a88b263fd57509cad0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c6f6dc85ce4a4969cb897750506033e3f9e2778a/ZanBooster.exe",
-    "notes": "ตั้งตัวเสริม Zan จากโปรแกรมได้แล้ว (เครื่องมือ → ReShade): ชุดประเทศ บรรยากาศ ถนนเปียกเงา ลายคม HD · ช่วงคริสต์มาสมีการ์ดหน้าหนาวในเกม · พรีเซ็ต Hollywood / Vivid HDR / City Night มีภาพตัวอย่าง"
+    "version": "4.20.74",
+    "sha256": "86a60db014485c534d94e5680517bc15795993860b9eab29b1b4873af3dd14e4",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4604aabfbcb30f601d757fbd957d4f806ed276f7/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: กดเลือกชุด/แบบในเกมแล้วเปิดใช้ให้เอง · ถนนที่หาเจอเองเปลี่ยนได้ทุกเครื่อง · จดถนนให้อัตโนมัติ ยิ่งเล่นยิ่งแม่น · เมนูบอกเมื่อยังไม่เจอรูปให้เปลี่ยน"
   }
 }
