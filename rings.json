@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.67",
-    "sha256": "c7c7606c76953ebff61b7e30f60382862ee25ebd6e261943081605aba060bbf9",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/dd9505c2b03f031bd7e5694716f6530beb63ae5f/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: วงล้อสีทุกหมวด ชุดบรรยากาศ ชุดของฉัน 3 ช่อง ภาพคม HD และหมวดใหม่ (ควันล้อ ไฟรถ เลือด ป้าย กำแพง)"
+    "version": "4.20.68",
+    "sha256": "d093c436c1fec967d44c1cf65a0d1a63b2e12561705fdf6152f0d56124dc8f1e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b8b64f823972473f9cdab1f96b9d16e16a799069/ZanBooster.exe",
+    "notes": "ถนนเปียกเงาทั้งเส้น หิมะทั้งเมือง ใบไม้ร่วง เมฆสีใหม่ ไฟหน้าต่างตึก ภาพคม HD ใบไม้/หญ้า พรีเซ็ต Zan เพิ่ม 3 โทนคมชัด"
   },
   "vip": {
     "version": "4.20.65",
