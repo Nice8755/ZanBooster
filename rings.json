@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.66",
-    "sha256": "3532a8f15c5fcdd7434d2da3ddda80da2bbce487c2260b6f1aee7cfb5d334950",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d1d4bc5a12e7e92a7a59fa3b7e3763c567e229c8/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ตอนจดรูป ชี้รูปเล็กแล้วขึ้นสีชมพูในเกมได้ด้วย (ไฟถนน ดวงจันทร์ แสงดวงอาทิตย์)"
+    "version": "4.20.67",
+    "sha256": "c7c7606c76953ebff61b7e30f60382862ee25ebd6e261943081605aba060bbf9",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/dd9505c2b03f031bd7e5694716f6530beb63ae5f/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: วงล้อสีทุกหมวด ชุดบรรยากาศ ชุดของฉัน 3 ช่อง ภาพคม HD และหมวดใหม่ (ควันล้อ ไฟรถ เลือด ป้าย กำแพง)"
   },
   "vip": {
     "version": "4.20.65",
