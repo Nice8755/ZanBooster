@@ -9,9 +9,9 @@
     "notes": "ตั้งตัวเสริม Zan จากโปรแกรมได้ (ชุดประเทศ บรรยากาศ ถนนเปียกเงา HD) · การ์ดคริสต์มาสในเกม · ภาพตัวอย่างพรีเซ็ต Hollywood / Vivid HDR / City Night"
   },
   "vip": {
-    "version": "4.20.70",
-    "sha256": "b4d7dcaba5e49a600a9eb1811ab7828ea84ff8f3157e5ea1564d40fefd130267",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/27b82d46c1a20a45b2b2045e269c6e7a3cafb403/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan หน้าใหม่ แยกแท็บตามหมวด ใช้ง่ายขึ้น + หน้า ReShade เป็นธีม Zan · ถนนเปียกเงาทั้งเส้น หิมะทั้งเมือง ใบไม้ร่วง เมฆสีใหม่ ไฟหน้าต่างตึก ภาพคม HD ใบไม้/หญ้า · พรีเซ็ต Zan เพิ่ม 3 โทนคมชัด Hollywood, Vivid HDR, City Night"
+    "version": "4.20.71",
+    "sha256": "2827c0ff8f5b6d127964a108e7e7a462ccd1cad4bb1d43a88b263fd57509cad0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c6f6dc85ce4a4969cb897750506033e3f9e2778a/ZanBooster.exe",
+    "notes": "ตั้งตัวเสริม Zan จากโปรแกรมได้แล้ว (เครื่องมือ → ReShade): ชุดประเทศ บรรยากาศ ถนนเปียกเงา ลายคม HD · ช่วงคริสต์มาสมีการ์ดหน้าหนาวในเกม · พรีเซ็ต Hollywood / Vivid HDR / City Night มีภาพตัวอย่าง"
   }
 }
