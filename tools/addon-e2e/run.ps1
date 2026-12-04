@@ -1,9 +1,8 @@
-# ทดสอบตัวเสริม Zan กับ ReShade ตัวจริง: 3 รอบ (ไม่มีตัวเสริม / ตัวเสริมปิด / ตัวเสริมเปิดพร้อมแบบ)
+# Zan add-on end-to-end test with real ReShade (4 runs)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $work = Join-Path $env:RUNNER_TEMP 'zan-e2e'
 New-Item -ItemType Directory $work -Force | Out-Null
-# ReShade ตัวรองรับตัวเสริม (แบบเดียวกับที่โปรแกรมลงให้ลูกค้า)
 $page = (Invoke-WebRequest 'https://reshade.me/' -UseBasicParsing).Content
 $ver = [regex]::Match($page, 'downloads/ReShade_Setup_(\d+\.\d+\.\d+)\.exe').Groups[1].Value
 "ReShade $ver"
@@ -27,7 +26,7 @@ foreach ($c in $cases) {
   Set-Content (Join-Path $d 'ReShade.ini') $ini -Encoding ASCII
   "===== $($c.name)"
   $p = Start-Process (Join-Path $d 'e2e.exe') -ArgumentList '1500' -WorkingDirectory $d -RedirectStandardOutput (Join-Path $d 'out.txt') -PassThru -NoNewWindow
-  if (-not $p.WaitForExit(120000)) { "TIMEOUT (ค้าง)"; $p.Kill() }
+  if (-not $p.WaitForExit(120000)) { "TIMEOUT (hang)"; $p.Kill() }
   "exit=$($p.ExitCode)"
   Get-Content (Join-Path $d 'out.txt') -ErrorAction SilentlyContinue
   if (Test-Path (Join-Path $d 'Zan_Log.txt')) { '--- Zan_Log.txt'; Get-Content (Join-Path $d 'Zan_Log.txt') }
