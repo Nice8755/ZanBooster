@@ -9,6 +9,7 @@ $ver = [regex]::Match($page, 'downloads/ReShade_Setup_(\d+\.\d+\.\d+)\.exe').Gro
 $setup = Join-Path $work 'setup.exe'
 Invoke-WebRequest "https://reshade.me/downloads/ReShade_Setup_${ver}_Addon.exe" -OutFile $setup -UseBasicParsing
 python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.lower().endswith('reshade64.dll')][0]; open(sys.argv[2],'wb').write(z.read(n))" $setup (Join-Path $work 'ReShade64.dll')
+python (Join-Path $PSScriptRoot 'patch_brd.py') (Join-Path $work 'ReShade64.dll')
 $cases = @(
   @{ name = 'C-on'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" }
