@@ -11,6 +11,8 @@ Invoke-WebRequest "https://reshade.me/downloads/ReShade_Setup_${ver}_Addon.exe" 
 python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.lower().endswith('reshade64.dll')][0]; open(sys.argv[2],'wb').write(z.read(n))" $setup (Join-Path $work 'ReShade64.dll')
 python (Join-Path $PSScriptRoot 'patch_brd.py') (Join-Path $work 'ReShade64.dll')
 $cases = @(
+  @{ name = 'A-noaddon'; addon = $false; zan = '' },
+  @{ name = 'B-off'; addon = $true; zan = "World=0`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'C-on'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" }
 )
@@ -29,5 +31,20 @@ foreach ($c in $cases) {
   "exit=$($p.ExitCode)"
   Get-Content (Join-Path $d 'out.txt') -ErrorAction SilentlyContinue
   if (Test-Path (Join-Path $d 'Zan_Log.txt')) { '--- Zan_Log.txt'; Get-Content (Join-Path $d 'Zan_Log.txt') }
-  if (Test-Path (Join-Path $d 'ReShade.log')) { '--- ReShade.log (addon lines)'; Get-Content (Join-Path $d 'ReShade.log') | Select-Object -First 80 }
+  if (Test-Path (Join-Path $d 'ReShade.log')) { '--- ReShade.log (addon lines)'; Select-String -Path (Join-Path $d 'ReShade.log') -Pattern 'add-on|Zan|ERROR|Skipping' | Select-Object -First 20 | ForEach-Object { $_.Line } }
 }
+
+# pass/fail: last frame of each run
+$last = @{}
+foreach ($c in $cases) { $l = Get-Content (Join-Path (Join-Path $work $c.name) 'out.txt') -ErrorAction SilentlyContinue | Where-Object { $_ -like 'E2E frame*' } | Select-Object -Last 1; $last[$c.name] = ($l -replace '^E2E frame \d+ ', '') }
+$last.GetEnumerator() | Sort-Object Name | ForEach-Object { "RESULT $($_.Name): $($_.Value)" }
+$bad = @()
+if (-not $last['A-noaddon']) { $bad += 'no baseline' }
+if ($last['B-off'] -ne $last['A-noaddon']) { $bad += 'World=0 changed the picture' }
+foreach ($n in 'C-on', 'D-color') {
+  $a = $last['A-noaddon'] -split ' '; $b = $last[$n] -split ' '
+  if (-not $last[$n] -or $a[1] -eq $b[1]) { $bad += "$n road not changed" }
+  if (-not $last[$n] -or $a[5] -eq $b[5]) { $bad += "$n leaves not changed" }
+}
+if ($bad.Count) { "E2E FAIL: $($bad -join '; ')"; exit 1 }
+"E2E PASS: roads and leaves change with real ReShade"
