@@ -120,7 +120,7 @@ bool keep(device *dev, const resource_desc &d)
 	if ((d.usage & (resource_usage::shader_resource | resource_usage::depth_stencil | resource_usage::render_target)) != resource_usage::shader_resource) return false;
 	if (d.heap != memory_heap::gpu_only && d.heap != memory_heap::unknown) return false;
 	if ((d.flags & resource_flags::dynamic) == resource_flags::dynamic) return false;
-	return d.texture.width >= 64 && d.texture.height >= 64;
+	return d.texture.width >= 16 && d.texture.height >= 16; // 4.20.66 เดิม 64 · ไฟถนน/แสงดวงอาทิตย์/ดวงจันทร์เป็นรูปเล็ก
 }
 
 const char *fmt_name(format f)
@@ -891,7 +891,8 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// เก็บต้นฉบับ: รูปที่จด/ที่หาเจอเอง (เปลี่ยนแบบระหว่างเล่นได้) + รูปใหญ่ทุกรูปตอนเปิดหารูป (ชี้ดูสีชมพู/จดแล้วเปลี่ยนทันที)
 		// รูปที่ต้องเปลี่ยนอยู่แล้ว (sig) ได้เกินอีกครึ่ง ไม่งั้นลาย Zan ที่ยังไม่ได้ทำจะค้างเป็นรูปเดิม
 		const size_t cap = sig != 0 || autoKind != 0 ? g_origCap + g_origCap / 2 : g_origCap; // 4.20.45 ที่หาเจอเอง (ใบไม้ด้วย) ได้ที่ก่อน → เปลี่ยนสีครบทุกต้น
-		hold = full && (listed(hash) || autoKind != 0 || (g_record && big && cat != 3)) && g_origBytes + bytes < cap;
+		// 4.20.66 ตอนจด เก็บรูปเล็กด้วย (ชี้แล้วขึ้นชมพูได้) แต่ใช้ได้แค่ 3/4 ของที่เก็บ เหลือที่ให้รูปใหญ่
+		hold = full && (listed(hash) || autoKind != 0 || (g_record && cat != 3 && (big || g_origBytes + bytes < cap / 4 * 3))) && g_origBytes + bytes < cap;
 		// 4.20.53 เดิม (4.20.51) กั้นยางมะตอยด้วย → ในเกมจริงถนนไม่เปลี่ยนเลย · ตอนนี้กั้นแค่ทางเดิน/คอนกรีต (กลุ่มที่หน้าตาคล้ายรูปเมฆ)
 		road = !listed(hash) && autoKind == 1;
 		// 4.20.62 ยางมะตอยก็กั้นด้วย: ไม่แต่งตอนโหลด สลับเฉพาะตอนเกมวาดพื้น (G-buffer) รูปเมฆที่หน้าตาคล้ายถนนเลยไม่โดน
