@@ -1,0 +1,28 @@
+name: Addon E2E
+on:
+  push:
+    branches: ['ccr-*', 'claude/addon-e2e*']
+    paths: ['tools/addon-e2e/**', 'addon/**', '.github/workflows/addon-e2e.yml']
+  workflow_dispatch:
+jobs:
+  e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build add-on
+        shell: powershell
+        run: powershell -File tools/build-addon.ps1
+      - name: Build test app
+        shell: powershell
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e.cpp /Fe:e2e.exe d3d11.lib d3dcompiler.lib user32.lib"
+          if ($LASTEXITCODE) { throw 'build failed' }
+      - name: Run with ReShade
+        shell: powershell
+        run: powershell -File tools/addon-e2e/run.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: addon-e2e
+          path: ${{ runner.temp }}/zan-e2e/*/*.txt
