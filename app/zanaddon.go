@@ -28,7 +28,7 @@ func zanAddonPath(plugins string) string { return filepath.Join(plugins, zanAddo
 
 // ค่าของตัวเสริมอยู่ใน ReShade.ini หมวด [ZAN] (ตัวเสริมอ่านตอนเกมเปิด) · โปรแกรมแก้ได้ตอนเกมปิดเท่านั้น (ReShade เขียนทับตอนปิดเกม)
 var (
-	zanCfgKeyRx = regexp.MustCompile(`^(World|Style([1-9]|1[0-3])|Amount([1-9]|1[0-3])|RoadDark)$`)
+	zanCfgKeyRx = regexp.MustCompile(`^(World|Style([1-9]|1[0-4])|Amount([1-9]|1[0-4])|RoadDark)$`)
 	zanCfgValRx = regexp.MustCompile(`^-?[0-9]{1,2}(\.[0-9]{1,2})?$`)
 	zanCfgKeys  = []string{"World", "Style1", "Style2", "Style3", "Style4", "Style5", "Style6", "Style7", "Style10", "Style11", "Style12", "Style13", "Amount1", "Amount2", "Amount3", "Amount4", "RoadDark"}
 )

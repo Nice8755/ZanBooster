@@ -51,9 +51,9 @@ struct tex_info {
 
 // ชื่อในไฟล์ Zan_Tex.ini (ห้ามแปล ไฟล์เดิมของลูกค้าใช้ชื่อนี้) · ชื่อที่โชว์อยู่ใน KINDS_TH
 // 4.20.46 ต่อท้าย: เส้นเลน (8) ลูกศรแยกเลน (9) · ห้ามแทรกกลาง (ini เก็บเป็นเลข)
-// 4.20.63 ต่อท้าย: เมฆ (10) ดาว (11) ดวงจันทร์ (12) รถ (13) · เปลี่ยนเฉพาะรูปที่จด (ไม่หาเอง)
-const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car" };
-const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ" };
+// 4.20.63 ต่อท้าย: เมฆ (10) ดาว (11) ดวงจันทร์ (12) รถ (13) · 4.20.64 สายฟ้า (14) · เปลี่ยนเฉพาะรูปที่จด (ไม่หาเอง)
+const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ", "สายฟ้า" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -220,6 +220,16 @@ const style_set STAR[] = {
 	{ "Zan ทางช้างเผือก",       { 1, 0, 0, 0, 0, 0, 0 }, 301 },
 	{ "Zan กาแล็กซี่",          { 1, 0, 0, 0, 0, 0, 0 }, 302 },
 	{ "Zan ดาวแน่น",           { 1, 0, 0, 0, 0, 0, 0 }, 303 },
+	{ "Zan ออโรร่า",            { 1, 0, 0, 0, 0, 0, 0 }, 304 }, // 4.20.64 แสงเหนือในรูปท้องฟ้าของเกม
+	{ "Zan ทางช้างเผือก + ออโรร่า", { 1, 0, 0, 0, 0, 0, 0 }, 305 },
+};
+// 4.20.64 สายฟ้าของเกม (มีเฉพาะตอนเซิร์ฟตั้งอากาศพายุฟ้าร้อง) · mix 2 = ทาสีใหม่ทั้งเส้น x ความสว่างเดิม
+const style_set BOLT[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "สว่างจ้า",               { .80f, 0, 0, 0, 0, 0, -.35f } },
+	{ "ฟ้าไฟฟ้า",               { 1, .55f, .80f, 1.f, 2, 0, -.10f } },
+	{ "ม่วงพายุ",               { 1, .75f, .55f, 1.f, 2, 0, -.10f } },
+	{ "ทองอุ่น",                { 1, 1.f, .85f, .55f, 2, 0, -.10f } },
 };
 const style_set MOON[] = {
 	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -237,8 +247,8 @@ const style_set CAR[] = {
 };
 struct kind_styles { const style_set *s; int n; };
 template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
-// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow, Clouds, Stars, Moon, Car
-const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN), ks(LINE), ks(LINE), ks(CLOUD), ks(STAR), ks(MOON), ks(CAR) };
+// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow, Clouds, Stars, Moon, Car, Lightning
+const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN), ks(LINE), ks(LINE), ks(CLOUD), ks(STAR), ks(MOON), ks(CAR), ks(BOLT) };
 static_assert(sizeof(KSTY) / sizeof(KSTY[0]) == KIND_N, "KSTY ต้องเท่ากับ KINDS");
 inline bool is_custom(int k, int style) { return ((k == 3 || k == 4) && style == LEAF_CUSTOM) || ((k == 8 || k == 9) && style == LINE_CUSTOM); }
 
@@ -250,7 +260,7 @@ constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
 bool g_world = false;
 int g_style[KIND_N] = {};
-float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 float g_roadDark = 0;
 float g_walkDark = 0; // 4.20.60 ความเข้มทางเดิน (เหมือน g_roadDark)
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
@@ -429,7 +439,8 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 			zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
 			if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf < 300) zsky::clouds(W, H, px, surf - 200, q.amt, uint32_t(hash) ^ (a * 977));
-			else zsky::stars(W, H, px, surf - 300, q.amt, uint32_t(hash) ^ (a * 977));
+			else if (surf == 304) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			else { zsky::stars(W, H, px, surf == 305 ? 1 : surf - 300, q.amt, uint32_t(hash) ^ (a * 977)); if (surf == 305) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977)); }
 			if (q.extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = q.extra > 0 ? px[i + c] * (1 - q.extra) : px[i + c] + (1 - px[i + c]) * -q.extra;
 			std::vector<float> cur, nxt;
 			uint32_t mw = W, mh = H;
@@ -1283,11 +1294,12 @@ void draw_world()
 		ch |= style_row("เมฆ", 10);
 		ch |= style_row("ดาวกลางคืน", 11);
 		ch |= style_row("ดวงจันทร์", 12);
+		ch |= style_row("สายฟ้า", 14);
 		ImGui::SeparatorText("รถ");
 		ch |= style_row("สีรถ", 13);
-		if (cnt[10] + cnt[11] + cnt[12] + cnt[13] == 0) {
+		if (cnt[10] + cnt[11] + cnt[12] + cnt[13] + cnt[14] == 0) {
 			ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ท้องฟ้ากับรถต้องจดรูปก่อน");
-			ImGui::TextWrapped("กด \"จดรูปเมฆ / ดาว / รถ\" แล้วเลือกแสดง \"ท้องฟ้า\" มองฟ้า (กลางคืนเห็นดาว) ชี้รูปไหนแล้วฟ้าเป็นสีชมพู = รูปนั้น คลิกแล้วเลือก เมฆ / ดาวกลางคืน / ดวงจันทร์ · รถ: เลือกแสดง \"ทุกรูป\" ยืนใกล้รถ");
+			ImGui::TextWrapped("กด \"จดรูปเมฆ / ดาว / รถ\" แล้วเลือกแสดง \"ท้องฟ้า\" มองฟ้า (กลางคืนเห็นดาว) ชี้รูปไหนแล้วฟ้าเป็นสีชมพู = รูปนั้น คลิกแล้วเลือก เมฆ / ดาวกลางคืน / ดวงจันทร์ · ออโรร่าอยู่ในแบบของดาวกลางคืน · สายฟ้า: จดตอนเซิร์ฟมีพายุฟ้าร้อง · รถ: เลือกแสดง \"ทุกรูป\" ยืนใกล้รถ");
 		}
 		if (!g_adv && ImGui::Button("จดรูปเมฆ / ดาว / รถ")) {
 			g_adv = true; reshade::set_config_value(nullptr, "ZAN", "Advanced", "1");
