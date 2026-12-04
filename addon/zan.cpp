@@ -857,6 +857,8 @@ std::atomic<int> g_roadN{ 0 };
 thread_local command_list *t_rtCmd = nullptr;
 thread_local uint32_t t_rtN = 0;
 std::atomic<bool> g_rtSeen{ false };
+std::atomic<uint32_t> g_gatePass{ 0 }, g_gateBlock{ 0 }; // 4.20.72 นับว่าตัวกั้นปล่อยผ่าน/กันไว้กี่ครั้ง
+std::atomic<bool> g_gateOff{ false };
 void on_bind_rts(command_list *cmd, uint32_t count, const resource_view *rtvs, resource_view)
 {
 	uint32_t n = 0;
@@ -888,7 +890,13 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
 			auto it = g_viewRep.find(v[i].handle);
 			if (it == g_viewRep.end()) continue;
-			if (it->second.gate && g_rtSeen.load(std::memory_order_relaxed) && !(t_rtCmd == cmd && t_rtN >= 2)) continue; // ไม่ใช่ตอนวาดพื้น (G-buffer) = ไม่สลับ
+			if (it->second.gate && g_rtSeen.load(std::memory_order_relaxed) && !g_gateOff.load(std::memory_order_relaxed)) {
+				if (!(t_rtCmd == cmd && t_rtN >= 2)) { // ไม่ใช่ตอนวาดพื้น (G-buffer) = ไม่สลับ
+					if (g_gateBlock.fetch_add(1, std::memory_order_relaxed) > 4000 && g_gatePass.load(std::memory_order_relaxed) == 0) g_gateOff = true; // ไม่เคยผ่านเลย = เดาผิด เลิกกั้น
+					continue;
+				}
+				g_gatePass.fetch_add(1, std::memory_order_relaxed);
+			}
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = it->second.v;
 		}
@@ -1524,7 +1532,7 @@ void tab_hint(const char *s) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_
 bool draw_world()
 {
 	using namespace zui;
-	bool ch = false, tools = false;
+	bool ch = false, tools = false, togged = false;
 	// ธีมของหน้า Zan (คืนค่าเดิมตอนจบ)
 	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 6.f);
@@ -1571,7 +1579,7 @@ bool draw_world()
 		const ImVec2 ss = ImGui::CalcTextSize(st);
 		dl->AddText(ImVec2(q.x - 66 - ss.x, p.y + (h - ss.y) * .5f), g_world ? GOLD : GREY, st);
 		ImGui::SetCursorScreenPos(ImVec2(q.x - 60, p.y + (h - 24) * .5f));
-		if (toggle("##world", &g_world)) ch = true;
+		if (toggle("##world", &g_world)) { ch = true; togged = true; }
 		ImGui::SetCursorScreenPos(ImVec2(p.x, q.y + 6));
 		ImGui::Dummy(ImVec2(w, 0));
 	}
@@ -1598,8 +1606,20 @@ bool draw_world()
 		if (fin && now - doneAt < 1.6) fancy_bar(1.f, true);
 	} else {
 		ImGui::PushStyleColor(ImGuiCol_Text, v4(AMBER));
-		ImGui::TextWrapped("ปิดอยู่ ทุกอย่างเป็นแบบเดิมของเกม · เลือกแบบไว้ก่อนได้ เปิดสวิตช์เมื่อไหร่เปลี่ยนให้ทันที");
+		ImGui::TextWrapped("ปิดอยู่ ทุกอย่างเป็นแบบเดิมของเกม · กดเลือกชุดหรือแบบด้านล่าง ตัวเสริมจะเปิดให้เอง");
 		ImGui::PopStyleColor();
+	}
+
+	// 4.20.72 สถานะจริง: รูปในเกมตอนนี้ที่ตัวเสริมจะเปลี่ยน / เปลี่ยนแล้ว
+	if (g_world && !g_scan && g_doneGen == g_gen) {
+		int want = 0;
+		for (auto &e : g_orig) if (e.second->shown != 0 || want_sig(e.second->hash, nullptr) != 0) { ++want; break; }
+		if (want == 0) {
+			ImGui::PushStyleColor(ImGuiCol_Text, v4(AMBER));
+			ImGui::TextWrapped(g_orig.empty() ? "ยังไม่เจอรูปถนน/ต้นไม้ที่เกมโหลด · ขับไปรอบเมืองสักพัก ถ้ายังไม่เปลี่ยน ออกแล้วเข้าเซิร์ฟใหม่ (ตัวเสริมต้องเห็นตอนเกมโหลดพื้นผิว)"
+			                                  : "ยังไม่มีอะไรให้เปลี่ยน · เลือกชุดประเทศหรือแบบในแท็บ ถนน / ต้นไม้ ก่อน");
+			ImGui::PopStyleColor();
+		}
 	}
 
 	// นับรูปที่จด/อยู่ในรายชื่อ ต่อหมวด (ป้าย "ต้องจดรูปก่อน")
@@ -1763,7 +1783,10 @@ bool draw_world()
 	}
 	ImGui::PopStyleColor(N_COLORS);
 	ImGui::PopStyleVar(N_VARS);
-	if (ch) changed();
+	if (ch) {
+		if (!togged && !g_world) g_world = true; // 4.20.72 เลือกแบบ/ชุด/สี = เปิดใช้ให้เลย (ปิดเองได้ที่สวิตช์)
+		changed();
+	}
 	ImGui::Spacing();
 	return tools;
 }
