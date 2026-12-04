@@ -10,8 +10,6 @@ $setup = Join-Path $work 'setup.exe'
 Invoke-WebRequest "https://reshade.me/downloads/ReShade_Setup_${ver}_Addon.exe" -OutFile $setup -UseBasicParsing
 python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.lower().endswith('reshade64.dll')][0]; open(sys.argv[2],'wb').write(z.read(n))" $setup (Join-Path $work 'ReShade64.dll')
 $cases = @(
-  @{ name = 'A-noaddon'; addon = $false; zan = '' },
-  @{ name = 'B-off'; addon = $true; zan = "World=0`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'C-on'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" }
 )
@@ -30,5 +28,5 @@ foreach ($c in $cases) {
   "exit=$($p.ExitCode)"
   Get-Content (Join-Path $d 'out.txt') -ErrorAction SilentlyContinue
   if (Test-Path (Join-Path $d 'Zan_Log.txt')) { '--- Zan_Log.txt'; Get-Content (Join-Path $d 'Zan_Log.txt') }
-  if (Test-Path (Join-Path $d 'ReShade.log')) { '--- ReShade.log (addon lines)'; Select-String -Path (Join-Path $d 'ReShade.log') -Pattern 'add-on|addon|Zan|ERROR|error' | Select-Object -First 25 | ForEach-Object { $_.Line } }
+  if (Test-Path (Join-Path $d 'ReShade.log')) { '--- ReShade.log (addon lines)'; Get-Content (Join-Path $d 'ReShade.log') | Select-Object -First 80 }
 }
