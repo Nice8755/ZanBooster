@@ -2,3 +2,4 @@
 *.exe.new
 *.exe.old
 app/assets/addon/*.addon64
+clips/
