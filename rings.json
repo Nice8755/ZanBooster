@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.62",
-    "sha256": "4436feaf84e51734b638e985572de6c49cbaed0cae89de3f2666a65d453245c0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/cd51d8e1ee4b8267ce189c7e2a6d4043c58c0aa5/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เมฆไม่เป็นกรอบ ถนน/ใบไม้เปลี่ยนครบขึ้น"
+    "version": "4.20.63",
+    "sha256": "6f343762f8f553f80ccb9a401c4361bf5864f08aa4af8a1b591b5f88b2b74bed",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4356641c6228528044d32aa969ce9d72f4fe7c53/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เมฆ 4 แบบ ทางช้างเผือก กาแล็กซี่ ดวงจันทร์ สีรถ"
   },
   "vip": {
     "version": "4.20.62",
