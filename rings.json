@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.73",
-    "sha256": "5bc4b57d6d887e0e79a41d71fb5f844847bc5a1c4f8c521973eb60b7070f02a4",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a1e7a831aae38d94758ae05a3969527f5611cd80/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: กดเลือกแล้วเปิดใช้ให้เอง · ถนนเปลี่ยนได้ทุกเครื่อง · จดถนนให้อัตโนมัติ ยิ่งเล่นยิ่งแม่น"
+    "version": "4.20.74",
+    "sha256": "86a60db014485c534d94e5680517bc15795993860b9eab29b1b4873af3dd14e4",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4604aabfbcb30f601d757fbd957d4f806ed276f7/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: กดเลือกแล้วเปิดใช้ให้เอง · ถนนเปลี่ยนได้ทุกเครื่อง · จดถนนอัตโนมัติ ยิ่งเล่นยิ่งแม่น"
   },
   "vip": {
     "version": "4.20.71",
