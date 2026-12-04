@@ -14,7 +14,7 @@ inline float fbm(float u, float v, int base, int oct, uint32_t seed)
 	return s / t;
 }
 
-// เมฆ: mode 1 คมชัด (เพิ่มรายละเอียดขอบเมฆ) · 2 นุ่มฟู สว่าง · 3 พายุเข้ม · 4 ทองยามเย็น
+// เมฆ: mode 1 คมชัด (เพิ่มรายละเอียดขอบเมฆ) · 2 นุ่มฟู สว่าง · 3 พายุเข้ม · 4 ทองยามเย็น · 4.20.68: 5 ชมพูส้มยามเย็น 6 ขาวฟู 7 เงินแสงจันทร์
 // เก็บรูปทรงเมฆเดิมไว้ (ความสว่างเดิมเป็นตัวคุม) แค่เพิ่มรายละเอียดและโทน
 inline void clouds(uint32_t W, uint32_t H, std::vector<float> &px, int mode, float amt, uint32_t seed)
 {
@@ -29,10 +29,20 @@ inline void clouds(uint32_t W, uint32_t H, std::vector<float> &px, int mode, flo
 			else if (mode == 2) k = 1 + d * .45f * e + .10f * L;
 			else if (mode == 3) k = (1 + d * .9f * e) * (.62f + .18f * L);
 			else if (mode == 4) k = 1 + d * .6f * e;
+			else if (mode == 5) k = 1 + d * .55f * e;
+			else if (mode == 6) k = 1 + d * .35f * e + .16f * L;
+			else if (mode == 7) k = (1 + d * .7f * e) * (.80f + .12f * L);
 			for (int c = 0; c < 3; ++c) n[c] *= k;
 			if (mode == 1) { const float m = lum(n); for (int c = 0; c < 3; ++c) n[c] = m + (n[c] - m) * .85f + (n[c] - .5f) * .12f; }
 			if (mode == 3) { n[0] *= .92f; n[1] *= .96f; n[2] *= 1.04f; }
 			if (mode == 4) { const float w = sstep(.35f, .95f, L) * .55f; n[0] += (n[0] * 1.10f + .04f - n[0]) * w; n[1] += (n[1] * .92f - n[1]) * w; n[2] += (n[2] * .72f - n[2]) * w; }
+			// 4.20.68 สีเมฆใหม่ (รูปทรง/จำนวนเมฆเดิมของเกม เปลี่ยนแค่สีกับรายละเอียด)
+			if (mode == 5) { // ชมพูส้มยามเย็น: ส่วนสว่างอมส้ม ส่วนเงาอมชมพูม่วง
+				const float hi = sstep(.45f, .95f, L), lo = 1 - hi;
+				n[0] *= 1.08f + .02f * hi; n[1] *= .86f * hi + .74f * lo; n[2] *= .70f * hi + .92f * lo;
+			}
+			if (mode == 6) { const float m = lum(n); for (int c = 0; c < 3; ++c) n[c] = m + (n[c] - m) * .55f; n[2] *= 1.02f; } // ขาวฟูสะอาด
+			if (mode == 7) { const float m = lum(n); for (int c = 0; c < 3; ++c) n[c] = m + (n[c] - m) * .35f; n[0] *= .86f; n[1] *= .94f; n[2] *= 1.10f; } // เงินอมฟ้าแสงจันทร์
 			for (int c = 0; c < 3; ++c) p[c] += (std::min(1.f, std::max(0.f, n[c])) - p[c]) * amt;
 		}
 }
