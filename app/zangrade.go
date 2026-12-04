@@ -83,7 +83,7 @@ func v3or(v, def v3) v3 {
 	return v
 }
 
-// zgFx: ค่าทั้ง 78 ช่องของ ZanGrade.fx ตามลำดับเดิม · mode 0 = ช่องพื้นฐาน, 1 = ช่องของ ZanQV, 2 = ช่องของ ZanNVE
+// zgAll: ค่าทุกช่องของ ZanGrade.fx ชุดเก่า (ไว้อ้างอิง/เทสต์) · zgFx เอาเฉพาะช่องที่ยังมีใน ZanGrade.fx
 func zgAll(z zgv) []zgKV {
 	if z.SkinProtect == 0 {
 		z.SkinProtect = 0.6
@@ -130,15 +130,20 @@ func zgPick(z zgv, mode int) []zgKV {
 	return out
 }
 
-func zgFx(z zgv) fxSec { return fxSec{"ZanGrade", "ZanGrade.fx", zgPick(z, 0)} }
-
-func zgStyle(name string, z zgv) fxSec {
-	return fxSec{name, name + ".fx", zgPick(z, map[string]int{"ZanQV": 1, "ZanNVE": 2}[name])}
+func zgFx(z zgv) fxSec {
+	zgLoad()
+	var out []zgKV
+	for _, kv := range zgPick(z, 0) {
+		if strings.Contains(zgSrc, " "+kv.K+" <") { // ช่องที่ตัดออกแล้ว (ซ้อนบนจอ) ไม่ต้องเขียน
+			out = append(out, kv)
+		}
+	}
+	return fxSec{"ZanGrade", "ZanGrade.fx", out}
 }
 
-// zan3: พรีเซ็ตที่ใช้ ZanGrade + ZanQV + ZanNVE
+// zan3: พรีเซ็ตชุดเก่า (ใช้แค่ ZanGrade · 4.20.65 เลิกใช้ ZanQV / ZanNVE แล้ว)
 func zan3(z zgv) string {
-	return buildPreset([]fxSec{zgFx(z), zgStyle("ZanQV", z), zgStyle("ZanNVE", z)})
+	return buildPreset([]fxSec{zgFx(z)})
 }
 
 // buildPreset: ข้อความไฟล์พรีเซ็ต ReShade (CRLF แบบที่ ReShade เขียนเอง)
@@ -158,23 +163,15 @@ func buildPreset(secs []fxSec) string {
 	return b.String()
 }
 
-var zanStyles = []struct{ Name, Label, Key string }{
-	{"ZanNVE", "Zan NVE (custom)", "p11"},
-	{"ZanQV", "Zan QV (custom)", "p12"},
-}
+// zanOldFx: เอฟเฟกต์ที่เลิกใช้แล้ว (4.20.65) ลบออกจากเครื่องลูกค้า
+var zanOldFx = []string{"ZanQV.fx", "ZanNVE.fx"}
 
-// zanStyleFx: ZanGrade ฉบับเปลี่ยนชื่อ (ZanQV / ZanNVE / ZanGradeN กลางคืน) ให้ ReShade เห็นเป็นเอฟเฟกต์แยก
-func zanStyleFx(name, label, style string) string {
+// zanStyleFx: ZanGrade ฉบับเปลี่ยนชื่อ (ZanGradeN กลางคืน) ให้ ReShade เห็นเป็นเอฟเฟกต์แยก
+func zanStyleFx(name, label string) string {
 	zgLoad()
 	s := strings.ReplaceAll(zgSrc, "ZanGrade", name)
-	switch style {
-	case "ZanQV":
-		s = strings.Replace(s, "#define ZAN_MODE 0", "#define ZAN_MODE 1", 1)
-	case "ZanNVE":
-		s = strings.Replace(s, "#define ZAN_MODE 0", "#define ZAN_MODE 2", 1)
-	}
 	s = strings.Replace(s, "// "+name+".fx - Zan Booster Premium (ห้ามแจกจ่าย)",
-		"// "+name+".fx - "+label+" · ปรับแต่งเองได้ทุกหมวด · Zan Booster Premium (ห้ามแจกจ่าย)", 1)
+		"// "+name+".fx - "+label+" · Zan Booster Premium (ห้ามแจกจ่าย)", 1)
 	return strings.Replace(s, `ui_label = "Zan Grade (Zan Booster)"`, `ui_label = "`+label+` (Zan Booster)"`, 1)
 }
 
@@ -187,20 +184,20 @@ func zanGradeWrite(plugins string) {
 	p := zanFxPath(plugins, "ZanGrade.fx")
 	_ = os.MkdirAll(filepath.Dir(p), 0o755)
 	zanWriteOne(p, []byte(zgSrc))
-	for _, s := range zanStyles {
-		zanWriteOne(zanFxPath(plugins, s.Name+".fx"), []byte(zanStyleFx(s.Name, s.Label, s.Name)))
+	for _, n := range zanOldFx {
+		if p := zanFxPath(plugins, n); fileExists(p) {
+			zanWriteOne(p, nil)
+			os.Remove(p)
+		}
 	}
-	zanWriteOne(zanFxPath(plugins, "ZanGradeN.fx"), []byte(zanStyleFx("ZanGradeN", "Zan Grade Night", "")))
+	zanWriteOne(zanFxPath(plugins, "ZanGradeN.fx"), []byte(zanStyleFx("ZanGradeN", "Zan Grade Night")))
 	zanHudWrite(plugins)
 }
 
 // zanGradeRemove: ตอนเกมปิด ลบไฟล์ Zan ออก (กันคัดลอกไปแจก) · เขียนทับเป็นไฟล์ว่างก่อนลบ
 func zanGradeRemove(plugins string) {
 	zanHudRemove(plugins)
-	names := []string{"ZanGradeN.fx", "ZanGrade.fx"}
-	for _, s := range zanStyles {
-		names = append(names, s.Name+".fx")
-	}
+	names := append([]string{"ZanGradeN.fx", "ZanGrade.fx"}, zanOldFx...)
 	for _, n := range names {
 		if p := zanFxPath(plugins, n); fileExists(p) {
 			zanWriteOne(p, nil)

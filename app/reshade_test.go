@@ -9,7 +9,7 @@ import (
 
 func TestZanAssets(t *testing.T) {
 	zgLoad()
-	if !strings.HasPrefix(zgSrc, "// ZanGrade.fx") || len(zgSrc) != 46614 {
+	if !strings.HasPrefix(zgSrc, "// ZanGrade.fx") || len(zgSrc) != 26626 {
 		t.Fatalf("ZanGrade.fx ถอดไม่ถูก (%d)", len(zgSrc))
 	}
 	if !strings.Contains(zsTmpl, "ZAN_SHARP_ON %s") {
@@ -22,14 +22,16 @@ func TestZanPresetBody(t *testing.T) {
 	if p.File != "Zan_Preset_01.ini" {
 		t.Fatal(p.File)
 	}
-	if !strings.HasPrefix(p.Body, "Techniques=ZanGrade@ZanGrade.fx,ZanQV@ZanQV.fx,ZanNVE@ZanNVE.fx\r\n") {
+	if !strings.HasPrefix(p.Body, "Techniques=ZanGrade@ZanGrade.fx\r\n") {
 		t.Fatalf("หัวพรีเซ็ตผิด: %q", p.Body[:80])
 	}
 	if !strings.Contains(p.Body, "\r\n[ZanGrade.fx]\r\nBlack=0.030000\r\nWhite=1.000000\r\n") {
 		t.Fatal("ค่าพรีเซ็ตผิดรูปแบบ")
 	}
-	if strings.Contains(p.Body, "[ZanGrade.fx]\r\nAurora=") || !strings.Contains(p.Body, "[ZanQV.fx]\r\n") {
-		t.Fatal("แบ่งช่องตามหมวดผิด")
+	for _, k := range []string{"Aurora=", "SunShafts=", "LensFlare=", "RainDrops=", "Grain=", "ZanQV", "ZanNVE"} {
+		if strings.Contains(p.Body, k) {
+			t.Fatal("ยังมีของที่ลบแล้ว: " + k)
+		}
 	}
 	if len(zanPresets) != 12 {
 		t.Fatal(len(zanPresets))

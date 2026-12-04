@@ -36,9 +36,28 @@ func zanMySlot(s string) int {
 	return n
 }
 
+// zanDropOld: พรีเซ็ตของฉันที่บันทึกไว้ก่อน 4.20.65 ยังอ้าง ZanQV / ZanNVE (ลบแล้ว) เอาออกจากรายการเอฟเฟกต์
+func zanDropOld(body string) string {
+	ls := strings.Split(body, "\r\n")
+	for i, l := range ls {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok || (k != "Techniques" && k != "TechniqueSorting") {
+			continue
+		}
+		var keep []string
+		for _, t := range strings.Split(v, ",") {
+			if !strings.HasSuffix(t, "@ZanQV.fx") && !strings.HasSuffix(t, "@ZanNVE.fx") {
+				keep = append(keep, t)
+			}
+		}
+		ls[i] = k + "=" + strings.Join(keep, ",")
+	}
+	return strings.Join(ls, "\r\n")
+}
+
 // zanTransform: ใส่สีไฟถนนที่เลือก + โหมดประหยัด (ปิดเอฟเฟกต์ที่กินแรง ลดแสงฟุ้งครึ่งหนึ่ง)
 func zanTransform(body string) string {
-	body = zanApplyLight(body)
+	body = zanApplyLight(zanDropOld(body))
 	if !zanEco {
 		return body
 	}

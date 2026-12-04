@@ -3,7 +3,7 @@ package main
 // zanthai.go (4.20.40): ReShade ส่วนของ Zan เป็นภาษาไทย
 // - ฟอนต์: ฟอนต์ตั้งต้นของ ReShade ไม่มีอักษรไทย (ขึ้นเป็น ?) → ตั้ง [STYLE] Font เป็น Tahoma (มีในทุก Windows) ตอนเกมปิด
 //   เก็บค่าเดิมไว้ใน ReShade.zanfont แล้วคืนให้ตอนถอน ReShade · ลูกค้าตั้งฟอนต์อื่นไว้เอง = ไม่ยุ่ง
-// - ชื่อเมนูในเอฟเฟกต์ Zan (ZanGrade / ZanQV / ZanNVE / ZanGradeN / ZanSharp) แปลไทยตอนเขียนไฟล์
+// - ชื่อเมนูในเอฟเฟกต์ Zan (ZanGrade / ZanGradeN / ZanSharp) แปลไทยตอนเขียนไฟล์
 //   แปลเฉพาะข้อความที่โชว์ (ui_label / ui_category / ui_items) ชื่อค่าข้างในไม่เปลี่ยน พรีเซ็ตเดิมใช้ต่อได้
 // - เมนูหลักของ ReShade เอง (Home, Settings ...) เป็นของ ReShade ไม่มีภาษาไทย แก้จากฝั่งเราไม่ได้
 
@@ -22,8 +22,6 @@ var zanThaiCat = map[string]string{
 	"05. Sky":             "05. ท้องฟ้า",
 	"06. Street Lights":   "06. ไฟถนน",
 	"07. Bloom":           "07. แสงฟุ้ง",
-	"08. Road":            "08. ถนน",
-	"09. Foliage":         "09. ต้นไม้",
 	"10. Water":           "10. น้ำ",
 	"11. Film":            "11. ฟิล์ม",
 	"12. Lens":            "12. เลนส์",
@@ -33,13 +31,11 @@ var zanThaiCat = map[string]string{
 
 var zanThaiLabel = map[string]string{
 	// เอฟเฟกต์
-	"Zan Grade (Zan Booster)":                "Zan ปรับภาพ (Zan Booster)",
-	"Zan QV (custom) (Zan Booster)":          "Zan QV ปรับเอง (Zan Booster)",
-	"Zan NVE (custom) (Zan Booster)":         "Zan NVE ปรับเอง (Zan Booster)",
-	"Zan Grade Night (Zan Booster)":          "Zan ปรับภาพ กลางคืน (Zan Booster)",
-	"Zan Sharp (Zan Booster)":                "Zan เพิ่มความคม (Zan Booster)",
-	"Sharpness":                              "ความคม",
-	"Clarity":                                "ความชัดของรายละเอียด",
+	"Zan Grade (Zan Booster)":       "Zan ปรับภาพ (Zan Booster)",
+	"Zan Grade Night (Zan Booster)": "Zan ปรับภาพ กลางคืน (Zan Booster)",
+	"Zan Sharp (Zan Booster)":       "Zan เพิ่มความคม (Zan Booster)",
+	"Sharpness":                     "ความคม",
+	"Clarity":                       "ความชัดของรายละเอียด",
 	// 01 แสงและความคมชัด
 	"Dehaze (black point)":                       "ลดหมอก (จุดดำ)",
 	"White point":                                "จุดขาว",
@@ -52,7 +48,6 @@ var zanThaiLabel = map[string]string{
 	"Horizon dehaze (distance clarity)":          "ลดหมอกที่ขอบฟ้า (ไกลแล้วชัด)",
 	"Auto night mode (brighter lights at night)": "โหมดกลางคืนอัตโนมัติ (ไฟสว่างขึ้นตอนกลางคืน)",
 	"Auto dehaze (hazy/foggy mornings)":          "ลดหมอกอัตโนมัติ (เช้าหมอกลง)",
-	"Warm sunlight on lit surfaces (sunny only)": "แดดอุ่นบนพื้นที่โดนแดด (เฉพาะวันแดดออก)",
 	"Gloss pop (cars, glass, metal)":             "ความเงา (รถ กระจก โลหะ)",
 	"Atmospheric distance haze":                  "หมอกบาง ๆ ตามระยะไกล",
 	"Atmosphere color":                           "สีหมอกระยะไกล",
@@ -73,67 +68,37 @@ var zanThaiLabel = map[string]string{
 	"Highlight color shift (R,G,B)": "สีในส่วนสว่าง (แดง,เขียว,น้ำเงิน)",
 	"Split toning strength":         "ความแรงของโทนมืด/สว่าง",
 	// 05 ท้องฟ้า
-	"Deep blue sky":                  "ฟ้าสีน้ำเงินเข้ม",
-	"Cloud definition":               "เมฆชัดขึ้น",
-	"Cloud amount (- fewer / + more)": "ปริมาณเมฆ (- น้อยลง / + มากขึ้น)",
-	"Cloud drift speed":              "ความเร็วเมฆลอย",
-	"Sky gradient color":             "ไล่สีท้องฟ้า",
-	"Sky top color":                  "สีฟ้าด้านบน",
-	"Sky horizon color":              "สีฟ้าที่ขอบฟ้า",
-	"Aurora (night sky)":             "แสงเหนือ (ฟ้ากลางคืน)",
-	"Aurora color (bottom)":          "สีแสงเหนือ (ล่าง)",
-	"Aurora color (top)":             "สีแสงเหนือ (บน)",
-	"Aurora height":                  "ความสูงแสงเหนือ",
-	"Sun shafts (god rays)":          "ลำแสงแดด",
-	"Sun shaft color":                "สีลำแสงแดด",
-	"Aurora motion speed":            "ความเร็วแสงเหนือ",
+	"Deep blue sky":      "ฟ้าสีน้ำเงินเข้ม",
+	"Cloud definition":   "เมฆชัดขึ้น",
+	"Sky gradient color": "ไล่สีท้องฟ้า",
+	"Sky top color":      "สีฟ้าด้านบน",
+	"Sky horizon color":  "สีฟ้าที่ขอบฟ้า",
 	// 06 ไฟถนน
-	"Light color":                    "สีไฟ",
-	"Two-color street lights":        "ไฟถนนสองสี",
-	"Color for orange/yellow lights": "สีของไฟส้ม/เหลือง",
-	"Color for white/LED lights":     "สีของไฟขาว/LED",
-	"Emissive boost (windows, lamps, signs at night)": "ไฟเปล่งแสงชัดขึ้น (หน้าต่าง โคมไฟ ป้าย ตอนกลางคืน)",
-	"Neon signs boost (night)":       "ป้ายนีออนสดขึ้น (กลางคืน)",
-	"Light color strength":           "ความแรงของสีไฟ",
-	"Light glow":                     "ไฟเรืองแสง",
+	"Light color":              "สีไฟ",
+	"Neon signs boost (night)": "ป้ายนีออนสดขึ้น (กลางคืน)",
+	"Light color strength":     "ความแรงของสีไฟ",
+	"Light glow":               "ไฟเรืองแสง",
 	// 07 แสงฟุ้ง
 	"Bloom strength":  "ความแรงแสงฟุ้ง",
 	"Bloom threshold": "จุดเริ่มแสงฟุ้ง",
 	// 08 ถนน
-	"Road darkness (asphalt)":                       "ความเข้มถนน (ยางมะตอย)",
-	"Road cool tone":                                "ถนนโทนเย็น",
-	"Road gloss (wet sheen)":                        "ถนนเงา (เหมือนเปียก)",
-	"Clean road surface (smooth stains, remove dirt)": "ถนนสะอาด (ลบคราบ ลดรอยสกปรก)",
-	"Crisp lane markings (white lines, crosswalks)": "เส้นถนนคมชัด (เส้นขาว ทางม้าลาย)",
-	"Smooth road (strong: hides stains/patches, also fades road shadows)": "ถนนเรียบ (แรง: ซ่อนคราบ/รอยปะ แต่เงาบนถนนจางลงด้วย)",
-	"Light grey asphalt (fresh road look)":          "ยางมะตอยเทาอ่อน (เหมือนถนนใหม่)",
 	// 09 ต้นไม้
-	"Foliage color":          "สีต้นไม้",
-	"Foliage color strength": "ความแรงของสีต้นไม้",
-	"Foliage saturation":     "ความสดของต้นไม้",
-	"Foliage brightness":     "ความสว่างของต้นไม้",
 	// 10 น้ำ
 	"Water saturation": "ความสดของน้ำ",
 	// 11 ฟิล์ม
 	"Film fade (lifted blacks)": "ฟิล์มซีด (ดำไม่สุด)",
-	"Film grain":                "เกรนฟิล์ม",
 	"Vignette":                  "ขอบภาพมืด",
 	// 12 เลนส์
-	"Lens flare (sun) + light streaks": "แสงแฟลร์ (ดวงอาทิตย์) + เส้นแสง",
-	"Halation (film red glow)":         "แสงฟุ้งแดงแบบฟิล์ม",
-	"Chromatic aberration":             "สีเหลื่อมขอบภาพ",
+	"Halation (film red glow)": "แสงฟุ้งแดงแบบฟิล์ม",
+	"Chromatic aberration":     "สีเหลื่อมขอบภาพ",
 	// 13 อากาศ
 	"Auto rain/wet look (overcast detection)": "ฝน/พื้นเปียกอัตโนมัติ (ดูจากฟ้าครึ้ม)",
-	"Raindrops on screen":                     "หยดฝนบนจอ",
-	"Raindrops mode":                          "หยดฝนขึ้นเมื่อไหร่",
-	"Distance fog":                            "หมอกระยะไกล",
-	"Mist (whole screen haze)": "หมอกทั้งจอ",
-	"Mist color":               "สีหมอกทั้งจอ",
-	"Soft dreamy blur":         "ภาพนุ่มฟุ้ง (เบลอนวล)",
-	"Fog color":                               "สีหมอก",
+	"Mist (whole screen haze)":                "หมอกทั้งจอ",
+	"Mist color":                              "สีหมอกทั้งจอ",
+	"Soft dreamy blur":                        "ภาพนุ่มฟุ้ง (เบลอนวล)",
 	// 14 HUD
 	"Protect game HUD (mask from Zan Booster)": "ไม่แต่ง HUD ของเกม (ใช้ขอบเขตจาก Zan Booster)",
-	"Day/Night role":                           "ใช้ช่วงไหน",
+	"Day/Night role": "ใช้ช่วงไหน",
 }
 
 var zanThaiItems = map[string]string{

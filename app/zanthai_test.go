@@ -14,10 +14,7 @@ func TestZanThaiFxAllLabels(t *testing.T) {
 	thai := regexp.MustCompile(`\p{Thai}`)
 	ui := regexp.MustCompile(`ui_(label|category|items) = "([^"]*)"`)
 	srcs := map[string]string{"ZanGrade": zgSrc, "ZanSharp": zsTmpl}
-	for _, s := range zanStyles {
-		srcs[s.Name] = zanStyleFx(s.Name, s.Label, s.Name)
-	}
-	srcs["ZanGradeN"] = zanStyleFx("ZanGradeN", "Zan Grade Night", "")
+	srcs["ZanGradeN"] = zanStyleFx("ZanGradeN", "Zan Grade Night")
 	for name, src := range srcs {
 		out := zanThaiFx(src)
 		n := 0
