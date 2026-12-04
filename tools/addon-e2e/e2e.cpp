@@ -35,6 +35,7 @@ static LRESULT CALLBACK wp(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindo
 int main(int argc, char **argv)
 {
 	const int frames = argc > 1 ? atoi(argv[1]) : 1500;
+	const bool mrt = !(argc > 2 && strcmp(argv[2], "single") == 0); // เกมวาดพื้นลงหลายจอพร้อมกัน (G-buffer) · single = จอเดียว
 	WNDCLASSW wc = {}; wc.lpfnWndProc = wp; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"zane2e";
 	RegisterClassW(&wc);
 	HWND hwnd = CreateWindowW(L"zane2e", L"Zan add-on test", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 640, 360, nullptr, nullptr, wc.hInstance, nullptr);
@@ -69,7 +70,9 @@ int main(int argc, char **argv)
 	const char *src =
 		"Texture2D t0 : register(t0); Texture2D t1 : register(t1); Texture2D t2 : register(t2); SamplerState s : register(s0);\n"
 		"void vs(uint id : SV_VertexID, out float4 p : SV_Position, out float2 uv : TEXCOORD) { uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
-		"float4 ps(float4 p : SV_Position, float2 uv : TEXCOORD) : SV_Target { float2 u = float2(frac(uv.x * 3), uv.y); return uv.x < 1.0 / 3 ? t0.Sample(s, u) : uv.x < 2.0 / 3 ? t2.Sample(s, u) : t1.Sample(s, u); }\n";
+		"struct O { float4 a : SV_Target0; float4 b : SV_Target1; };\n"
+		"float4 pick(float2 uv) { float2 u = float2(frac(uv.x * 3), uv.y); return uv.x < 1.0 / 3 ? t0.Sample(s, u) : uv.x < 2.0 / 3 ? t2.Sample(s, u) : t1.Sample(s, u); }\n"
+		"O ps(float4 p : SV_Position, float2 uv : TEXCOORD) { O o; o.a = pick(uv); o.b = o.a; return o; }\n";
 	ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
 	if (FAILED(D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vb, &err)) ||
 	    FAILED(D3DCompile(src, strlen(src), nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &pb, &err))) { printf("E2E shader failed %s\n", err ? (char *)err->GetBufferPointer() : ""); return 2; }
@@ -80,7 +83,9 @@ int main(int argc, char **argv)
 	ID3D11SamplerState *ss = nullptr; dev->CreateSamplerState(&smp, &ss);
 
 	ID3D11Texture2D *bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void **)&bb);
-	ID3D11RenderTargetView *rtv = nullptr; dev->CreateRenderTargetView(bb, nullptr, &rtv);
+	ID3D11RenderTargetView *rtv[2] = {}; dev->CreateRenderTargetView(bb, nullptr, &rtv[0]);
+	{ D3D11_TEXTURE2D_DESC gd2 = {}; gd2.Width = 512; gd2.Height = 256; gd2.MipLevels = 1; gd2.ArraySize = 1; gd2.Format = DXGI_FORMAT_R8G8B8A8_UNORM; gd2.SampleDesc.Count = 1; gd2.BindFlags = D3D11_BIND_RENDER_TARGET;
+	  ID3D11Texture2D *g2 = nullptr; dev->CreateTexture2D(&gd2, nullptr, &g2); dev->CreateRenderTargetView(g2, nullptr, &rtv[1]); }
 	D3D11_TEXTURE2D_DESC bd; bb->GetDesc(&bd);
 	bd.Usage = D3D11_USAGE_STAGING; bd.BindFlags = 0; bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; bd.MiscFlags = 0;
 	ID3D11Texture2D *st = nullptr; dev->CreateTexture2D(&bd, nullptr, &st);
@@ -88,7 +93,7 @@ int main(int argc, char **argv)
 
 	for (int f = 0; f < frames; ++f) {
 		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
-		ctx->OMSetRenderTargets(1, &rtv, nullptr);
+		ctx->OMSetRenderTargets(mrt ? 2 : 1, rtv, nullptr);
 		ctx->RSSetViewports(1, &vp);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0);

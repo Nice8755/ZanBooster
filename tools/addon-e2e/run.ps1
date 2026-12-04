@@ -16,7 +16,8 @@ $cases = @(
   @{ name = 'C-on'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6" },
   @{ name = 'D-color'; addon = $true; zan = "World=1`r`nStyle1=2`r`nStyle3=3" },
   @{ name = 'E-wet'; addon = $true; zan = "World=1`r`nStyle1=0`r`nWet=1" },
-  @{ name = 'F-wetzan'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6`r`nWet=0.6" }
+  @{ name = 'F-wetzan'; addon = $true; zan = "World=1`r`nStyle1=6`r`nStyle3=6`r`nWet=0.6" },
+  @{ name = 'G-wet1rt'; addon = $true; zan = "World=1`r`nStyle1=0`r`nWet=1"; args = '4600 single' }
 )
 foreach ($c in $cases) {
   $d = Join-Path $work $c.name
@@ -28,8 +29,8 @@ foreach ($c in $cases) {
   if ($c.zan) { $ini += "[ZAN]`r`n$($c.zan)`r`n" }
   Set-Content (Join-Path $d 'ReShade.ini') $ini -Encoding ASCII
   "===== $($c.name)"
-  $p = Start-Process (Join-Path $d 'e2e.exe') -ArgumentList '1500' -WorkingDirectory $d -RedirectStandardOutput (Join-Path $d 'out.txt') -PassThru -NoNewWindow
-  if (-not $p.WaitForExit(120000)) { "TIMEOUT (hang)"; $p.Kill() }
+  $p = Start-Process (Join-Path $d 'e2e.exe') -ArgumentList $(if ($c.args) { $c.args } else { '1500' }) -WorkingDirectory $d -RedirectStandardOutput (Join-Path $d 'out.txt') -PassThru -NoNewWindow
+  if (-not $p.WaitForExit(240000)) { "TIMEOUT (hang)"; $p.Kill() }
   "exit=$($p.ExitCode)"
   Get-Content (Join-Path $d 'out.txt') -ErrorAction SilentlyContinue
   if (Test-Path (Join-Path $d 'Zan_Log.txt')) { '--- Zan_Log.txt'; Get-Content (Join-Path $d 'Zan_Log.txt') }
@@ -47,6 +48,11 @@ $bad = @()
 if (-not $last['A-noaddon']) { $bad += 'no baseline' }
 if ($last['B-off'] -ne $last['A-noaddon']) { $bad += 'World=0 changed the picture' }
 function road($n) { (($last[$n] -split ' ')[1..3]) -join ' ' }
+function gls($n) { (($last[$n] -split ' ')[9..11]) -join ' ' }
+function tint($n) { $v = ($last[$n] -split ' ')[1..3] | ForEach-Object { [double]$_ }; ($v | Measure-Object -Maximum).Maximum - ($v | Measure-Object -Minimum).Minimum }
+if ((gls 'E-wet') -eq (gls 'A-noaddon')) { $bad += 'gloss not changed (G-buffer)' }
+if ((gls 'G-wet1rt') -eq (gls 'A-noaddon')) { $bad += 'gloss not changed (single target fallback)' }
+if ((tint 'E-wet') -gt 3) { $bad += "wet road tinted ($(tint 'E-wet'))" }
 if ((road 'E-wet') -eq (road 'A-noaddon')) { $bad += 'wet road not changed' }
 if ((road 'F-wetzan') -eq (road 'C-on')) { $bad += 'wet on Zan road not changed' }
 foreach ($n in 'C-on', 'D-color') {
@@ -55,4 +61,4 @@ foreach ($n in 'C-on', 'D-color') {
   if (-not $last[$n] -or $a[5] -eq $b[5]) { $bad += "$n leaves not changed" }
 }
 if ($bad.Count) { "E2E FAIL: $($bad -join '; ')"; exit 1 }
-"E2E PASS: roads and leaves change with real ReShade"
+"E2E PASS: roads, leaves, wet road and road gloss change with real ReShade"

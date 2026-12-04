@@ -1,6 +1,7 @@
 // zan_fx.hpp (4.20.68): ลายพิเศษของ Zan วาดลงรูปของเกม (สร้างจากสูตร ไม่ได้ก๊อปรูปจากม็อดอื่น)
 // หิมะ / ใบไม้ร่วงบนพื้น / ถนนเปียกเงา · ทำกับรูปเต็มชั้นแรก (rgba float) ต่อกันไร้รอย (ลายวนรอบขอบรูป)
 #pragma once
+#include <algorithm>
 #include "zan_sky.hpp"
 
 namespace zfx {
@@ -76,7 +77,10 @@ inline void leaves(uint32_t W, uint32_t H, std::vector<float> &px, float amt, ui
 inline void wet(float w, float &r, float &g, float &b)
 {
 	if (w <= 0) return;
-	const float L = .299f * r + .587f * g + .114f * b, s = 1 + .30f * w, d = 1 - .34f * w, c = 1 + .18f * w;
+	const float L = .299f * r + .587f * g + .114f * b, d = 1 - .34f * w, c = 1 + .18f * w;
+	// 4.20.76 เพิ่มสีเฉพาะถนนที่มีสีจริง · ถนนเทา (สีต่างกันนิดเดียวจากการบีบรูป) ไม่ขยาย ไม่งั้นออกชมพูม่วง
+	const float ch = std::max({ r, g, b }) - std::min({ r, g, b }), sg = ch <= .05f ? 0.f : ch >= .14f ? 1.f : (ch - .05f) / .09f;
+	const float s = 1 + .30f * w * sg;
 	float o[3] = { L + (r - L) * s, L + (g - L) * s, L + (b - L) * s };
 	for (float &v : o) { v *= d; v = .18f + (v - .18f) * c; v = v < 0 ? 0 : v > 1 ? 1 : v; }
 	r = o[0]; g = o[1]; b = o[2];
