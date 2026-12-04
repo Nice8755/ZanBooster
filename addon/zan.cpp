@@ -415,6 +415,13 @@ void look_apply(const look &l, float amt, float extraDark, float &r, float &g, f
 
 inline bool wet_on(int k) { return (k == 1 || k == 22) && g_wet > 0; }
 
+// 4.20.76 สี -> 565 · สีเทา (แดง เขียว น้ำเงิน ใกล้กัน) ปัดช่องเขียวให้ตรงกับแดง/น้ำเงิน ไม่งั้นถนนเทาที่ทำให้เข้มออกม่วง/เขียว
+inline uint16_t pack565(float r, float g, float b)
+{
+	uint32_t R = uint32_t(r * 31 + .5f), G = uint32_t(g * 63 + .5f), B = uint32_t(b * 31 + .5f);
+	if (std::max({ r, g, b }) - std::min({ r, g, b }) < .03f) { const uint32_t v = uint32_t((r + g + b) / 3 * 31 + .5f); R = B = v; G = std::min(63u, uint32_t(v * 63.f / 31.f + .5f)); }
+	return uint16_t((R << 11) | (G << 5) | B);
+}
 void lut_build() // เรียกตอนถือ g_mtx
 {
 	for (int k = 1; k < KIND_N; ++k) {
@@ -426,7 +433,7 @@ void lut_build() // เรียกตอนถือ g_mtx
 		for (uint32_t c = 0; c < 65536; ++c) {
 			float r = ((c >> 11) & 31) / 31.f, g = ((c >> 5) & 63) / 63.f, b = (c & 31) / 31.f;
 			look_apply(l, g_amount[k], extra, r, g, b);
-			g_lut[k][c] = uint16_t((uint32_t(r * 31 + .5f) << 11) | (uint32_t(g * 63 + .5f) << 5) | uint32_t(b * 31 + .5f));
+			g_lut[k][c] = pack565(r, g, b);
 		}
 	}
 }
@@ -644,7 +651,7 @@ bool preview_req(const style_req &q, style_req &pv)
 		for (uint32_t c = 0; c < 65536; ++c) {
 			float r = ((c >> 11) & 31) / 31.f, g = ((c >> 5) & 63) / 63.f, b = (c & 31) / 31.f;
 			look_apply(pv.l, q.amt, q.extra, r, g, b);
-			lut[c] = uint16_t((uint32_t(r * 31 + .5f) << 11) | (uint32_t(g * 63 + .5f) << 5) | uint32_t(b * 31 + .5f));
+			lut[c] = pack565(r, g, b);
 		}
 	}
 	pv.lut = lut;
