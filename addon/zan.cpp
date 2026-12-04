@@ -32,6 +32,7 @@
 #include <cmath>
 #include <cstdio>
 #include "zan_road.hpp"
+#include "zan_sky.hpp"
 #include "zan_roads.hpp"
 
 using namespace reshade::api;
@@ -44,13 +45,15 @@ struct tex_info {
 	format fmt = format::unknown;
 	uint64_t seq = 0;
 	resource_view view = { 0 };
+	bool sky = false; // 4.20.63 น่าจะเป็นรูปท้องฟ้า (เมฆ ดาว ดวงจันทร์)
 	int cat = 0; // 4.20.38 เดาจากสี: 0 อื่น ๆ, 1 พื้นเทา (ถนน/ทางเดิน), 2 สีเขียว (ใบไม้/หญ้า), 3 normal map (ไม่ใช่รูปสี)
 };
 
 // ชื่อในไฟล์ Zan_Tex.ini (ห้ามแปล ไฟล์เดิมของลูกค้าใช้ชื่อนี้) · ชื่อที่โชว์อยู่ใน KINDS_TH
 // 4.20.46 ต่อท้าย: เส้นเลน (8) ลูกศรแยกเลน (9) · ห้ามแทรกกลาง (ini เก็บเป็นเลข)
-const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow" };
-const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน" };
+// 4.20.63 ต่อท้าย: เมฆ (10) ดาว (11) ดวงจันทร์ (12) รถ (13) · เปลี่ยนเฉพาะรูปที่จด (ไม่หาเอง)
+const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -140,7 +143,7 @@ const char *fmt_name(format f)
 // แก้ที่ตัวรูปพื้นผิวโดยตรง: รูปแบบบีบอัด BC1/BC2/BC3 (ที่เกมใช้เป็นส่วนใหญ่) แก้สีที่จุดหลักของแต่ละบล็อก 4x4 · RGBA8/BGRA8 แก้ทีละจุด
 
 struct look { float sat, tr, tg, tb, mix, cool, dark; };
-struct style_set { const char *name; look l; int surf = 0; }; // surf 1-99 = ถนนของ Zan (zroad::SURFS[surf-1]) · 101+ = ทางเดินของ Zan (zroad::WALKS[surf-101])
+struct style_set { const char *name; look l; int surf = 0; }; // surf 1-99 = ถนนของ Zan (zroad::SURFS[surf-1]) · 101+ = ทางเดินของ Zan (zroad::WALKS[surf-101]) · 201+ เมฆ (zsky::clouds) · 301+ ดาว (zsky::stars)
 // ลำดับในตารางห้ามสลับ (ReShade.ini เก็บเป็นเลขลำดับ และหน้าโปรแกรมใช้เลขเดียวกัน)
 //                                   sat   tint r g b       mix   cool  dark(+ = เข้ม, - = สว่าง)
 const style_set ROAD[] = {
@@ -204,10 +207,39 @@ const style_set LINE[] = {
 	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 } },
 };
 constexpr int LINE_CUSTOM = 8;
+// 4.20.63 ท้องฟ้า: ลายของ Zan สร้างจากสูตร (zan_sky.hpp) ทำในเธรดเบื้องหลังเหมือนลายถนน
+const style_set CLOUD[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Zan คมชัด",             { 1, 0, 0, 0, 0, 0, 0 }, 201 },
+	{ "Zan นุ่มฟู",             { 1, 0, 0, 0, 0, 0, 0 }, 202 },
+	{ "Zan พายุเข้ม",           { 1, 0, 0, 0, 0, 0, 0 }, 203 },
+	{ "Zan ทองยามเย็น",        { 1, 0, 0, 0, 0, 0, 0 }, 204 },
+};
+const style_set STAR[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "Zan ทางช้างเผือก",       { 1, 0, 0, 0, 0, 0, 0 }, 301 },
+	{ "Zan กาแล็กซี่",          { 1, 0, 0, 0, 0, 0, 0 }, 302 },
+	{ "Zan ดาวแน่น",           { 1, 0, 0, 0, 0, 0, 0 }, 303 },
+};
+const style_set MOON[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "สว่างขึ้น",              { .90f, 0, 0, 0, 0, 0, -.25f } },
+	{ "ทองอุ่น",               { 1, .95f, .80f, .55f, .45f, 0, -.08f } },
+	{ "ฟ้าน้ำแข็ง",             { .80f, .72f, .85f, 1.f, .45f, 0, -.10f } },
+	{ "หรี่ลง",                { .90f, 0, 0, 0, 0, 0, .30f } },
+};
+const style_set CAR[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "สีสด",                  { 1.30f, 0, 0, 0, 0, 0, 0 } },
+	{ "สีเข้มลึก",              { 1.15f, 0, 0, 0, 0, 0, .15f } },
+	{ "สีด้าน",                { .75f, 0, 0, 0, 0, 0, .06f } },
+	{ "สะอาด สว่าง",           { 1.05f, 0, 0, 0, 0, 0, -.10f } },
+};
 struct kind_styles { const style_set *s; int n; };
 template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
-// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow
-const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN), ks(LINE), ks(LINE) };
+// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow, Clouds, Stars, Moon, Car
+const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(PLAIN), ks(PLAIN), ks(LINE), ks(LINE), ks(CLOUD), ks(STAR), ks(MOON), ks(CAR) };
+static_assert(sizeof(KSTY) / sizeof(KSTY[0]) == KIND_N, "KSTY ต้องเท่ากับ KINDS");
 inline bool is_custom(int k, int style) { return ((k == 3 || k == 4) && style == LEAF_CUSTOM) || ((k == 8 || k == 9) && style == LINE_CUSTOM); }
 
 // ชุดประเทศ: ถนน + ทางเดิน + ใบไม้ + หญ้า + 4.20.46 สีเส้นเลน/ลูกศร ในทีเดียว · ต้นฉบับ = ทุกอย่างกลับเป็นของเกม
@@ -218,7 +250,7 @@ constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
 bool g_world = false;
 int g_style[KIND_N] = {};
-float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
 float g_roadDark = 0;
 float g_walkDark = 0; // 4.20.60 ความเข้มทางเดิน (เหมือน g_roadDark)
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
@@ -388,14 +420,16 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 	const int surf = q.surf;
 	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
 	const uint32_t W = d.texture.width, H = d.texture.height;
-	if (zs != nullptr) { // พื้นผิวของ Zan: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
+	if (zs != nullptr || surf > 200) { // พื้นผิวของ Zan / 4.20.63 เมฆ ดาว: สร้างลายใหม่จากชั้นเต็ม แล้วบีบลงทุกชั้น
 		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
 		std::vector<float> px;
 		for (uint32_t a = 0; a < s.layers; ++a) {
 			const size_t base = size_t(a) * s.levels;
 			if (s.p[base] == nullptr) continue;
 			zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
-			zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			else if (surf < 300) zsky::clouds(W, H, px, surf - 200, q.amt, uint32_t(hash) ^ (a * 977));
+			else zsky::stars(W, H, px, surf - 300, q.amt, uint32_t(hash) ^ (a * 977));
 			if (q.extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = q.extra > 0 ? px[i + c] * (1 - q.extra) : px[i + c] + (1 - px[i + c]) * -q.extra;
 			std::vector<float> cur, nxt;
 			uint32_t mw = W, mh = H;
@@ -600,10 +634,11 @@ thread_local std::vector<std::vector<uint8_t>> t_keep; // ข้อมูลร�
 thread_local std::shared_ptr<const std::vector<std::vector<uint8_t>>> t_keepRef; // 4.20.43 ข้อมูลจากที่จำไว้ (ใช้ตรง ๆ)
 // รหัส/ชนิดรูปจากข้อมูล "ก่อนแต่ง" (คิดใน create_resource) ส่งต่อให้ init_resource
 // (เดิมคิดจากรูปที่แต่งไปแล้ว → ถนนที่จดไว้ขึ้นว่ายังไม่จด และถ้ากดจดซ้ำจะได้รหัสที่ไม่มีวันตรง)
-struct pre_info { bool ok = false; uint64_t hash = 0; int cat = 0; uint32_t w = 0, h = 0; format fmt = format::unknown; };
+struct pre_info { bool ok = false; uint64_t hash = 0; int cat = 0; bool sky = false; uint32_t w = 0, h = 0; format fmt = format::unknown; };
 thread_local pre_info t_pre;
 thread_local std::shared_ptr<orig_tex> t_orig;
 int tex_guess(const resource_desc &d, const subresource_data &s);
+bool sky_guess(const resource_desc &d, const subresource_data &s);
 
 void rep_drop(device *dev, orig_tex &o) // เรียกตอนถือ g_mtx
 {
@@ -798,7 +833,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const uint64_t hash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
-	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
+	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.sky = g_record && sky_guess(d, init[0]); t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
 	const uint32_t levels = tex_levels(d), layers = tex_layers(d), n = levels * layers;
@@ -863,11 +898,11 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	return baked;
 }
 
-void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat)
+void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat, bool sky)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
 	tex_info &t = g_tex[res.handle];
-	t.cat = cat;
+	t.cat = cat; t.sky = sky;
 	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
 	if (t.seq == 0 || t.hash != hash) t.seq = ++g_seq; // 4.20.39 ลำดับคงที่ รูปเดิมโหลดซ้ำไม่กระโดดขึ้นหน้าแรก (กดแล้วไม่โดนรูปอื่น)
 	t.hash = hash; t.w = d.texture.width; t.h = d.texture.height; t.fmt = d.texture.format;
@@ -899,8 +934,8 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 		g_orig[res.handle] = std::move(o);
 	}
 	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
-	if (same) add_tex(res, d, pre.hash, pre.cat); // รหัสของรูปเดิม (ก่อนแต่ง)
-	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]));
+	if (same) add_tex(res, d, pre.hash, pre.cat, pre.sky); // รหัสของรูปเดิม (ก่อนแต่ง)
+	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]), sky_guess(d, init[0]));
 }
 
 void on_init_resource_view(device *dev, resource res, resource_usage usage, const resource_view_desc &desc, resource_view view)
@@ -956,7 +991,7 @@ bool on_update_texture(device *dev, const subresource_data &data, resource dst, 
 	const resource_desc d = dev->get_resource_desc(dst);
 	if (!keep(dev, d)) return false;
 	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
-	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data));
+	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data), sky_guess(d, data));
 	return false; // ไม่แก้อะไร
 }
 
@@ -1243,6 +1278,22 @@ void draw_world()
 		int cnt[KIND_N] = {};
 		for (auto &m : g_marks) ++cnt[m.second];
 		for (int k = 5; k <= 7; ++k) if (cnt[k] > 0) ch |= style_row(KINDS_TH[k], k); // ที่จดเองในหน้าขั้นสูง
+		// 4.20.63 ท้องฟ้า + รถ: เปลี่ยนเฉพาะรูปที่จดไว้ (เกมใช้รูปท้องฟ้าไม่กี่รูป จดครั้งเดียวพอ)
+		ImGui::SeparatorText("ท้องฟ้า");
+		ch |= style_row("เมฆ", 10);
+		ch |= style_row("ดาวกลางคืน", 11);
+		ch |= style_row("ดวงจันทร์", 12);
+		ImGui::SeparatorText("รถ");
+		ch |= style_row("สีรถ", 13);
+		if (cnt[10] + cnt[11] + cnt[12] + cnt[13] == 0) {
+			ImGui::TextColored(ImVec4(1.f, .75f, .3f, 1.f), "ท้องฟ้ากับรถต้องจดรูปก่อน");
+			ImGui::TextWrapped("กด \"จดรูปเมฆ / ดาว / รถ\" แล้วเลือกแสดง \"ท้องฟ้า\" มองฟ้า (กลางคืนเห็นดาว) ชี้รูปไหนแล้วฟ้าเป็นสีชมพู = รูปนั้น คลิกแล้วเลือก เมฆ / ดาวกลางคืน / ดวงจันทร์ · รถ: เลือกแสดง \"ทุกรูป\" ยืนใกล้รถ");
+		}
+		if (!g_adv && ImGui::Button("จดรูปเมฆ / ดาว / รถ")) {
+			g_adv = true; reshade::set_config_value(nullptr, "ZAN", "Advanced", "1");
+			g_record = true; reshade::set_config_value(nullptr, "ZAN", "Record", "1");
+			g_show = 6; g_page = 0;
+		}
 		ImGui::Spacing();
 		if (ImGui::Checkbox("ถนนทั้งเมือง (หาให้เอง)", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
 		ImGui::SameLine();
@@ -1302,6 +1353,39 @@ int marking_guess(const resource_desc &d, const subresource_data &s, tkind t)
 	const bool yellow = r > .5 && g > .38 && b < r - .2 && r - g < .3;
 	if (!white && !yellow) return 0;
 	return float(std::max(W, H)) / float(std::min(W, H)) >= 2.f ? 7 : 9;
+}
+
+// 4.20.63 รูปท้องฟ้า (โชว์ในหน้าหารูปแบบ "ท้องฟ้า"): ไม่มีสี และ มืดเกือบดำ (ดาว/ดวงจันทร์บนพื้นดำ) หรือ ขาวเทาสว่าง/ฟ้าอ่อน (เมฆ)
+bool sky_guess(const resource_desc &d, const subresource_data &s)
+{
+	const tkind t = tex_kind(d.texture.format);
+	if (t == tkind::none || s.data == nullptr) return false;
+	const uint8_t *p = static_cast<const uint8_t *>(s.data);
+	const uint32_t W = d.texture.width, H = d.texture.height;
+	const bool bc = t == tkind::bc1 || t == tkind::bc23;
+	const uint32_t cw = bc ? (W + 3) / 4 : W, ch = bc ? (H + 3) / 4 : H;
+	double r = 0, g = 0, b = 0, sat = 0, dark = 0; int n = 0;
+	for (int i = 0; i < 12; ++i)
+		for (int j = 0; j < 12; ++j) {
+			const uint32_t x = (cw * (2 * j + 1)) / 24, y = (ch * (2 * i + 1)) / 24;
+			float c[3];
+			if (bc) {
+				float blk[16][4];
+				zroad::bc_decode_color(p + size_t(y) * s.row_pitch + size_t(x) * (t == tkind::bc1 ? 8 : 16) + (t == tkind::bc1 ? 0 : 8), t == tkind::bc1, blk);
+				c[0] = (blk[0][0] + blk[15][0]) / 2; c[1] = (blk[0][1] + blk[15][1]) / 2; c[2] = (blk[0][2] + blk[15][2]) / 2;
+			} else {
+				const uint8_t *q = p + size_t(y) * s.row_pitch + size_t(x) * 4; const bool bg = t == tkind::bgra;
+				c[0] = q[bg ? 2 : 0] / 255.f; c[1] = q[1] / 255.f; c[2] = q[bg ? 0 : 2] / 255.f;
+			}
+			r += c[0]; g += c[1]; b += c[2]; ++n;
+			sat += std::max({ c[0], c[1], c[2] }) - std::min({ c[0], c[1], c[2] });
+			dark += (c[0] + c[1] + c[2]) < .15f;
+		}
+	r /= n; g /= n; b /= n; sat /= n; dark /= n;
+	const double L = (r + g + b) / 3;
+	if (b > .7 && std::fabs(r - .5) < .2 && std::fabs(g - .5) < .2) return false; // normal map
+	if (dark > .85) return true;                                                   // พื้นดำ (ดาว ดวงจันทร์)
+	return sat < .14 && L > .45 && b >= r - .02;                                   // ขาวเทา / ฟ้าอ่อน (เมฆ)
 }
 
 int tex_guess(const resource_desc &d, const subresource_data &s)
@@ -1533,18 +1617,18 @@ void draw_overlay(effect_runtime *rt)
 	ImGui::TextWrapped("ชี้เมาส์ที่รูป = ส่วนนั้นในเกมเป็นสีชมพู ดูได้เลยว่าคือถนนหรือไม่ · คลิกรูปเพื่อเลือกว่าเป็นอะไร หรือ \"ไม่ใช่ถนน\" · กรอบเหลือง = ถนนที่หาเจอเอง · สีเขียว = จดเอง");
 	if (ImGui::Checkbox("เฉพาะรูปใหญ่", &g_bigOnly)) g_page = 0;
 	ImGui::SameLine();
-	const char *shows[] = { "ทุกรูป", "ยังไม่จด", "จดแล้ว", "พื้นสีเทา (ถนน / ทางเดิน)", "สีเขียว (ใบไม้ / หญ้า)", "ที่หาเจอเอง (ถนน ใบไม้ หญ้า)" };
+	const char *shows[] = { "ทุกรูป", "ยังไม่จด", "จดแล้ว", "พื้นสีเทา (ถนน / ทางเดิน)", "สีเขียว (ใบไม้ / หญ้า)", "ที่หาเจอเอง (ถนน ใบไม้ หญ้า)", "ท้องฟ้า (เมฆ / ดาว / ดวงจันทร์)" };
 	ImGui::SetNextItemWidth(230);
-	if (ImGui::Combo("แสดง", &g_show, shows, 6, -1)) g_page = 0;
+	if (ImGui::Combo("แสดง", &g_show, shows, 7, -1)) g_page = 0;
 	ImGui::SameLine();
 	if (ImGui::Button("คัดลอกรายการที่จด")) ImGui::SetClipboardText(marks_text().c_str());
 
 	std::vector<std::pair<uint64_t, uint64_t>> list; // seq, handle (ใหม่สุดก่อน)
 	for (auto &e : g_tex) {
 		const tex_info &t = e.second;
-		if (g_bigOnly && (t.w < 512 || t.h < 512)) continue;
+		if (g_bigOnly && g_show != 6 && (t.w < 512 || t.h < 512)) continue; // ท้องฟ้า: รูปดาว/ดวงจันทร์มักเล็ก โชว์ทุกขนาด
 		const bool marked = g_marks.count(t.hash) != 0;
-		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1 && t.cat != 4 && t.cat != 8) || (g_show == 4 && t.cat != 2 && t.cat != 5 && t.cat != 6) || (g_show == 5 && !g_auto.count(t.hash))) continue;
+		if ((g_show == 1 && marked) || (g_show == 2 && !marked) || (g_show == 3 && t.cat != 1 && t.cat != 4 && t.cat != 8) || (g_show == 4 && t.cat != 2 && t.cat != 5 && t.cat != 6) || (g_show == 5 && !g_auto.count(t.hash)) || (g_show == 6 && !t.sky)) continue;
 		list.emplace_back(t.seq, e.first);
 	}
 	std::sort(list.rbegin(), list.rend());
