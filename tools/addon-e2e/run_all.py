@@ -60,7 +60,7 @@ for name, d in cases:
     except Exception as e:
         print('no shot', e)
 
-def diff(a, b): return max(abs(x - y) for x, y in zip(a, b))
+def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 bad = []
 base = res.get('base')
 if not base or len(base) != N: print('E2E FAIL: no baseline'); sys.exit(1)
@@ -74,8 +74,9 @@ for name, d in cases[1:]:
             ok = diff(r[k], base[k]) > 1
             table.setdefault(k, []).append((name, d[f'Style{k}'], ok))
             if not ok: bad.append(f'{name}: {kinds[k]} style {d[f"Style{k}"]} no change')
-for k in range(1, 7):
-    if diff(res['hd'][k], base[k]) <= 1: bad.append(f'hd: {kinds[k]} no change')
+for k in range(1, 7):  # HD = sharper (more grain contrast), average colour stays the same
+    print(f'HD {kinds[k]}: grain {base[k][3]:.2f} -> {res["hd"][k][3]:.2f}')
+    if res['hd'][k][3] <= base[k][3] + .3: bad.append(f'hd: {kinds[k]} not sharper')
 for k in (1, 22):
     if diff(res['wet'][k], base[k]) <= 1: bad.append(f'wet: {kinds[k]} no change')
 for k in (1, 2):

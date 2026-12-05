@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
+#include <algorithm>
 #include <string>
 #include <vector>
 #include <random>
@@ -42,6 +43,8 @@ int main(int argc, char **argv)
 		std::mt19937 rng(100 + k);
 		float a[3], b[3];
 		hsv(std::fmod(k * 0.137f, 1.f), .35f, .62f, a); hsv(std::fmod(k * 0.137f, 1.f), .40f, .40f, b);
+		if (k == 0) { hsv(.80f, .70f, .70f, a); hsv(.80f, .75f, .50f, b); } // ช่องที่ไม่ได้จด: ม่วงสด ไม่เข้าหมวดไหน (ตัวเสริมไม่ควรเดาว่าเป็นอะไร)
+		if (k == 11) { hsv(.62f, .40f, .10f, a); hsv(.62f, .40f, .04f, b); } // ดาว: ฟ้ากลางคืนมืดแบบรูปจริง
 		uint16_t hi = c565(a[0], a[1], a[2]), lo = c565(b[0], b[1], b[2]);
 		if (hi <= lo) std::swap(hi, lo);
 		if (hi == lo) hi = uint16_t(lo + 1);
@@ -105,9 +108,10 @@ int main(int argc, char **argv)
 			if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
 				printf("E2E cells");
 				for (int k = 0; k < N; ++k) {
-					double a[3] = {}; const int cx = (k % 6) * CW, cy = (k / 6) * CW;
-					for (int y = cy; y < cy + CW; ++y) for (int x = cx; x < cx + CW; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[c] += p[c]; }
-					printf(" %.1f,%.1f,%.1f", a[0] / (CW * CW), a[1] / (CW * CW), a[2] / (CW * CW));
+					double a[3] = {}, l1 = 0, l2 = 0; const int cx = (k % 6) * CW, cy = (k / 6) * CW;
+					for (int y = cy; y < cy + CW; ++y) for (int x = cx; x < cx + CW; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[c] += p[c]; const double l = (p[0] + p[1] + p[2]) / 3.0; l1 += l; l2 += l * l; }
+					const double n = CW * CW, sd = std::sqrt(std::max(0.0, l2 / n - (l1 / n) * (l1 / n))); // sd = ความคม/เม็ดลาย (HD ไม่เปลี่ยนสีเฉลี่ย)
+					printf(" %.1f,%.1f,%.1f,%.2f", a[0] / n, a[1] / n, a[2] / n, sd);
 				}
 				printf("\n");
 				FILE *bf = fopen("shot.bmp", "wb");
