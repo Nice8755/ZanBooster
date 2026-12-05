@@ -16,11 +16,15 @@ jobs:
         shell: powershell
         run: |
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e.cpp /Fe:e2e.exe d3d11.lib d3dcompiler.lib user32.lib"
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e.cpp /Fe:e2e.exe d3d11.lib d3dcompiler.lib user32.lib && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e_all.cpp /Fe:e2e_all.exe d3d11.lib d3dcompiler.lib user32.lib"
           if ($LASTEXITCODE) { throw 'build failed' }
       - name: Run with ReShade
         shell: powershell
         run: powershell -File tools/addon-e2e/run.ps1
+      - name: Every kind and style
+        if: always()
+        shell: powershell
+        run: python tools/addon-e2e/run_all.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -1,0 +1,89 @@
+# Zan add-on: test every kind and every style with real ReShade (run after run.ps1, which downloads ReShade)
+import os, re, sys, json, shutil, subprocess, base64, io
+root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+work = os.path.join(os.environ.get('RUNNER_TEMP', '.'), 'zan-all')
+os.makedirs(work, exist_ok=True)
+rs = os.path.join(os.environ.get('RUNNER_TEMP', '.'), 'zan-e2e', 'ReShade64.dll')
+src = open(os.path.join(root, 'addon', 'zan.cpp'), encoding='utf-8').read()
+tables = {}
+for m in re.finditer(r'const style_set (\w+)\[\] = \{(.*?)\n\};', src, re.S):
+    rows = [l for l in m.group(2).split('\n') if l.strip().startswith('{ "')]
+    tables[m.group(1)] = (len(rows), [i for i, l in enumerate(rows) if re.search(r',\s*true\s*\}', l)])
+ksty = re.findall(r'ks\((\w+)\)', re.search(r'const kind_styles KSTY\[\] = \{(.*?)\};', src).group(1))
+kinds = json.loads('[' + re.search(r'const char \*const KINDS_TH\[\] = \{(.*?)\};', src).group(1) + ']')
+N = len(ksty)
+cnt = [tables[t][0] for t in ksty]
+cust = [tables[t][1][0] if tables[t][1] else -1 for t in ksty]
+print('kinds', N, 'styles', cnt)
+
+def cfg(d):
+    return '\r\n'.join(f'{k}={v}' for k, v in d.items())
+cases = [('base', {'World': 0})]
+for s in range(1, max(cnt)):
+    d = {'World': 1}
+    for k in range(1, N):
+        d[f'Style{k}'] = s if s < cnt[k] else (s - 1) % (cnt[k] - 1) + 1
+    cases.append((f'style{s}', d))
+cases.append(('hd', {'World': 1, 'HD': 1}))
+cases.append(('wet', {'World': 1, 'Wet': 1}))
+cases.append(('dark0', {'World': 1, 'Style1': 1, 'Style2': 1}))
+cases.append(('dark1', {'World': 1, 'Style1': 1, 'Style2': 1, 'RoadDark': 0.6, 'WalkDark': 0.6}))
+for name, col in (('custA', '0.90 0.15 0.15'), ('custB', '0.15 0.30 0.95')):
+    d = {'World': 1}
+    for k in range(1, N):
+        if cust[k] >= 0: d[f'Style{k}'] = cust[k]; d[f'Color{k}'] = col
+    cases.append((name, d))
+
+res = {}
+for name, d in cases:
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\n' + cfg(d) + '\r\n')
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1200'], cwd=dd, capture_output=True, text=True, timeout=240).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    res[name] = [tuple(map(float, c.split(','))) for c in line.split()[2:]]
+    print('=====', name, 'ok' if len(res[name]) == N else 'NO RESULT ' + out[-300:])
+    lg = os.path.join(dd, 'Zan_Log.txt')
+    if os.path.exists(lg) and name in ('base', 'style1'): print(open(lg).read())
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).resize((384, 256)); b = io.BytesIO(); im.save(b, 'JPEG', quality=85)
+        s = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s), 3000): print('IMG', name, i, s[i:i + 3000])
+    except Exception as e:
+        print('no shot', e)
+
+def diff(a, b): return max(abs(x - y) for x, y in zip(a, b))
+bad = []
+base = res.get('base')
+if not base or len(base) != N: print('E2E FAIL: no baseline'); sys.exit(1)
+table = {}
+for name, d in cases[1:]:
+    r = res.get(name)
+    if not r or len(r) != N: bad.append(f'{name}: no result'); continue
+    if diff(r[0], base[0]) > 1: bad.append(f'{name}: unmarked texture changed')
+    for k in range(1, N):
+        if f'Style{k}' in d and d[f'Style{k}'] > 0:
+            ok = diff(r[k], base[k]) > 1
+            table.setdefault(k, []).append((name, d[f'Style{k}'], ok))
+            if not ok: bad.append(f'{name}: {kinds[k]} style {d[f"Style{k}"]} no change')
+for k in range(1, 7):
+    if diff(res['hd'][k], base[k]) <= 1: bad.append(f'hd: {kinds[k]} no change')
+for k in (1, 22):
+    if diff(res['wet'][k], base[k]) <= 1: bad.append(f'wet: {kinds[k]} no change')
+for k in (1, 2):
+    if diff(res['dark1'][k], res['dark0'][k]) <= 1: bad.append(f'dark: {kinds[k]} no change')
+for k in range(1, N):
+    if cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
+for k in range(1, N):
+    t = table.get(k, [])
+    print(f'KIND {k} {kinds[k]}: {sum(1 for x in t if x[2])}/{len(t)} styles changed')
+if bad:
+    print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)
+print('E2E ALL PASS: every kind, every style, HD, wet, darkness and custom colours change; unmarked texture untouched')

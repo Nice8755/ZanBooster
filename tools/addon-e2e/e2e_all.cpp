@@ -1,0 +1,129 @@
+// ทดสอบตัวเสริม Zan ทุกหมวด: รูป BC1 24 รูป (ช่องละหมวด, ช่อง 0 = รูปที่ไม่ได้จด ต้องไม่เปลี่ยน)
+// เขียน Zan_Tex.ini (จดรูปแต่ละรูปเป็นหมวดนั้น) ก่อนสร้างการ์ดจอ แล้ววาดเป็นตาราง 6x4 และอ่านสีเฉลี่ยของแต่ละช่อง
+// ใช้: e2e_all.exe <frames> [nomark]
+#include <windows.h>
+#include <d3d11.h>
+#include <d3dcompiler.h>
+#include <cstdio>
+#include <cstdint>
+#include <cmath>
+#include <string>
+#include <vector>
+#include <random>
+
+static const char *KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Treebark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sunflare", "Smoke", "Carlights", "Blood", "Sign", "Roadgloss", "Windows" };
+constexpr int N = 24, W = 512, LV = 10, CW = 128;
+
+static uint16_t c565(float r, float g, float b) { auto q = [](float v, int m) { v = v < 0 ? 0 : v > 1 ? 1 : v; return int(v * m + .5f); }; return uint16_t((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)); }
+static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n) { for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; } return h; }
+// เหมือน tex_hash ในตัวเสริม (BC1: slice = row_pitch * แถวบล็อก)
+static uint64_t tex_hash(const uint8_t *p, uint32_t rowPitch)
+{
+	const size_t n = size_t(rowPitch) * ((W + 3) / 4);
+	uint64_t h = 1469598103934665603ull;
+	const uint32_t hdr[3] = { W, W, uint32_t(DXGI_FORMAT_BC1_UNORM) };
+	h = fnv(h, reinterpret_cast<const uint8_t *>(hdr), sizeof(hdr));
+	constexpr size_t C = 4096;
+	if (n <= 3 * C) return fnv(h, p, n);
+	h = fnv(h, p, C); h = fnv(h, p + n / 2 - C / 2, C); return fnv(h, p + n - C, C);
+}
+static void hsv(float h, float s, float v, float *o) { const float c = v * s, x = c * (1 - std::fabs(std::fmod(h * 6, 2.f) - 1)), m = v - c; float r = 0, g = 0, b = 0; int i = int(h * 6) % 6; if (i == 0) { r = c; g = x; } else if (i == 1) { r = x; g = c; } else if (i == 2) { g = c; b = x; } else if (i == 3) { g = x; b = c; } else if (i == 4) { r = x; b = c; } else { r = c; b = x; } o[0] = r + m; o[1] = g + m; o[2] = b + m; }
+static LRESULT CALLBACK wp(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindowProcW(h, m, w, l); }
+
+int main(int argc, char **argv)
+{
+	const int frames = argc > 1 ? atoi(argv[1]) : 1500;
+	const bool mark = !(argc > 2 && strcmp(argv[2], "nomark") == 0);
+	// รูปทดสอบ: แต่ละช่องสีต่างกัน (ไม่จัด) มีเม็ดลาย ทุกชั้น mip
+	std::vector<std::vector<std::vector<uint8_t>>> data(N);
+	std::vector<std::vector<D3D11_SUBRESOURCE_DATA>> init(N);
+	std::string ini = "[Zan textures]\n";
+	for (int k = 0; k < N; ++k) {
+		std::mt19937 rng(100 + k);
+		float a[3], b[3];
+		hsv(std::fmod(k * 0.137f, 1.f), .35f, .62f, a); hsv(std::fmod(k * 0.137f, 1.f), .40f, .40f, b);
+		uint16_t hi = c565(a[0], a[1], a[2]), lo = c565(b[0], b[1], b[2]);
+		if (hi <= lo) std::swap(hi, lo);
+		if (hi == lo) hi = uint16_t(lo + 1);
+		data[k].resize(LV); init[k].resize(LV);
+		for (int m = 0; m < LV; ++m) {
+			const uint32_t w = W >> m ? W >> m : 1, bw = (w + 3) / 4;
+			data[k][m].resize(size_t(bw) * bw * 8);
+			for (uint32_t i = 0; i < bw * bw; ++i) { uint8_t *p = data[k][m].data() + size_t(i) * 8; p[0] = uint8_t(hi); p[1] = uint8_t(hi >> 8); p[2] = uint8_t(lo); p[3] = uint8_t(lo >> 8); const uint32_t idx = rng(); memcpy(p + 4, &idx, 4); }
+			init[k][m].pSysMem = data[k][m].data(); init[k][m].SysMemPitch = bw * 8;
+		}
+		if (k > 0 && mark) { char line[96]; snprintf(line, sizeof(line), "%016llX=%s e2e\n", (unsigned long long)tex_hash(data[k][0].data(), (W / 4) * 8), KINDS[k]); ini += line; }
+	}
+	if (mark) { FILE *f = fopen("Zan_Tex.ini", "wb"); if (f) { fwrite(ini.data(), 1, ini.size(), f); fclose(f); } }
+
+	WNDCLASSW wc = {}; wc.lpfnWndProc = wp; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"zanall";
+	RegisterClassW(&wc);
+	HWND hwnd = CreateWindowW(L"zanall", L"Zan add-on all kinds", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 800, 560, nullptr, nullptr, wc.hInstance, nullptr);
+	DXGI_SWAP_CHAIN_DESC sd = {};
+	sd.BufferCount = 1; sd.BufferDesc.Width = CW * 6; sd.BufferDesc.Height = CW * 4; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.OutputWindow = hwnd; sd.SampleDesc.Count = 1; sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+	ID3D11Device *dev = nullptr; ID3D11DeviceContext *ctx = nullptr; IDXGISwapChain *sc = nullptr;
+	if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &sd, &sc, &dev, nullptr, &ctx))) { printf("E2E device failed\n"); return 2; }
+	ID3D11ShaderResourceView *srv[N] = {};
+	for (int k = 0; k < N; ++k) {
+		D3D11_TEXTURE2D_DESC td = {}; td.Width = td.Height = W; td.MipLevels = LV; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC1_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		ID3D11Texture2D *t = nullptr;
+		if (FAILED(dev->CreateTexture2D(&td, init[k].data(), &t))) { printf("E2E tex %d failed\n", k); return 2; }
+		dev->CreateShaderResourceView(t, nullptr, &srv[k]);
+	}
+	std::string src = "SamplerState s : register(s0);\n";
+	for (int k = 0; k < N; ++k) src += "Texture2D t" + std::to_string(k) + " : register(t" + std::to_string(k) + ");\n";
+	src += "void vs(uint id : SV_VertexID, out float4 p : SV_Position) { float2 uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n";
+	src += "float4 pick(float2 p) { int i = int(p.y / 128) * 6 + int(p.x / 128); float2 u = frac(p / 128);\n";
+	for (int k = 0; k < N; ++k) src += "  if (i == " + std::to_string(k) + ") return t" + std::to_string(k) + ".Sample(s, u);\n";
+	src += "  return 0; }\nstruct O { float4 a : SV_Target0; float4 b : SV_Target1; };\nO ps(float4 p : SV_Position) { O o; o.a = pick(p.xy); o.b = o.a; return o; }\n";
+	ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
+	if (FAILED(D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vb, &err)) ||
+	    FAILED(D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &pb, &err))) { printf("E2E shader failed %s\n", err ? (char *)err->GetBufferPointer() : ""); return 2; }
+	ID3D11VertexShader *vs = nullptr; ID3D11PixelShader *ps = nullptr;
+	dev->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), nullptr, &vs);
+	dev->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), nullptr, &ps);
+	D3D11_SAMPLER_DESC smp = {}; smp.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR; smp.AddressU = smp.AddressV = smp.AddressW = D3D11_TEXTURE_ADDRESS_WRAP; smp.MaxLOD = D3D11_FLOAT32_MAX;
+	ID3D11SamplerState *ss = nullptr; dev->CreateSamplerState(&smp, &ss);
+	ID3D11Texture2D *bb = nullptr; sc->GetBuffer(0, __uuidof(ID3D11Texture2D), (void **)&bb);
+	ID3D11RenderTargetView *rtv[2] = {}; dev->CreateRenderTargetView(bb, nullptr, &rtv[0]);
+	D3D11_TEXTURE2D_DESC bd; bb->GetDesc(&bd);
+	{ D3D11_TEXTURE2D_DESC g2 = bd; g2.BindFlags = D3D11_BIND_RENDER_TARGET; ID3D11Texture2D *t = nullptr; dev->CreateTexture2D(&g2, nullptr, &t); dev->CreateRenderTargetView(t, nullptr, &rtv[1]); }
+	bd.Usage = D3D11_USAGE_STAGING; bd.BindFlags = 0; bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; bd.MiscFlags = 0;
+	ID3D11Texture2D *st = nullptr; dev->CreateTexture2D(&bd, nullptr, &st);
+	D3D11_VIEWPORT vp = { 0, 0, float(CW * 6), float(CW * 4), 0, 1 };
+	for (int f = 0; f < frames; ++f) {
+		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
+		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetSamplers(0, 1, &ss);
+		ctx->PSSetShaderResources(0, N, srv);
+		ctx->Draw(3, 0);
+		if (f + 1 == frames) {
+			ctx->CopyResource(st, bb);
+			D3D11_MAPPED_SUBRESOURCE m;
+			if (SUCCEEDED(ctx->Map(st, 0, D3D11_MAP_READ, 0, &m))) {
+				printf("E2E cells");
+				for (int k = 0; k < N; ++k) {
+					double a[3] = {}; const int cx = (k % 6) * CW, cy = (k / 6) * CW;
+					for (int y = cy; y < cy + CW; ++y) for (int x = cx; x < cx + CW; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[c] += p[c]; }
+					printf(" %.1f,%.1f,%.1f", a[0] / (CW * CW), a[1] / (CW * CW), a[2] / (CW * CW));
+				}
+				printf("\n");
+				FILE *bf = fopen("shot.bmp", "wb");
+				if (bf) {
+					const uint32_t BW = CW * 6, BH = CW * 4, rs = BW * 3, sz = 54 + rs * BH; uint8_t h[54] = { 'B', 'M' };
+					memcpy(h + 2, &sz, 4); h[10] = 54; h[14] = 40; memcpy(h + 18, &BW, 4); memcpy(h + 22, &BH, 4); h[26] = 1; h[28] = 24; fwrite(h, 1, 54, bf);
+					std::vector<uint8_t> row(rs);
+					for (int y = BH - 1; y >= 0; --y) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch; for (uint32_t x = 0; x < BW; ++x) { row[x * 3] = p[x * 4 + 2]; row[x * 3 + 1] = p[x * 4 + 1]; row[x * 3 + 2] = p[x * 4]; } fwrite(row.data(), 1, rs, bf); }
+					fclose(bf);
+				}
+				ctx->Unmap(st, 0);
+			}
+		}
+		sc->Present(0, 0);
+		Sleep(8);
+	}
+	printf("E2E done\n");
+	return 0;
+}
