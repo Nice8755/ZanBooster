@@ -79,7 +79,7 @@ int main(int argc, char **argv)
 	for (int k = 0; k < N; ++k) src += "Texture2D t" + std::to_string(k) + " : register(t" + std::to_string(k) + ");\n";
 	src += "void vs(uint id : SV_VertexID, out float4 p : SV_Position) { float2 uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n";
 	src += "float4 pick(float2 p) { int i = int(p.y / 128) * 6 + int(p.x / 128); float2 u = frac(p / 128);\n";
-	for (int k = 0; k < N; ++k) src += "  if (i == " + std::to_string(k) + ") return t" + std::to_string(k) + ".Sample(s, u);\n";
+	for (int k = 0; k < N; ++k) src += "  if (i == " + std::to_string(k) + ") return t" + std::to_string(k) + ".SampleLevel(s, u, 0);\n"; // ชั้นเต็ม: mip ของรูปทดสอบเป็นจุดสุ่มแยกชั้น ไม่ใช่ย่อจริง
 	src += "  return 0; }\nstruct O { float4 a : SV_Target0; float4 b : SV_Target1; };\nO ps(float4 p : SV_Position) { O o; o.a = pick(p.xy); o.b = o.a; return o; }\n";
 	ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
 	if (FAILED(D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vb, &err)) ||
