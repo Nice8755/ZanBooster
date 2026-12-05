@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: เพิ่มปุ่มส่งข้อมูลตัวเสริม ถ้าเข้าเกมแล้วไม่เปลี่ยน กดทีเดียวทีมงานเห็นว่าติดตรงไหน"
   },
   "vip": {
-    "version": "4.20.76",
-    "sha256": "31fb42376bbebccad4af337fd65e58dbe8bc9ccc0bb90cf919c48de4dfe9ff8c",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/04ed894877065d51cffb677df89f3160a3d50b85/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ถนนเปียกเงาไม่อมม่วงแล้ว และทดสอบตัวเสริมทุกหมวดกับ ReShade ตัวจริงก่อนปล่อย"
+    "version": "4.20.77",
+    "sha256": "c32e4facc2ed2f175f9df9f0652691cba0a71ea7e390f4503943931a7ef0b36a",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3ae575a66284907594c3328234898cfa3b3551d9/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เพิ่มปุ่มส่งข้อมูลตัวเสริม ถ้าเข้าเกมแล้วไม่เปลี่ยน กดทีเดียวทีมงานเห็นว่าติดตรงไหน"
   }
 }
