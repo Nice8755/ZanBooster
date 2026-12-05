@@ -61,6 +61,7 @@ for name, d in cases:
         print('no shot', e)
 
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
+def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
 base = res.get('base')
 if not base or len(base) != N: print('E2E FAIL: no baseline'); sys.exit(1)
@@ -68,10 +69,10 @@ table = {}
 for name, d in cases[1:]:
     r = res.get(name)
     if not r or len(r) != N: bad.append(f'{name}: no result'); continue
-    if diff(r[0], base[0]) > 1: bad.append(f'{name}: unmarked texture changed')
+    if moved(r[0], base[0]): bad.append(f'{name}: unmarked texture changed')
     for k in range(1, N):
         if f'Style{k}' in d and d[f'Style{k}'] > 0:
-            ok = diff(r[k], base[k]) > 1
+            ok = moved(r[k], base[k])
             table.setdefault(k, []).append((name, d[f'Style{k}'], ok))
             if not ok: bad.append(f'{name}: {kinds[k]} style {d[f"Style{k}"]} no change')
 for k in range(1, 7):  # HD = sharper (more grain contrast), average colour stays the same
