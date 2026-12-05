@@ -1,5 +1,6 @@
 # Zan add-on: test every kind and every style with real ReShade (run after run.ps1, which downloads ReShade)
 import os, re, sys, json, shutil, subprocess, base64, io
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 work = os.path.join(os.environ.get('RUNNER_TEMP', '.'), 'zan-all')
 os.makedirs(work, exist_ok=True)
