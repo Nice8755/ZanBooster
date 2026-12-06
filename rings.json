@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.77",
-    "sha256": "c32e4facc2ed2f175f9df9f0652691cba0a71ea7e390f4503943931a7ef0b36a",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3ae575a66284907594c3328234898cfa3b3551d9/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เพิ่มปุ่มส่งข้อมูลตัวเสริม ถ้าเข้าเกมแล้วไม่เปลี่ยน กดทีเดียวทีมงานเห็นว่าติดตรงไหน"
+    "version": "4.20.78",
+    "sha256": "53128b136a2d2271f816dd61affde1546ec4c01905eced702ca9a1bb73e94e02",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/1fae5d30a9aad548ee33dcfad3069c9e0cf0f22c/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: จำรูปในเกมได้เหมือนกันทุกเครื่องทุกการตั้งค่าพื้นผิว เตรียมรายชื่อในตัว ลูกค้าไม่ต้องจดเอง"
   },
   "vip": {
     "version": "4.20.77",
