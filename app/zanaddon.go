@@ -5,6 +5,7 @@ package main
 // ตัวไฟล์สร้างจาก addon/zan.cpp ตอน build (tools/build-addon.ps1) ฝังมากับ exe
 
 import (
+	"archive/zip"
 	"bytes"
 	"embed"
 	"os"
@@ -86,6 +87,7 @@ func zanAddonRefresh(plugins string) {
 	if !fileExists(f) || fivemRunningAny() {
 		return
 	}
+	zanCollectTick(plugins) // 4.20.79 เครื่องเจ้าของ: เปิดเก็บรูป + ทำ zip บน Desktop
 	if nb := zanAddonBytes(); len(nb) > 0 {
 		if ob, err := os.ReadFile(f); err == nil && !bytes.Equal(ob, nb) {
 			_ = os.WriteFile(f, nb, 0o644)
@@ -131,4 +133,63 @@ func (a *app) zanAddon(dir string, on bool) reshadeState {
 		st.Msg = "addon:on"
 	}
 	return st
+}
+
+// 4.20.79 เก็บรูปให้ทีมงาน: เฉพาะเครื่องเจ้าของ · ตัวเสริมจดทุกรูปที่เกมโหลดลง plugins\Zan_Collect.bin
+// ปิดเกมแล้ว โปรแกรมรวม Zan_Collect.bin + Zan_Tex.ini + Zan_Log.txt เป็น Zan_Collect.zip บน Desktop ให้เจ้าของส่งไฟล์เดียว
+// ลูกค้าไม่โดน (เครื่องอื่นไม่เปิด Collect) · ใช้ทำรายชื่อในตัว (zan_roads.hpp) ลูกค้าไม่ต้องจดเอง
+var zanCollectMachines = []string{"ZB-M6SWR-KZ37U"}
+
+func zanDesktop() string {
+	home := os.Getenv("USERPROFILE")
+	for _, d := range []string{filepath.Join(os.Getenv("OneDrive"), "Desktop"), filepath.Join(home, "OneDrive", "Desktop"), filepath.Join(home, "Desktop")} {
+		if os.Getenv("OneDrive") == "" && strings.HasPrefix(d, "Desktop") {
+			continue
+		}
+		if dirExists(d) {
+			return d
+		}
+	}
+	return ""
+}
+
+func zanCollectTick(plugins string) {
+	me := machineCode(machineGuid())
+	owner := false
+	for _, m := range zanCollectMachines {
+		if m == me {
+			owner = true
+		}
+	}
+	ini := filepath.Join(plugins, "ReShade.ini")
+	if !owner || !fileExists(zanAddonPath(plugins)) || !fileExists(ini) {
+		return
+	}
+	if u8IniGet(ini, "ZAN", "Collect") != "1" {
+		u8IniSet(ini, "ZAN", "Collect", "1")
+	}
+	bin := filepath.Join(plugins, "Zan_Collect.bin")
+	bi, err := os.Stat(bin)
+	desk := zanDesktop()
+	if err != nil || desk == "" {
+		return
+	}
+	out := filepath.Join(desk, "Zan_Collect.zip")
+	if zi, err := os.Stat(out); err == nil && !zi.ModTime().Before(bi.ModTime()) {
+		return
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, n := range []string{"Zan_Collect.bin", "Zan_Tex.ini", "Zan_Log.txt"} {
+		b, err := os.ReadFile(filepath.Join(plugins, n))
+		if err != nil {
+			continue
+		}
+		if w, err := zw.Create(n); err == nil {
+			w.Write(b)
+		}
+	}
+	if zw.Close() == nil {
+		_ = os.WriteFile(out, buf.Bytes(), 0o644)
+	}
 }

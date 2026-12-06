@@ -895,6 +895,121 @@ struct ev_t { uint64_t hash = 0; int kind = 0; std::atomic<uint32_t> ground{ 0 }
 std::unordered_map<uint64_t, std::shared_ptr<ev_t>> g_evView; // มุมมองของเกม -> หลักฐาน (ถือ g_repMtx)
 std::unordered_map<uint64_t, std::shared_ptr<ev_t>> g_evHash; // รหัสรูป -> หลักฐาน (ถือ g_mtx)
 std::atomic<int> g_evN{ 0 };
+
+// ===== 4.20.79 เก็บรูปให้ทีมงาน (Collect=1 · โปรแกรมเปิดให้เฉพาะเครื่องเจ้าของ) =====
+// เจ้าของเล่นเกมตามปกติ ตัวเสริมจดทุกรูปที่เกมโหลด: รหัส (tex_qhash) ขนาด ชนิด สิ่งที่เดาได้ รูปย่อ 16x16 และเกมวาดรูปนี้ตอนไหน
+// (วาดพื้น/G-buffer · วาดจอเดียว · ตัววาดพื้น) → plugins\Zan_Collect.bin · โปรแกรมทำ zip ไว้บน Desktop ให้ส่งมา → ทำรายชื่อในตัว (zan_roads.hpp)
+struct col_rec {
+	uint64_t hash = 0; uint32_t w = 0, h = 0, fmt = 0, levels = 0; int8_t cat = 0, sky = 0;
+	std::atomic<uint32_t> gbuf{ 0 }, single{ 0 }, ground{ 0 };
+	uint8_t thumb[16 * 16 * 4] = {};
+	std::vector<uint64_t> views;
+};
+bool g_collect = false;
+std::mutex g_colMtx;
+std::unordered_map<uint64_t, std::unique_ptr<col_rec>> g_col; // รหัสรูป → ข้อมูล
+std::unordered_map<uint64_t, col_rec *> g_colRes;               // รูปของเกม → ข้อมูล
+std::shared_mutex g_colViewMtx;
+std::unordered_map<uint64_t, col_rec *> g_colView;              // มุมมองของรูป → ข้อมูล (นับตอนเกมวาด)
+std::atomic<int> g_colViewN{ 0 };
+std::wstring g_colFile;
+
+void collect_thumb(const resource_desc &d, const subresource_data *init, col_rec &r)
+{
+	const tkind t = tex_kind(d.texture.format);
+	if (t == tkind::none) return;
+	const uint32_t levels = tex_levels(d);
+	uint32_t m = 0;
+	while (m + 1 < levels && std::max(d.texture.width >> m, d.texture.height >> m) > 64) ++m;
+	const uint32_t mw = std::max(1u, d.texture.width >> m), mh = std::max(1u, d.texture.height >> m);
+	if (std::max(mw, mh) > 256 || init[m].data == nullptr) return; // ไม่มีชั้นย่อ: ข้าม (แกะรูปใหญ่ตอนโหลด = เกมกระตุก)
+	const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
+	std::vector<float> px;
+	zroad::decode(static_cast<const uint8_t *>(init[m].data), init[m].row_pitch, mw, mh, zf, px);
+	for (uint32_t y = 0; y < 16; ++y)
+		for (uint32_t x = 0; x < 16; ++x) {
+			const uint32_t x0 = x * mw / 16, x1 = std::max(x0 + 1, (x + 1) * mw / 16), y0 = y * mh / 16, y1 = std::max(y0 + 1, (y + 1) * mh / 16);
+			float a[4] = {}; uint32_t n = 0;
+			for (uint32_t yy = y0; yy < y1 && yy < mh; ++yy)
+				for (uint32_t xx = x0; xx < x1 && xx < mw; ++xx, ++n)
+					for (int c = 0; c < 4; ++c) a[c] += px[(size_t(yy) * mw + xx) * 4 + c];
+			for (int c = 0; c < 4; ++c) r.thumb[(y * 16 + x) * 4 + c] = uint8_t(std::min(1.f, a[c] / std::max(1u, n)) * 255 + .5f);
+		}
+}
+
+void collect_add(const resource_desc &d, const subresource_data *init, uint64_t hash, int cat)
+{
+	{
+		std::lock_guard<std::mutex> l(g_colMtx);
+		if (g_col.count(hash) || g_col.size() >= 40000) return;
+	}
+	auto r = std::make_unique<col_rec>();
+	r->hash = hash; r->w = d.texture.width; r->h = d.texture.height; r->fmt = uint32_t(d.texture.format); r->levels = tex_levels(d);
+	r->cat = int8_t(cat); r->sky = int8_t(sky_guess(d, init[0]) ? 1 : 0);
+	collect_thumb(d, init, *r);
+	std::lock_guard<std::mutex> l(g_colMtx);
+	if (!g_col.count(hash)) g_col[hash] = std::move(r);
+}
+
+void collect_res(uint64_t res, uint64_t hash)
+{
+	std::lock_guard<std::mutex> l(g_colMtx);
+	auto it = g_col.find(hash);
+	if (it != g_col.end()) g_colRes[res] = it->second.get();
+}
+
+void collect_view(uint64_t res, uint64_t view)
+{
+	std::lock_guard<std::mutex> l(g_colMtx);
+	auto it = g_colRes.find(res);
+	if (it == g_colRes.end()) return;
+	it->second->views.push_back(view);
+	std::unique_lock<std::shared_mutex> l2(g_colViewMtx);
+	g_colView[view] = it->second; g_colViewN = int(g_colView.size());
+}
+
+void collect_forget(uint64_t res)
+{
+	std::lock_guard<std::mutex> l(g_colMtx);
+	auto it = g_colRes.find(res);
+	if (it == g_colRes.end()) return;
+	{
+		std::unique_lock<std::shared_mutex> l2(g_colViewMtx);
+		for (uint64_t v : it->second->views) g_colView.erase(v);
+		g_colViewN = int(g_colView.size());
+	}
+	it->second->views.clear();
+	g_colRes.erase(it);
+}
+
+// เรียกตอนถือ g_mtx (อ่านรูปที่จด) · ทุก 60 วิ
+void collect_save()
+{
+	static uint64_t last = 0;
+	const uint64_t now = GetTickCount64();
+	if (!g_collect || g_colFile.empty() || now - last < 60000) return;
+	last = now;
+	std::lock_guard<std::mutex> l(g_colMtx);
+	if (g_col.empty()) return;
+	FILE *f = nullptr;
+	const std::wstring tmp = g_colFile + L".tmp";
+	if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || f == nullptr) return;
+	const char magic[8] = { 'Z', 'A', 'N', 'C', 'O', 'L', '1', 0 };
+	fwrite(magic, 1, 8, f);
+	const uint32_t n = uint32_t(g_col.size());
+	fwrite(&n, 4, 1, f);
+	for (auto &e : g_col) {
+		const col_rec &r = *e.second;
+		auto mk = g_marks.find(r.hash); auto au = g_auto.find(r.hash);
+		const int8_t mark = mk != g_marks.end() ? int8_t(mk->second) : int8_t(-1), autoK = au != g_auto.end() ? int8_t(au->second) : int8_t(0);
+		const uint32_t cnt[3] = { r.gbuf.load(), r.single.load(), r.ground.load() };
+		const uint32_t hdr[4] = { r.w, r.h, r.fmt, r.levels };
+		const int8_t k[4] = { r.cat, r.sky, mark, autoK };
+		fwrite(&r.hash, 8, 1, f); fwrite(hdr, 4, 4, f); fwrite(k, 1, 4, f); fwrite(cnt, 4, 3, f); fwrite(r.thumb, 1, sizeof(r.thumb), f);
+	}
+	fclose(f);
+	MoveFileExW(tmp.c_str(), g_colFile.c_str(), MOVEFILE_REPLACE_EXISTING);
+}
 bool g_autoMark = true; // ini AutoMark
 int g_autoRoadN = 0, g_autoNoN = 0; // จดเองไปแล้วในรอบนี้
 void on_bind_rts(command_list *cmd, uint32_t count, const resource_view *rtvs, resource_view)
@@ -914,7 +1029,7 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
@@ -922,6 +1037,19 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	const uint64_t ps = t_psCmd == cmd ? t_ps : 0;
 	learn.clear();
 	bool any = false;
+	if (g_colViewN.load(std::memory_order_relaxed) != 0) { // 4.20.79 เก็บรูป: นับว่าเกมวาดรูปนี้ตอนไหน
+		const bool rtKnown = t_rtCmd == cmd;
+		bool groundPs = false;
+		if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); groundPs = g_psStrong.count(ps) != 0; }
+		std::shared_lock<std::shared_mutex> l3(g_colViewMtx);
+		for (uint32_t i = 0; i < u.count; ++i) {
+			if (v[i].handle == 0) continue;
+			auto c = g_colView.find(v[i].handle);
+			if (c == g_colView.end()) continue;
+			if (rtKnown && t_rtN >= 2) c->second->gbuf.fetch_add(1, std::memory_order_relaxed); else c->second->single.fetch_add(1, std::memory_order_relaxed);
+			if (groundPs) c->second->ground.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
 	{
 		std::shared_lock<std::shared_mutex> lock(g_repMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
@@ -1024,7 +1152,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.78 qhash diag t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.79 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1039,6 +1167,7 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 	g_seenTick = g_overlayTick;
 	auto_mark_tick();
 	diag_tick();
+	collect_save();
 	{ static uint64_t lastSave = 0; const uint64_t nowS = GetTickCount64(); if (g_marksDirty && nowS - lastSave > 5000) { lastSave = nowS; g_marksDirty = false; marks_save(); } }
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
@@ -1115,6 +1244,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	const uint64_t hash = tex_qhash(d, init), oldHash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
+	if (g_collect) collect_add(d, init, hash, cat); // 4.20.79 เก็บรูปให้ทีมงาน
 	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.sky = g_record && sky_guess(d, init[0]); t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
 	const tkind t = tex_kind(d.texture.format);
 	if (t == tkind::none) return false;
@@ -1222,6 +1352,7 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 	t_pre.ok = false; t_orig.reset();
 	if (t_self) return;
 	const bool same = pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format;
+	if (g_collect && same) collect_res(res.handle, pre.hash);
 	if (o && same) {
 		std::lock_guard<std::mutex> lock(g_mtx);
 		orig_forget(dev, res.handle);
@@ -1237,6 +1368,7 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 void on_init_resource_view(device *dev, resource res, resource_usage usage, const resource_view_desc &desc, resource_view view)
 {
 	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
+	if (g_collect) collect_view(res.handle, view.handle);
 	std::lock_guard<std::mutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
 	if (it == g_orig.end()) return;
@@ -1300,6 +1432,7 @@ bool on_update_texture(device *dev, const subresource_data &data, resource dst, 
 void on_destroy_resource(device *dev, resource res)
 {
 	if (t_self) return;
+	if (g_collect) collect_forget(res.handle);
 	std::lock_guard<std::mutex> lock(g_mtx);
 	orig_forget(dev, res.handle);
 	auto it = g_tex.find(res.handle);
@@ -2323,6 +2456,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = p;
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		g_logFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Log.txt";
+		g_colFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Collect.bin";
 		marks_load();
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
 		{ size_t nr = 0; for (auto &b : g_builtin) if (b.second == 1) ++nr; g_exact = nr >= 30; } // 4.20.71 นับเฉพาะรูปถนน (รายชื่อมีหมวดอื่นด้วย) · ถนนมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
@@ -2333,6 +2467,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoTree", v, &n)) g_autoTree = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoMark", v, &n)) g_autoMark = v[0] != '0'; }
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Collect", v, &n)) g_collect = v[0] == '1'; } // 4.20.79 เก็บรูปให้ทีมงาน
 		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) { g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); g_cacheCap = std::max(size_t(384) << 20, std::min(size_t(1024) << 20, size_t(ms.ullTotalPhys / 12))); } }
 		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
 		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
