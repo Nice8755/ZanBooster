@@ -18,12 +18,12 @@ constexpr int N = 24, W = 512, LV = 10, CW = 128;
 
 static uint16_t c565(float r, float g, float b) { auto q = [](float v, int m) { v = v < 0 ? 0 : v > 1 ? 1 : v; return int(v * m + .5f); }; return uint16_t((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)); }
 static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n) { for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; } return h; }
-// เหมือน tex_hash ในตัวเสริม (BC1: slice = row_pitch * แถวบล็อก)
-static uint64_t tex_hash(const uint8_t *p, uint32_t rowPitch)
+// เหมือน hash_level ในตัวเสริม (BC1: slice = row_pitch * แถวบล็อก)
+static uint64_t hash_level(const uint8_t *p, uint32_t w)
 {
-	const size_t n = size_t(rowPitch) * ((W + 3) / 4);
+	const size_t n = size_t((w + 3) / 4 * 8) * ((w + 3) / 4);
 	uint64_t h = 1469598103934665603ull;
-	const uint32_t hdr[3] = { W, W, uint32_t(DXGI_FORMAT_BC1_UNORM) };
+	const uint32_t hdr[3] = { w, w, uint32_t(DXGI_FORMAT_BC1_UNORM) };
 	h = fnv(h, reinterpret_cast<const uint8_t *>(hdr), sizeof(hdr));
 	constexpr size_t C = 4096;
 	if (n <= 3 * C) return fnv(h, p, n);
@@ -56,7 +56,7 @@ int main(int argc, char **argv)
 			for (uint32_t i = 0; i < bw * bw; ++i) { uint8_t *p = data[k][m].data() + size_t(i) * 8; p[0] = uint8_t(hi); p[1] = uint8_t(hi >> 8); p[2] = uint8_t(lo); p[3] = uint8_t(lo >> 8); const uint32_t idx = rng(); memcpy(p + 4, &idx, 4); }
 			init[k][m].pSysMem = data[k][m].data(); init[k][m].SysMemPitch = bw * 8;
 		}
-		if (k > 0 && mark) { char line[96]; snprintf(line, sizeof(line), "%016llX=%s e2e\n", (unsigned long long)tex_hash(data[k][0].data(), (W / 4) * 8), KINDS[k]); ini += line; }
+		if (k > 0 && mark) { char line[96]; snprintf(line, sizeof(line), "%016llX=%s e2e\n", (unsigned long long)(k % 2 ? hash_level(data[k][0].data(), W) : hash_level(data[k][2].data(), W >> 2) ^ 0x5A51ull), KINDS[k]); ini += line; }
 	}
 	if (mark) { FILE *f = fopen("Zan_Tex.ini", "wb"); if (f) { fwrite(ini.data(), 1, ini.size(), f); fclose(f); } }
 
@@ -128,6 +128,19 @@ int main(int argc, char **argv)
 		}
 		sc->Present(0, 0);
 		Sleep(8);
+	}
+	if (mark) { // 4.20.78 รูปที่จดด้วยรหัสเดิม (ชั้นเต็ม) ต้องถูกย้ายเป็นรหัสใหม่ (ชั้น 128) ใน Zan_Tex.ini
+		std::string txt; FILE *f = fopen("Zan_Tex.ini", "rb");
+		if (f) { char b[4096]; size_t r; while ((r = fread(b, 1, sizeof(b), f)) > 0) txt.append(b, r); fclose(f); }
+		int ok = 0, old = 0;
+		for (int k = 1; k < N; ++k) {
+			char q[20], o[20];
+			snprintf(q, sizeof(q), "%016llX", (unsigned long long)(hash_level(data[k][2].data(), W >> 2) ^ 0x5A51ull));
+			snprintf(o, sizeof(o), "%016llX", (unsigned long long)hash_level(data[k][0].data(), W));
+			if (txt.find(q) != std::string::npos) ++ok;
+			if (txt.find(o) != std::string::npos) ++old;
+		}
+		printf("E2E migrate %d/%d old %d\n", ok, N - 1, old);
 	}
 	printf("E2E done\n");
 	return 0;

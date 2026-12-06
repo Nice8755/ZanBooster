@@ -39,6 +39,8 @@ def main(files):
             if not m:
                 continue
             name = m.group(2)
+            if 'auto-no' in line:  # 4.20.75 "ไม่ใช่" ที่ตัวเสริมจดเองเคยผิด ไม่เอาเข้ารายชื่อ
+                continue
             k = 0 if name == 'None' else K.get(name)
             if k is None:
                 bad += 1; print('ข้าม (ไม่รู้จักชนิด):', line.strip()); continue

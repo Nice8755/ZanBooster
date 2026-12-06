@@ -35,7 +35,7 @@ for name, col in (('custA', '0.90 0.15 0.15'), ('custB', '0.15 0.30 0.95')):
         if cust[k] >= 0: d[f'Style{k}'] = cust[k]; d[f'Color{k}'] = col
     cases.append((name, d))
 
-res = {}
+res = {}; mig = {}
 for name, d in cases:
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
@@ -48,6 +48,7 @@ for name, d in cases:
     except subprocess.TimeoutExpired:
         out = 'TIMEOUT'
     line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    mig[name] = next((l for l in out.splitlines() if l.startswith('E2E migrate')), '')
     res[name] = [tuple(map(float, c.split(','))) for c in line.split()[2:]]
     print('=====', name, 'ok' if len(res[name]) == N else 'NO RESULT ' + out[-300:])
     lg = os.path.join(dd, 'Zan_Log.txt')
@@ -63,6 +64,8 @@ for name, d in cases:
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
+print('MIGRATE', mig.get('style1', ''))
+if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')
 if not base or len(base) != N: print('E2E FAIL: no baseline'); sys.exit(1)
 table = {}

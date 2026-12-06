@@ -87,6 +87,7 @@ int kind_of(uint64_t hash)
 	if (g_exact) return 0; // แม่นแบบม็อด: ไม่เดาถนนเอง
 	return g_autoRoad ? a->second : 0; // ถนน ทางเดิน
 }
+bool g_marksDirty = false; // 4.20.78 ย้ายรหัสรูปที่จดไว้ → บันทึกใหม่
 bool listed(uint64_t hash) { return g_marks.count(hash) != 0 || g_builtin.count(hash) != 0; } // จดเอง/อยู่ในรายชื่อ
 std::map<uint64_t, std::string> g_markInfo;
 uint64_t g_seq = 0;
@@ -105,12 +106,12 @@ uint64_t fnv(uint64_t h, const uint8_t *p, size_t n)
 }
 
 // รหัสรูป: ขนาด + ชนิด + ข้อมูลรูปช่วงต้น/กลาง/ท้าย (เร็ว ไม่ทำให้เกมกระตุก)
-uint64_t tex_hash(const resource_desc &d, const subresource_data &s)
+uint64_t hash_level(format fmt, uint32_t w, uint32_t hgt, const subresource_data &s)
 {
-	const size_t n = format_slice_pitch(d.texture.format, s.row_pitch, d.texture.height);
+	const size_t n = format_slice_pitch(fmt, s.row_pitch, hgt);
 	const uint8_t *p = static_cast<const uint8_t *>(s.data);
 	uint64_t h = 1469598103934665603ull;
-	const uint32_t hdr[3] = { d.texture.width, d.texture.height, uint32_t(d.texture.format) };
+	const uint32_t hdr[3] = { w, hgt, uint32_t(fmt) };
 	h = fnv(h, reinterpret_cast<const uint8_t *>(hdr), sizeof(hdr));
 	if (p == nullptr || n == 0) return h;
 	constexpr size_t C = 4096;
@@ -118,6 +119,24 @@ uint64_t tex_hash(const resource_desc &d, const subresource_data &s)
 	h = fnv(h, p, C);
 	h = fnv(h, p + n / 2 - C / 2, C);
 	return fnv(h, p + n - C, C);
+}
+// รหัสเดิม (ถึง 4.20.77): คิดจากชั้นเต็ม → เครื่องที่ตั้งพื้นผิวต่ำ เกมโหลดรูปเล็กกว่า รหัสไม่ตรง · ใช้ย้ายรูปที่จดไว้เดิมมาเป็นรหัสใหม่
+uint64_t tex_hash(const resource_desc &d, const subresource_data &s) { return hash_level(d.texture.format, d.texture.width, d.texture.height, s); }
+uint32_t tex_levels(const resource_desc &d);
+// 4.20.78 รหัสรูปไม่ขึ้นกับคุณภาพพื้นผิว: คิดจากชั้นย่อที่ด้านยาว ≤ 128 (เกมตัดเฉพาะชั้นใหญ่ ชั้นเล็กข้อมูลเหมือนกันทุกเครื่อง)
+// รายชื่อในตัว (zan_roads.hpp) ใช้รหัสนี้ → เจ้าของจดครั้งเดียว ลูกค้าทุกเครื่องทุกการตั้งค่าได้ด้วย
+uint32_t hash_mip(const resource_desc &d)
+{
+	const uint32_t levels = tex_levels(d);
+	uint32_t m = 0;
+	while (m + 1 < levels && std::max(d.texture.width >> m, d.texture.height >> m) > 128) ++m;
+	return m;
+}
+uint64_t tex_qhash(const resource_desc &d, const subresource_data *init)
+{
+	const uint32_t m = hash_mip(d);
+	if (m == 0 || init[m].data == nullptr) return hash_level(d.texture.format, d.texture.width, d.texture.height, init[0]) ^ 0x5A51ull;
+	return hash_level(d.texture.format, std::max(1u, d.texture.width >> m), std::max(1u, d.texture.height >> m), init[m]) ^ 0x5A51ull;
 }
 
 bool keep(device *dev, const resource_desc &d)
@@ -1005,7 +1024,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.75 diag t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.78 qhash diag t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1020,6 +1039,7 @@ void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint
 	g_seenTick = g_overlayTick;
 	auto_mark_tick();
 	diag_tick();
+	{ static uint64_t lastSave = 0; const uint64_t nowS = GetTickCount64(); if (g_marksDirty && nowS - lastSave > 5000) { lastSave = nowS; g_marksDirty = false; marks_save(); } }
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
@@ -1093,7 +1113,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	t_pre.ok = false; t_orig.reset();
 	// 4.20.61 ปิดอยู่ก็เก็บต้นฉบับถนน/ต้นไม้ที่หาเจอ (ไม่แต่ง) ไม่งั้นเปิดทีหลังระหว่างเล่น รูปที่โหลดไปแล้วเปลี่ยนไม่ได้ = ถนนไม่ติด
 	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
-	const uint64_t hash = tex_hash(d, init[0]);
+	const uint64_t hash = tex_qhash(d, init), oldHash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
 	t_pre.ok = true; t_pre.hash = hash; t_pre.cat = cat; t_pre.sky = g_record && sky_guess(d, init[0]); t_pre.w = d.texture.width; t_pre.h = d.texture.height; t_pre.fmt = d.texture.format;
 	const tkind t = tex_kind(d.texture.format);
@@ -1108,6 +1128,10 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	style_req q; uint64_t sig; bool hold, gate, road;
 	{
 		std::lock_guard<std::mutex> lock(g_mtx);
+		if (!g_marks.empty() && !g_marks.count(hash)) { // 4.20.78 รูปที่จดด้วยรหัสเดิม → ย้ายเป็นรหัสใหม่ (บันทึกตอน present)
+			auto om = g_marks.find(oldHash);
+			if (om != g_marks.end()) { g_marks[hash] = om->second; g_markInfo[hash] = g_markInfo[oldHash]; g_marks.erase(om); g_markInfo.erase(oldHash); g_marksDirty = true; }
+		}
 		int autoKind = cat == 4 ? 1 : cat == 5 ? 3 : cat == 6 ? 4 : cat == 7 ? 8 : cat == 9 ? 9 : cat == 8 ? 2 : 0; // 4.20.46 + เส้นเลน ลูกศร ทางเดิน/คอนกรีต/อิฐ
 		// 4.20.68 รูปความเงาของถนน (spec): เกมโหลดรูปชุดเดียวกันต่อกัน (ลาย / normal / ความเงา) → รูปไม่มีสีที่ตามหลังรูปยางมะตอยไม่เกิน 3 รูป ขนาดเท่ากันหรือครึ่ง/สองเท่า
 		// เป็นการเดา ถ้าจับผิดรูป จดเป็น "ไม่ใช่" ได้ · ถนนเปียกส่วนสี (k1) ทำงานแม้หารูปความเงาไม่เจอ
@@ -1207,7 +1231,7 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 	}
 	if (!g_record || init == nullptr || init->data == nullptr || !keep(dev, d)) return;
 	if (same) add_tex(res, d, pre.hash, pre.cat, pre.sky); // รหัสของรูปเดิม (ก่อนแต่ง)
-	else add_tex(res, d, tex_hash(d, init[0]), tex_guess(d, init[0]), sky_guess(d, init[0]));
+	else add_tex(res, d, tex_qhash(d, init), tex_guess(d, init[0]), sky_guess(d, init[0]));
 }
 
 void on_init_resource_view(device *dev, resource res, resource_usage usage, const resource_view_desc &desc, resource_view view)
@@ -1269,7 +1293,7 @@ bool on_update_texture(device *dev, const subresource_data &data, resource dst, 
 	const resource_desc d = dev->get_resource_desc(dst);
 	if (!keep(dev, d)) return false;
 	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
-	add_tex(dst, d, tex_hash(d, data), tex_guess(d, data), sky_guess(d, data));
+	add_tex(dst, d, hash_mip(d) == 0 ? tex_hash(d, data) ^ 0x5A51ull : tex_hash(d, data), tex_guess(d, data), sky_guess(d, data)); // อัปโหลดทีละชั้น: รูปเล็กได้รหัสใหม่ รูปใหญ่ใช้รหัสชั้นเต็ม
 	return false; // ไม่แก้อะไร
 }
 
