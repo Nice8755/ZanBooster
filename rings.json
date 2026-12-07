@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.82",
-    "sha256": "e4e0cad997d469e91b21ba99d05c1e8c6ab49ef962603c3ebf1807f52f47eabc",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a769fa431f22b820f7c63152d2acbc3f04d47ab5/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ปุ่มส่งไฟล์เก็บรูปเข้าห้องรายงาน (เครื่องทีมงาน)"
+    "version": "4.20.83",
+    "sha256": "396527a0ce8a7ea6987ca6600354fc4dcdb88556c1209d1666255f4b36a6f04c",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c4e9b09978295a7a0f9dcc9306f96dead63f74fc/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เพิ่มเครื่องทีมงานสำหรับเก็บข้อมูลรูป"
   },
   "vip": {
     "version": "4.20.82",
