@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.79",
-    "sha256": "70187b0816a31415a338ecc87e6f6f3ad16635447aab1178fdd378009ca3b006",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/332500ea257fc92b035622316672c141ca92bf20/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เครื่องทีมงานเก็บข้อมูลรูปในเกมเองระหว่างเล่น เพื่อทำรายชื่อถนน/ท้องฟ้า/รถในตัว ลูกค้าไม่ต้องจดเอง"
+    "version": "4.20.80",
+    "sha256": "56f0053ce2c49287ae6629dcdf249d3b3c33c987669b7869457f521eb002233f",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/01bb3d4294df4ae6d18e11668d19f95f07efb544/ZanBooster.exe",
+    "notes": "แก้ปุ่มย่อ/ปิดหน้าต่างมุมขวาบนหาย"
   },
   "vip": {
     "version": "4.20.79",
