@@ -146,7 +146,7 @@ func (a *app) zanAddon(dir string, on bool) reshadeState {
 // 4.20.79 เก็บรูปให้ทีมงาน: เฉพาะเครื่องเจ้าของ · ตัวเสริมจดทุกรูปที่เกมโหลดลง plugins\Zan_Collect.bin
 // ปิดเกมแล้ว โปรแกรมรวม Zan_Collect.bin + Zan_Tex.ini + Zan_Log.txt เป็น Zan_Collect.zip บน Desktop ให้เจ้าของส่งไฟล์เดียว
 // ลูกค้าไม่โดน (เครื่องอื่นไม่เปิด Collect) · ใช้ทำรายชื่อในตัว (zan_roads.hpp) ลูกค้าไม่ต้องจดเอง
-var zanCollectMachines = []string{"ZB-M6SWR-KZ37U"}
+var zanCollectMachines = []string{"ZB-M6SWR-KZ37U", "ZB-GHHEC-4SX2E"}
 
 func zanDesktop() string {
 	// 4.20.81 Desktop จริงจาก Windows (ย้ายไป D:\ / OneDrive ก็เจอ) → สำรอง: เดาเส้นทาง → เอกสาร
