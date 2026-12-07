@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.80",
-    "sha256": "56f0053ce2c49287ae6629dcdf249d3b3c33c987669b7869457f521eb002233f",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/01bb3d4294df4ae6d18e11668d19f95f07efb544/ZanBooster.exe",
-    "notes": "แก้ปุ่มย่อ/ปิดหน้าต่างมุมขวาบนหาย"
+    "version": "4.20.81",
+    "sha256": "9960292a6ebca24e1774f46e99a4a4c079a8ec1cfeb3f3b92140f9e27e880ce0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/704336a3cc4f04103e5f7d135859e194f4000086/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เครื่องทีมงานมีปุ่มเปิดไฟล์เก็บรูป"
   },
   "vip": {
     "version": "4.20.80",
