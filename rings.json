@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.81",
-    "sha256": "9960292a6ebca24e1774f46e99a4a4c079a8ec1cfeb3f3b92140f9e27e880ce0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/704336a3cc4f04103e5f7d135859e194f4000086/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เครื่องทีมงานมีปุ่มเปิดไฟล์เก็บรูป"
+    "version": "4.20.82",
+    "sha256": "e4e0cad997d469e91b21ba99d05c1e8c6ab49ef962603c3ebf1807f52f47eabc",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a769fa431f22b820f7c63152d2acbc3f04d47ab5/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ปุ่มส่งไฟล์เก็บรูปเข้าห้องรายงาน (เครื่องทีมงาน)"
   },
   "vip": {
     "version": "4.20.80",
