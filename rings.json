@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.84",
-    "sha256": "7b4d67633282a77f921f8f63e8206344377e06eb4f1b2b548986b085ce1c766b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5a20016efb0fc2593ec3da3339ca62ab5ead9764/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: ไม่เปลี่ยนรูปที่ไม่ใช่ถนน 33 รูป จากข้อมูลที่ทีมงานเก็บในเกม"
+    "version": "4.20.85",
+    "sha256": "2218b117b743802e35fcf0d1b6c3bf3576497926340a30f2d3953868a4132aee",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/80a3b632db2eab7a8d7be7f18ef0d0c46beececb/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เอาส่วนรถออก (สีรถ ไฟรถ ควันล้อ) · ไม่เปลี่ยนรูปที่ไม่ใช่ถนน 33 รูป จากข้อมูลที่ทีมงานเก็บในเกม"
   },
   "vip": {
     "version": "4.20.83",
