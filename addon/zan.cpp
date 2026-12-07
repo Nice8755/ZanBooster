@@ -70,7 +70,11 @@ std::unordered_map<uint64_t, int> g_builtin; // 4.20.54 รายชื่อถ
 bool g_exact = false; // 4.20.54 แม่นแบบม็อด: ถนน/ทางเดินเปลี่ยนเฉพาะรูปในรายชื่อ (ไม่เดาเอง) · ใบไม้/หญ้ายังหาเองเหมือนเดิม
 
 // ชนิดของรูปนี้ (เรียกตอนถือ g_mtx): จดเอง > รายชื่อ > หาเอง · 0 = ไม่แต่ง
-int kind_of(uint64_t hash)
+// 4.20.85 เจ้าของสั่งเอาส่วนรถออก: รถ (13) ควันล้อ (18) ไฟรถ (19) ไม่เปลี่ยนแล้ว (เลขหมวดยังอยู่ เพราะ ini เก็บเป็นเลข)
+inline bool car_kind(int k) { return k == 13 || k == 18 || k == 19; }
+int kind_raw(uint64_t hash);
+int kind_of(uint64_t hash) { const int k = kind_raw(hash); return car_kind(k) ? 0 : k; }
+int kind_raw(uint64_t hash)
 {
 	auto m = g_marks.find(hash);
 	if (m != g_marks.end()) return m->second;
@@ -371,7 +375,7 @@ const mood_set MOODS[] = {
 	{ "หน้าหนาว", false, { {1, 13}, {2, 12}, {3, 9}, {4, 9}, {10, 6}, {11, 3}, {12, 3}, {15, 5}, {16, 3}, {17, 3}, {23, 2} } },
 	{ "ใบไม้ร่วง", false, { {1, 5}, {2, 13}, {3, 3}, {4, 10}, {10, 5}, {12, 2}, {15, 3}, {16, 4}, {17, 2}, {23, 1} } },
 	{ "ซากุระ", false, { {1, 1}, {2, 1}, {3, 5}, {4, 1}, {10, 2}, {11, 1}, {15, 1}, {16, 2}, {17, 1} } },
-	{ "ไซเบอร์นีออน", false, { {1, 3}, {2, 4}, {3, 2}, {4, 2}, {10, 3}, {11, 2}, {12, 3}, {15, 3}, {16, 5}, {17, 5}, {18, 3}, {23, 5} } },
+	{ "ไซเบอร์นีออน", false, { {1, 3}, {2, 4}, {3, 2}, {4, 2}, {10, 3}, {11, 2}, {12, 3}, {15, 3}, {16, 5}, {17, 5}, {23, 5} } },
 	{ "เขตร้อน", false, { {1, 1}, {2, 2}, {3, 1}, {4, 1}, {10, 1}, {11, 1}, {15, 2}, {16, 2}, {17, 1} } },
 	{ "คืนออโรร่า", false, { {10, 7}, {11, 5}, {12, 3}, {15, 3}, {16, 3}, {23, 3} } },
 };
@@ -1152,7 +1156,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.84 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.85 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1768,7 +1772,7 @@ bool color_row(const char *label, int k)
 }
 
 // หมวดที่ต้องจดรูปก่อน (ตัวเสริมหาเองไม่ได้) · 22 ความเงาถนนหาเองได้
-inline bool need_mark(int k) { return k >= 5 && k != 7 && k != 8 && k != 9 && k != 22; }
+inline bool need_mark(int k) { return k >= 5 && !car_kind(k) && k != 7 && k != 8 && k != 9 && k != 22; }
 int g_kindCnt[KIND_N] = {}; // จำนวนรูปที่จด/อยู่ในรายชื่อ ต่อหมวด (นับใหม่ทุกเฟรมตอนวาดเมนู)
 
 // การ์ดของหมวด: ชื่อ + ป้ายสถานะ (ต้นฉบับ / แบบที่ใช้ / ต้องจดรูปก่อน) + แถวแบบ + แถวสี
@@ -1984,14 +1988,6 @@ bool draw_world()
 			ch |= kind_card("สายฟ้า", 14, CYAN, true);
 			ImGui::EndTabItem();
 		}
-		// ----- รถ -----
-		if (ImGui::BeginTabItem("รถ")) {
-			tab_hint("ต้องจดรูปก่อน (แท็บ จดรูป) · ยืนใกล้รถแล้วจด");
-			ch |= kind_card("สีรถ", 13, RED, true);
-			ch |= kind_card("ไฟหน้า / ไฟท้าย", 19, IM_COL32(255, 240, 200, 255), true);
-			ch |= kind_card("ควันล้อ / ฝุ่น", 18, GREY, true);
-			ImGui::EndTabItem();
-		}
 		// ----- เมือง -----
 		if (ImGui::BeginTabItem("เมือง")) {
 			tab_hint("ต้องจดรูปก่อน (แท็บ จดรูป) · ไฟต่าง ๆ จดตอนกลางคืน");
@@ -2020,11 +2016,11 @@ bool draw_world()
 			card_end();
 			int marked = 0;
 			for (int k = 5; k < KIND_N; ++k) if (need_mark(k)) marked += g_kindCnt[k];
-			card_begin("จดรูปท้องฟ้า / รถ / น้ำ / ไฟ / ตึก", AMBER, marked > 0 ? "จดแล้ว" : "ยังไม่ได้จด", marked > 0 ? GREEN : AMBER);
+			card_begin("จดรูปท้องฟ้า / น้ำ / ไฟ / ตึก", AMBER, marked > 0 ? "จดแล้ว" : "ยังไม่ได้จด", marked > 0 ? GREEN : AMBER);
 			ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.78f, .82f, .89f, 1.f));
 			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
 			ImGui::TextUnformatted("1. กด \"เริ่มจดรูป\"");
-			ImGui::TextUnformatted("2. เลือกแสดง \"ท้องฟ้า\" · รถ น้ำ ไฟ ตึก: เลือก \"ทุกรูป\" แล้วเอาติ๊กรูปใหญ่ออก");
+			ImGui::TextUnformatted("2. เลือกแสดง \"ท้องฟ้า\" · น้ำ ไฟ ตึก: เลือก \"ทุกรูป\" แล้วเอาติ๊กรูปใหญ่ออก");
 			ImGui::TextUnformatted("3. ชี้เมาส์ที่รูป ส่วนนั้นในเกมจะเป็นสีชมพู");
 			ImGui::TextUnformatted("4. คลิกรูป แล้วเลือกว่าเป็นอะไร");
 			ImGui::PopStyleColor();
@@ -2422,6 +2418,7 @@ void draw_overlay(effect_runtime *rt)
 			ImGui::TextDisabled("รูปนี้คือ");
 			const int cur = kind_of(t.hash);
 			for (int k = 0; k < KIND_N; ++k) {
+				if (car_kind(k)) continue;
 				if (ImGui::Selectable(k == 0 ? "ไม่ใช่ถนน (ไม่ต้องเปลี่ยน)" : KINDS_TH[k], cur == k, 0, ImVec2(0, 0))) {
 					if (k == 0) {
 						if (g_auto.count(t.hash)) { g_marks[t.hash] = 0; g_markInfo[t.hash] = ""; } // ตัวหาเองจับผิด: จำไว้ว่าไม่ใช่

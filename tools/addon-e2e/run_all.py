@@ -64,6 +64,7 @@ for name, d in cases:
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
+CAR = (13, 18, 19)  # car, tyre smoke, car lights: removed from the add-on
 print('MIGRATE', mig.get('style1', ''))
 if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')
@@ -76,6 +77,9 @@ for name, d in cases[1:]:
     for k in range(1, N):
         if f'Style{k}' in d and d[f'Style{k}'] > 0:
             ok = moved(r[k], base[k])
+            if k in CAR:  # 4.20.85 car kinds removed: must stay untouched
+                if ok: bad.append(f'{name}: {kinds[k]} changed (car kinds are off)')
+                continue
             table.setdefault(k, []).append((name, d[f'Style{k}'], ok))
             if not ok: bad.append(f'{name}: {kinds[k]} style {d[f"Style{k}"]} no change')
 for k in range(1, 7):  # HD = sharper (more grain contrast), average colour stays the same
@@ -86,7 +90,7 @@ for k in (1, 22):
 for k in (1, 2):
     if diff(res['dark1'][k], res['dark0'][k]) <= 1: bad.append(f'dark: {kinds[k]} no change')
 for k in range(1, N):
-    if cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
+    if k not in CAR and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
 for k in range(1, N):
     t = table.get(k, [])
     print(f'KIND {k} {kinds[k]}: {sum(1 for x in t if x[2])}/{len(t)} styles changed')
