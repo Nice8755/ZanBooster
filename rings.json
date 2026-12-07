@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: ปุ่มส่งไฟล์เก็บรูปเข้าห้องรายงาน (เครื่องทีมงาน)"
   },
   "vip": {
-    "version": "4.20.80",
-    "sha256": "56f0053ce2c49287ae6629dcdf249d3b3c33c987669b7869457f521eb002233f",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/01bb3d4294df4ae6d18e11668d19f95f07efb544/ZanBooster.exe",
-    "notes": "แก้ปุ่มย่อ/ปิดหน้าต่างมุมขวาบนหายตอนมีแจ้งเวอร์ชันใหม่"
+    "version": "4.20.82",
+    "sha256": "e4e0cad997d469e91b21ba99d05c1e8c6ab49ef962603c3ebf1807f52f47eabc",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a769fa431f22b820f7c63152d2acbc3f04d47ab5/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ทีมงานเก็บข้อมูลรูปในเกมได้ง่ายขึ้น เพื่อทำรายชื่อถนน/ท้องฟ้า/รถในตัว"
   }
 }
