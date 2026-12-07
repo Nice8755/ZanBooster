@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.83",
-    "sha256": "396527a0ce8a7ea6987ca6600354fc4dcdb88556c1209d1666255f4b36a6f04c",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c4e9b09978295a7a0f9dcc9306f96dead63f74fc/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เพิ่มเครื่องทีมงานสำหรับเก็บข้อมูลรูป"
+    "version": "4.20.84",
+    "sha256": "7b4d67633282a77f921f8f63e8206344377e06eb4f1b2b548986b085ce1c766b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5a20016efb0fc2593ec3da3339ca62ab5ead9764/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ไม่เปลี่ยนรูปที่ไม่ใช่ถนน 33 รูป จากข้อมูลที่ทีมงานเก็บในเกม"
   },
   "vip": {
     "version": "4.20.83",
