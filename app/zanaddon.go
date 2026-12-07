@@ -8,12 +8,17 @@ import (
 	"archive/zip"
 	"bytes"
 	"embed"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -202,8 +207,72 @@ func (a *app) zanCollectOpen(dir string) zanCollectResult {
 	if !fileExists(out) {
 		return zanCollectResult{Msg: "ทำไฟล์ไม่สำเร็จ"}
 	}
-	_ = exec.Command("explorer", "/select,", out).Start()
+	if err := zanCollectUpload(out); err != "" { // 4.20.82 ส่งเข้าห้องรายงานเลย ส่งไม่ได้ = เปิดโฟลเดอร์ให้ส่งเอง
+		_ = exec.Command("explorer", "/select,", out).Start()
+		return zanCollectResult{Msg: err + " เปิดโฟลเดอร์ให้แล้ว ส่งไฟล์ Zan_Collect.zip เองได้"}
+	}
 	return zanCollectResult{OK: true, Msg: out}
+}
+
+// zanCollectUpload: ส่ง zip เข้าห้องรายงาน (REPORT_WEBHOOK) แบ่งไฟล์ละไม่เกิน 9 MB (ดิสรับไม่เกิน 10 MB ต่อข้อความ)
+// ไฟล์ใหญ่ = .zip.001 .zip.002 ... ต่อกันกลับด้วย copy /b หรือ cat
+func zanCollectUpload(path string) string {
+	if reportWebhook == "" {
+		return "เวอร์ชันนี้ส่งไม่ได้"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) == 0 {
+		return "อ่านไฟล์ไม่ได้"
+	}
+	const part = 9 << 20
+	n := (len(b) + part - 1) / part
+	if n > 12 {
+		return "ไฟล์ใหญ่เกินไป"
+	}
+	code := zanDiagCode()
+	cl := &http.Client{Timeout: 3 * time.Minute}
+	for i := 0; i < n; i++ {
+		end := (i + 1) * part
+		if end > len(b) {
+			end = len(b)
+		}
+		name := "zan-collect-" + code + ".zip"
+		if n > 1 {
+			name += fmt.Sprintf(".%03d", i+1)
+		}
+		pj, _ := json.Marshal(map[string]any{
+			"username":         "Zan Booster",
+			"allowed_mentions": map[string]any{"parse": []string{}},
+			"content":          fmt.Sprintf("ไฟล์เก็บรูปตัวเสริม Zan · v%s · รหัส %s · ส่วน %d/%d · %.1f MB", appVersion, code, i+1, n, float64(len(b))/(1<<20)),
+		})
+		var body bytes.Buffer
+		mw := multipart.NewWriter(&body)
+		_ = mw.WriteField("payload_json", string(pj))
+		fw, _ := mw.CreateFormFile("files[0]", name)
+		fw.Write(b[i*part : end])
+		mw.Close()
+		ok := false
+		for try := 0; try < 3 && !ok; try++ {
+			req, _ := http.NewRequest("POST", reportWebhook, bytes.NewReader(body.Bytes()))
+			req.Header.Set("Content-Type", mw.FormDataContentType())
+			req.Header.Set("User-Agent", "ZanBooster/"+appVersion)
+			resp, err := cl.Do(req)
+			if err == nil {
+				resp.Body.Close()
+				ok = resp.StatusCode < 300
+				if resp.StatusCode == 429 {
+					time.Sleep(3 * time.Second)
+				}
+			} else {
+				time.Sleep(2 * time.Second)
+			}
+		}
+		if !ok {
+			return fmt.Sprintf("ส่งส่วนที่ %d/%d ไม่ได้", i+1, n)
+		}
+		time.Sleep(1500 * time.Millisecond)
+	}
+	return ""
 }
 
 func zanCollectTick(plugins string) {

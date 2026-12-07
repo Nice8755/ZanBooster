@@ -1490,5 +1490,7 @@
 "เครื่องทีมงาน: เล่นเกมแล้วปิดเกม จากนั้นกด": "Team PC: play, close the game, then press",
 "เปิดไฟล์เก็บรูป": "Open collected file",
 "อัปเดตโปรแกรมก่อน": "Update the app first",
-"เปิดโฟลเดอร์แล้ว ส่งไฟล์ Zan_Collect.zip ที่เลือกไว้ให้ Claude": "Folder opened. Send the selected Zan_Collect.zip to Claude"
+"เปิดโฟลเดอร์แล้ว ส่งไฟล์ Zan_Collect.zip ที่เลือกไว้ให้ Claude": "Folder opened. Send the selected Zan_Collect.zip to Claude",
+"ส่งไฟล์เก็บรูป": "Send collected file",
+"ส่งไฟล์เก็บรูปเข้าห้องรายงานแล้ว": "Collected file sent to the report room"
 }
