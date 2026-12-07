@@ -202,7 +202,8 @@ func main() {
 	must(w.Bind("saveSettings", a.saveSettings))
 	must(w.Bind("prevVersion", a.prevVersion))
 	must(w.Bind("sendReport", a.sendReport))
-	must(w.Bind("zanDiag", a.zanDiag)) // 4.20.77 ส่งข้อมูลตัวเสริม Zan เข้าห้องรายงานปัญหา
+	must(w.Bind("zanDiag", a.zanDiag))
+	must(w.Bind("zanCollectOpen", a.zanCollectOpen)) // 4.20.77 ส่งข้อมูลตัวเสริม Zan เข้าห้องรายงานปัญหา
 	must(w.Bind("canSendReport", a.canSendReport))
 	must(w.Bind("openPath", openURL))
 	must(w.Bind("launchServer", a.launchServerAsync))

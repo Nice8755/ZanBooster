@@ -1486,5 +1486,9 @@
 "ส่งไม่สำเร็จ": "Send failed",
 "เวอร์ชันนี้ส่งข้อมูลไม่ได้": "This version can't send info",
 "วันนี้ส่งครบแล้ว พรุ่งนี้ค่อยส่งใหม่": "Daily limit reached, try again tomorrow",
-"ส่งไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่": "Couldn't send, check your internet and try again"
+"ส่งไม่ได้ เช็กอินเทอร์เน็ตแล้วลองใหม่": "Couldn't send, check your internet and try again",
+"เครื่องทีมงาน: เล่นเกมแล้วปิดเกม จากนั้นกด": "Team PC: play, close the game, then press",
+"เปิดไฟล์เก็บรูป": "Open collected file",
+"อัปเดตโปรแกรมก่อน": "Update the app first",
+"เปิดโฟลเดอร์แล้ว ส่งไฟล์ Zan_Collect.zip ที่เลือกไว้ให้ Claude": "Folder opened. Send the selected Zan_Collect.zip to Claude"
 }

@@ -158,6 +158,9 @@ func (a *app) zanDiag(dir string) zanDiagResult {
 		st.Installed, st.Disabled, st.Version, st.Kind, strings.Join(dlls, ", "))
 	fmt.Fprintf(&t, "Zan.addon64: %s · %s\nZan_Tex.ini: %d รูปที่จด\n", fileInfoLine(addon), same, marks)
 	fmt.Fprintf(&t, "ReShade.log: %s\nZan_Log.txt: %s\n", fileInfoLine(filepath.Join(plugins, "ReShade.log")), fileInfoLine(filepath.Join(plugins, "Zan_Log.txt")))
+	if zanCollectOwner() { // 4.20.81 เครื่องเก็บรูป: บอกสถานะ (ไม่มีรหัสเครื่อง)
+		fmt.Fprintf(&t, "เก็บรูป: Collect=%s · Zan_Collect.bin: %s · zip: %s\n", u8IniGet(ini, "ZAN", "Collect"), fileInfoLine(filepath.Join(plugins, "Zan_Collect.bin")), fileInfoLine(filepath.Join(zanDesktop(), "Zan_Collect.zip")))
+	}
 	fmt.Fprintf(&t, "\n== ReShade.ini [ZAN] ==\n%s\n\n== ReShade.ini [ADDON] ==\n%s\n\n== ReShade.ini [GENERAL] ==\n%s\n", iniSection(ini, "ZAN"), iniSection(ini, "ADDON"), iniSection(ini, "GENERAL"))
 	fmt.Fprintf(&t, "\n== CitizenFX.ini [Game] ==\n%s\n", iniSection(cfx, "Game"))
 	fmt.Fprintf(&t, "\n== Zan_Log.txt ==\n%s\n", zlog)

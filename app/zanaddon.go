@@ -9,10 +9,13 @@ import (
 	"bytes"
 	"embed"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"golang.org/x/sys/windows"
 )
 
 //go:embed assets/addon
@@ -141,6 +144,10 @@ func (a *app) zanAddon(dir string, on bool) reshadeState {
 var zanCollectMachines = []string{"ZB-M6SWR-KZ37U"}
 
 func zanDesktop() string {
+	// 4.20.81 Desktop จริงจาก Windows (ย้ายไป D:\ / OneDrive ก็เจอ) → สำรอง: เดาเส้นทาง → เอกสาร
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_Desktop, 0); err == nil && dirExists(p) {
+		return p
+	}
 	home := os.Getenv("USERPROFILE")
 	for _, d := range []string{filepath.Join(os.Getenv("OneDrive"), "Desktop"), filepath.Join(home, "OneDrive", "Desktop"), filepath.Join(home, "Desktop")} {
 		if os.Getenv("OneDrive") == "" && strings.HasPrefix(d, "Desktop") {
@@ -150,19 +157,58 @@ func zanDesktop() string {
 			return d
 		}
 	}
+	if p, err := windows.KnownFolderPath(windows.FOLDERID_Documents, 0); err == nil && dirExists(p) {
+		return p
+	}
 	return ""
 }
 
-func zanCollectTick(plugins string) {
+func zanCollectOwner() bool {
 	me := machineCode(machineGuid())
-	owner := false
 	for _, m := range zanCollectMachines {
 		if m == me {
-			owner = true
+			return true
 		}
 	}
+	return false
+}
+
+type zanCollectResult struct {
+	OK   bool   `json:"ok"`
+	Msg  string `json:"m"`
+	Code string `json:"code,omitempty"`
+}
+
+// zanCollectOpen (4.20.81): ปุ่มในโปรแกรม = ทำ zip ใหม่ (ถ้าเกมปิด) แล้วเปิดโฟลเดอร์ชี้ไฟล์ ไม่ต้องหาเอง · บอกเหตุผลถ้ายังไม่มี
+func (a *app) zanCollectOpen(dir string) zanCollectResult {
+	if !zanCollectOwner() {
+		return zanCollectResult{Msg: "เครื่องนี้ไม่ได้เปิดเก็บรูป ส่งรหัสเครื่องนี้ให้ Claude", Code: machineCode(machineGuid())}
+	}
+	if dir == "" || !dirExists(filepath.Join(dir, "FiveM.app")) {
+		return zanCollectResult{Msg: "ยังไม่เจอโฟลเดอร์ FiveM ตั้งในแท็บเครื่องมือก่อน"}
+	}
+	_, plugins, _ := reshadePaths(dir)
+	if !fileExists(zanAddonPath(plugins)) {
+		return zanCollectResult{Msg: "ยังไม่ได้ติดตั้งตัวเสริม Zan กดติดตั้งก่อน"}
+	}
+	if fivemRunningAny() {
+		return zanCollectResult{Msg: "ปิดเกมก่อน แล้วกดอีกครั้ง"}
+	}
+	zanCollectTick(plugins)
+	if !fileExists(filepath.Join(plugins, "Zan_Collect.bin")) {
+		return zanCollectResult{Msg: "เปิดเก็บรูปแล้ว แต่ยังไม่มีข้อมูล เข้าเกมเล่นสักพัก (อย่างน้อย 2 นาที) ปิดเกม แล้วกดอีกครั้ง"}
+	}
+	out := filepath.Join(zanDesktop(), "Zan_Collect.zip")
+	if !fileExists(out) {
+		return zanCollectResult{Msg: "ทำไฟล์ไม่สำเร็จ"}
+	}
+	_ = exec.Command("explorer", "/select,", out).Start()
+	return zanCollectResult{OK: true, Msg: out}
+}
+
+func zanCollectTick(plugins string) {
 	ini := filepath.Join(plugins, "ReShade.ini")
-	if !owner || !fileExists(zanAddonPath(plugins)) || !fileExists(ini) {
+	if !zanCollectOwner() || !fileExists(zanAddonPath(plugins)) || !fileExists(ini) {
 		return
 	}
 	if u8IniGet(ini, "ZAN", "Collect") != "1" {
