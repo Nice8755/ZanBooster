@@ -1577,18 +1577,21 @@ inline ImU32 mixc(ImU32 a, ImU32 b, float t)
 	auto ch = [&](int s) { const int x = int((a >> s) & 255), y = int((b >> s) & 255); return ImU32(x + (y - x) * t + .5f) << s; };
 	return ch(IM_COL32_R_SHIFT) | ch(IM_COL32_G_SHIFT) | ch(IM_COL32_B_SHIFT) | ch(IM_COL32_A_SHIFT);
 }
-// สี่เหลี่ยมมุมมนไล่สีซ้าย→ขวา (ImGui ไล่สีมุมมนเองไม่ได้: วาดสีขาวแล้วระบายสีจุดยอดตามแนวนอน)
+// สี่เหลี่ยมมุมมนไล่สีซ้าย→ขวา · 4.20.88: ห้ามแก้สีจุดยอดใน VtxBuffer (ใน ReShade จริงไม่มีผล ออกมาเป็นสีขาวล้วน)
+// ใช้ ปลายซ้ายมุมมนสี c0 + กลางไล่สี (AddRectFilledMultiColor) + ปลายขวามุมมนสี c1 แทน
 void grad_round(ImDrawList *dl, ImVec2 p, ImVec2 q, ImU32 c0, ImU32 c1, float r, ImDrawFlags f = 0)
 {
-	const int i0 = dl->VtxBuffer.Size;
-	dl->AddRectFilled(p, q, IM_COL32_WHITE, r, f);
-	const float w = std::max(1.f, q.x - p.x);
-	for (int i = i0; i < dl->VtxBuffer.Size; ++i) {
-		ImDrawVert &v = dl->VtxBuffer[i];
-		const ImU32 c = mixc(c0, c1, (v.pos.x - p.x) / w);
-		const int a = int(((c >> IM_COL32_A_SHIFT) & 255) * ((v.col >> IM_COL32_A_SHIFT) & 255) / 255);
-		v.col = (c & ~IM_COL32_A_MASK) | (ImU32(a) << IM_COL32_A_SHIFT);
-	}
+	if ((f & ImDrawFlags_RoundCornersMask_) == 0) f |= ImDrawFlags_RoundCornersAll;
+	const float w = q.x - p.x, h = q.y - p.y;
+	if (w <= 0 || h <= 0) return;
+	r = std::max(0.f, std::min(r, std::min(w * .5f, h * .5f) - 1.f));
+	if (r < 1.f) { dl->AddRectFilledMultiColor(p, q, c0, c1, c1, c0); return; }
+	const ImDrawFlags fl = f & (ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersBottomLeft);
+	const ImDrawFlags fr = f & (ImDrawFlags_RoundCornersTopRight | ImDrawFlags_RoundCornersBottomRight);
+	dl->AddRectFilled(p, ImVec2(p.x + r, q.y), c0, fl ? r : 0.f, fl ? fl : ImDrawFlags_RoundCornersNone);
+	dl->AddRectFilled(ImVec2(q.x - r, p.y), q, c1, fr ? r : 0.f, fr ? fr : ImDrawFlags_RoundCornersNone);
+	// กลางวาดทับขอบปลายทั้งสองข้าง 1 px กันเส้นรอยต่อ
+	dl->AddRectFilledMultiColor(ImVec2(p.x + r - 1.f, p.y), ImVec2(q.x - r + 1.f, q.y), c0, c1, c1, c0);
 }
 std::unordered_map<ImGuiID, float> g_cardH; // ความสูงการ์ดเฟรมก่อน
 struct card_state { ImVec2 p; float w; ImU32 accent; ImGuiID id; } g_card;
@@ -1793,7 +1796,7 @@ bool style_tiles(int k)
 			}
 		}
 		dl->PopClipRect();
-		if (on) { const int i0 = dl->VtxBuffer.Size; dl->AddRect(p, q, IM_COL32_WHITE, 10.f, 0, 2.f); for (int v = i0; v < dl->VtxBuffer.Size; ++v) { ImDrawVert &x = dl->VtxBuffer[v]; const ImU32 cc = mixc(SUN1, SUN2, (x.pos.x - p.x) / tw); x.col = (cc & ~IM_COL32_A_MASK) | (x.col & IM_COL32_A_MASK); } }
+		if (on) dl->AddRect(p, q, SUN2, 10.f, 0, 2.f);
 		else dl->AddRect(p, q, hov ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 26), 10.f, 0, 1.f);
 		const char *nm = KSTY[k].s[i].name;
 		const ImVec2 ts = ImGui::CalcTextSize(nm);
