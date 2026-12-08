@@ -61,6 +61,26 @@ for name, d in cases:
     except Exception as e:
         print('no shot', e)
 
+# 4.20.89 mark box: box over cell 5 (top row, last column of a 6x4 grid) -> must find texture 5 and outline only that cell
+pick = {}
+for name, box, k in (('pick5', '0.86,0.03,0.98,0.22', 5), ('pick14', '0.37,0.53,0.47,0.72', 14)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\n')
+    env = dict(os.environ, ZAN_PICKTEST=box)
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '900', 'nomark'], cwd=dd, capture_output=True, text=True, timeout=240, env=env).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    qh = next((l for l in out.splitlines() if l.startswith('E2E qhash')), '').split()[2:]
+    pf = os.path.join(dd, 'Zan_Pick.txt')
+    txt = open(pf).read().strip() if os.path.exists(pf) else 'no Zan_Pick.txt'
+    print('PICK', name, txt)
+    pick[name] = (k, qh, txt)
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
@@ -94,6 +114,14 @@ for k in range(1, N):
 for k in range(1, N):
     t = table.get(k, [])
     print(f'KIND {k} {kinds[k]}: {sum(1 for x in t if x[2])}/{len(t)} styles changed')
+for name, (k, qh, txt) in pick.items():
+    m = dict(x.split('=', 1) for x in txt.split()[1:] if '=' in x) if txt.startswith('pick') else {}
+    want = qh[k] if len(qh) > k else '?'
+    if m.get('phase') != '4' or m.get('hash') != want: bad.append(f'{name}: mark box found {m.get("hash")} want {want} ({txt})'); continue
+    cx, cy = (k % 6) * 128, (k // 6) * 128
+    x0, y0, x1, y1 = map(int, m['box'].split(','))
+    if x0 < cx - 16 or y0 < cy - 16 or x1 > cx + 144 or y1 > cy + 144 or int(m['cells']) < 30: bad.append(f'{name}: outline wrong ({txt})')
+    else: print(f'{name}: mark box PASS ({txt})')
 if bad:
     print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)
 print('E2E ALL PASS: every kind, every style, HD, wet, darkness and custom colours change; unmarked texture untouched')

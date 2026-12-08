@@ -142,6 +142,9 @@ int main(int argc, char **argv)
 		}
 		printf("E2E migrate %d/%d old %d\n", ok, N - 1, old);
 	}
+	printf("E2E qhash"); // 4.20.89 รหัสรูปแต่ละช่อง (ทดสอบกรอบจดรูป)
+	for (int k = 0; k < N; ++k) printf(" %016llX", (unsigned long long)(hash_level(data[k][2].data(), W >> 2) ^ 0x5A51ull));
+	printf("\n");
 	printf("E2E done\n");
 	return 0;
 }

@@ -1235,6 +1235,7 @@ struct pk_state {
 	const char *msg = nullptr;
 	bool msgOk = false;
 } g_pk;
+int g_pkTest = -1; // ทดสอบบน CI: env ZAN_PICKTEST="x0,y0,x1,y1" → กดหาเองที่เฟรม 300 แล้วเขียนผลลง Zan_Pick.txt
 resource g_pkStage = { 0 };
 uint32_t g_pkStageW = 0, g_pkStageH = 0;
 format g_pkStageF = format::unknown;
@@ -1428,12 +1429,31 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	std::lock_guard<std::mutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) {
 		if (g_flash != 0) { g_flash = 0; ++g_gen; }
-		if (g_pk.phase >= 1 && g_pk.phase <= 4) { // 4.20.89 ปิดเมนู = เลิกหา (กล้องขยับแล้ว ผลเดิมใช้ไม่ได้)
+		if (g_pk.phase >= 1 && g_pk.phase <= 4 && g_pkTest != 1) { // 4.20.89 ปิดเมนู = เลิกหา (กล้องขยับแล้ว ผลเดิมใช้ไม่ได้)
 			const bool busy = g_pk.phase <= 3;
 			pk_fail(busy ? "ปิดเมนูระหว่างหา ลองกดหาใหม่" : nullptr);
 		}
 	}
 	g_seenTick = g_overlayTick;
+	if (g_pkTest < 0) {
+		char e[96] = {};
+		g_pkTest = GetEnvironmentVariableA("ZAN_PICKTEST", e, sizeof(e)) > 0 && sscanf_s(e, "%f,%f,%f,%f", &g_pk.box[0], &g_pk.box[1], &g_pk.box[2], &g_pk.box[3]) == 4 ? 1 : 0;
+	}
+	if (g_pkTest == 1) {
+		static uint64_t fr = 0;
+		if (++fr == 300) pk_start();
+		else if (fr > 300 && (g_pk.phase == 4 || g_pk.phase == 5)) {
+			int cells = 0, x0 = 1 << 30, y0 = 1 << 30, x1 = -1, y1 = -1;
+			for (uint32_t y = 0; y < g_pk.mh; ++y) for (uint32_t x = 0; x < g_pk.mw; ++x) if (g_pk.mask.size() == size_t(g_pk.mw) * g_pk.mh && g_pk.mask[size_t(y) * g_pk.mw + x]) { ++cells; x0 = std::min(x0, int(x * 16)); y0 = std::min(y0, int(y * 16)); x1 = std::max(x1, int(x * 16 + 16)); y1 = std::max(y1, int(y * 16 + 16)); }
+			FILE *f = nullptr;
+			if (fopen_s(&f, "Zan_Pick.txt", "w") == 0 && f != nullptr) {
+				const pk_hit h = g_pk.hits.empty() ? pk_hit{ 0, 0, 0, 0 } : g_pk.hits[0];
+				fprintf(f, "pick phase=%d hits=%d hash=%016llX in=%.3f out=%.3f cells=%d box=%d,%d,%d,%d tests=%d frames=%llu msg=%s\n", g_pk.phase, int(g_pk.hits.size()), (unsigned long long)h.hash, h.in, h.out, cells, x0, y0, x1, y1, g_pk.tests, (unsigned long long)(fr - 300), g_pk.msg ? "fail" : "-");
+				fclose(f);
+			}
+			g_pkTest = 2;
+		}
+	}
 	pk_tick(queue, sc);
 	auto_mark_tick();
 	diag_tick();
