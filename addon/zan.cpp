@@ -54,7 +54,7 @@ struct tex_info {
 // 4.20.46 ต่อท้าย: เส้นเลน (8) ลูกศรแยกเลน (9) · ห้ามแทรกกลาง (ini เก็บเป็นเลข)
 // 4.20.63 ต่อท้าย: เมฆ (10) ดาว (11) ดวงจันทร์ (12) รถ (13) · 4.20.64 สายฟ้า (14) · เปลี่ยนเฉพาะรูปที่จด (ไม่หาเอง)
 const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sun flare", "Smoke", "Car lights", "Blood", "Sign", "Road gloss", "Windows" };
-const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นเลน", "ลูกศรแยกเลน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ", "สายฟ้า", "น้ำ", "ไฟถนน / โคมไฟ", "แสงดวงอาทิตย์ / แสงเลนส์", "ควันล้อ / ฝุ่น", "ไฟหน้า / ไฟท้ายรถ", "เลือด", "ป้ายถนน", "ความเงาถนน", "ไฟหน้าต่างตึก" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นถนน / ทางม้าลาย", "ลูกศร / ตัวหนังสือบนถนน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ", "สายฟ้า", "น้ำ", "ไฟถนน / โคมไฟ", "แสงดวงอาทิตย์ / แสงเลนส์", "ควันล้อ / ฝุ่น", "ไฟหน้า / ไฟท้ายรถ", "เลือด", "ป้ายถนน", "ความเงาถนน", "ไฟหน้าต่างตึก" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -190,6 +190,7 @@ const style_set ROAD[] = {
 	{ "Zan เกาหลี ถนนใหม่",     { 1, 0, 0, 0, 0, 0, 0 }, 6 },
 	{ "Zan รัสเซีย ถนนเก่า",     { 1, 0, 0, 0, 0, 0, 0 }, 7 },
 	{ "Zan หิมะ",              { 1, 0, 0, 0, 0, 0, 0 }, 401 }, // 4.20.68
+	{ "Zan ดำสนิท สะอาด",       { 1, 0, 0, 0, 0, 0, 0 }, 8 }, // 4.20.96 ต่อท้ายเท่านั้น (ini เก็บเป็นเลข)
 };
 const style_set WALK[] = {
 	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -240,6 +241,7 @@ const style_set LINE[] = {
 	{ "แดง",                   { 1, 1.f, .14f, .12f, 2, 0, 0 } },
 	{ "ม่วง",                  { 1, .65f, .28f, 1.f, 2, 0, 0 } },
 	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 }, 0, true },
+	{ "ขาวจั๊ว",                { 0, 1.f, 1.f, 1.f, 2, 0, -.55f } }, // 4.20.96 เจ้าของ: เส้น/ทางม้าลาย/ลูกศร ขาวสว่างสุด
 };
 constexpr int LINE_CUSTOM = 8;
 // 4.20.63 ท้องฟ้า: ลายของ Zan สร้างจากสูตร (zan_sky.hpp) ทำในเธรดเบื้องหลังเหมือนลายถนน
@@ -1226,7 +1228,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.95 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.96 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1871,7 +1873,7 @@ void world_load()
 	for (int i = 1; i < KIND_N; ++i) {
 		snprintf(k, sizeof(k), "Style%d", i); n = sizeof(v);
 		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_style[i] = std::max(0, std::min(atoi(v), KSTY[i].n - 1));
-		else if (i == 8 || i == 9) g_style[i] = i == 8 ? 1 : 2; // 4.20.46 ครั้งแรก: เส้นเลนเหลืองทอง ลูกศรฟ้า (ไม่ขาว/ดำ)
+		else if (i == 8 || i == 9) g_style[i] = 9; // 4.20.96 ครั้งแรก: ขาวจั๊ว (เดิม 4.20.46 เหลืองทอง/ฟ้า)
 		snprintf(k, sizeof(k), "Amount%d", i); n = sizeof(v);
 		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_amount[i] = clamp01(float(atof(v)));
 	}
@@ -2367,7 +2369,7 @@ bool pick_panel()
 		if (mk != g_marks.end()) ImGui::TextColored(v4(GREEN), "จดไว้แล้ว: %s", mk->second > 0 && mk->second < KIND_N ? KINDS_TH[mk->second] : "ไม่ต้องเปลี่ยน");
 		ImGui::Spacing();
 		ImGui::TextColored(v4(CREAM), "นี่คืออะไร?");
-		static const int KP[] = { 1, 2, 3, 4, 5, 6, 23, 21, 15, 16, 10, 11, 12, 14, 17, 20, 7 };
+		static const int KP[] = { 1, 2, 8, 9, 3, 4, 5, 6, 23, 21, 15, 16, 10, 11, 12, 14, 17, 20, 7 };
 		const float bw = 122.f;
 		int col = 0;
 		for (int k : KP) {
@@ -2617,6 +2619,9 @@ bool draw_world()
 			ch |= style_tiles(2);
 			dark_row(g_walkDark);
 			card_end();
+			// 4.20.96 เจ้าของอยากได้เส้นขาวจั๊ว · เส้น/ลูกศรของ GTA เป็นรูปแยก (ไม่ได้อยู่ในรูปถนน) ต้องจดด้วยกรอบจดรูปก่อน
+			ch |= kind_card("เส้นถนน / ทางม้าลาย", 8, IM_COL32(245, 245, 245, 255), true);
+			ch |= kind_card("ลูกศร / ตัวหนังสือบนถนน", 9, IM_COL32(245, 245, 245, 255), true);
 			card_begin("ภาพคม HD", CYAN, g_hd > 0 ? "เปิด" : "ปิด", g_hd > 0 ? CYAN : GREY);
 			pct_row("ความคม", "##hd", g_hd, 0, 1, "ปิด", "ลายถนน ทางเดิน ใบไม้ หญ้า กำแพง เปลือกไม้ คมขึ้น (ทำจากลายเดิมของเกม) · กำแพงกับเปลือกไม้ต้องจดรูปก่อน");
 			card_end();

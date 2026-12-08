@@ -34,6 +34,7 @@ const surf SURFS[] = {
 	{ "UK chip seal",      { .275f, .255f, .245f }, .42f, .62f, .26f, { .52f, .44f, .38f }, .12f, .10f, .45f },
 	{ "Korea new",         { .190f, .195f, .205f }, .22f, .90f, .06f, { .48f, .48f, .50f }, .06f, .00f, .40f },
 	{ "Russia worn",       { .300f, .300f, .295f }, .38f, .55f, .14f, { .55f, .54f, .52f }, .30f, .55f, .65f },
+	{ "Clean black",       { .070f, .072f, .078f }, .10f, 1.0f, .02f, { .26f, .26f, .28f }, .00f, .00f, .00f }, // 4.20.96 เจ้าของ: ดำเข้ม สะอาด ไม่มีคราบ
 };
 constexpr int SURF_N = int(sizeof(SURFS) / sizeof(SURFS[0]));
 
