@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.93",
-    "sha256": "935278381ca28e772c48e7573e8544ec6f33732000f5b2e898975bfccfdd7585",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/1fc271e9b24864e4ec4c80f9cbbc7cb9ba7ad99e/ZanBooster.exe",
-    "notes": "กรอบจดรูป: หาท้องฟ้า เมฆ ดาว ดวงจันทร์เจอ"
+    "version": "4.20.94",
+    "sha256": "c9ceb4c3612ee9da4699e267466295fc62826d65f8696f9fd5eba6f1ade20255",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f3385c67934aca0029f6a275a56e9dbabdfb5679/ZanBooster.exe",
+    "notes": "กรอบจดรูปไม่ไปติดของนอกกรอบที่ขยับเอง + เพิ่มถนนที่ทีมงานจด"
   },
   "vip": {
     "version": "4.20.89",
