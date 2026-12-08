@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.91",
-    "sha256": "4f0800330d6aafff493ee1a123bb025a82a30b78742a28e832993871bddfcdf0",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/194407a8913a9b583b0b548b992a659bba6c3532/ZanBooster.exe",
-    "notes": "กรอบจดรูป: หาเมฆ ควัน และท้องฟ้าเจอแล้ว"
+    "version": "4.20.92",
+    "sha256": "c8e1362b12818876fb51e56f45ac69750c6e1118b262643cf39e32b394594a59",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/be57bb4f05a3ef8f43f4d4b45876beb79e6eeffe/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เพิ่มรายชื่อถนน/ทางเดิน/ใบไม้ที่ทีมงานจดไว้"
   },
   "vip": {
     "version": "4.20.89",
