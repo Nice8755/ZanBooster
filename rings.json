@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.86",
-    "sha256": "834cbf97ae8b4820ecbbfb05e87decffd97e135304ea3f64c07092679a2d86a4",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3b005ef40a88b7a514d855d112fe74a1a6d992cc/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: หน้าต่างในเกมใหม่ เมนูอยู่ด้านซ้าย เลือกแบบจากช่องสีตัวอย่าง และสีหน้าต่างเปลี่ยนตามธีมที่ใช้ในโปรแกรม"
+    "version": "4.20.87",
+    "sha256": "99f0327258324ec6554a297aaa67f3ce1e6ed6b60fbf00d91c5ba50e74dbb601",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/0ea9cf62f03ba5800682f8b4deecfb7b6a8c697c/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: แก้หน้าต่างในเกมที่เป็นพื้นขาว · เลือกแบบในโปรแกรมจากช่องสีตัวอย่าง · ไฟล์เก็บรูปมีรูปใหญ่ขึ้น"
   },
   "vip": {
     "version": "4.20.86",
