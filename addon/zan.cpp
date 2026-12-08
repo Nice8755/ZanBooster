@@ -907,6 +907,7 @@ struct col_rec {
 	uint64_t hash = 0; uint32_t w = 0, h = 0, fmt = 0, levels = 0; int8_t cat = 0, sky = 0;
 	std::atomic<uint32_t> gbuf{ 0 }, single{ 0 }, ground{ 0 };
 	uint8_t thumb[16 * 16 * 4] = {};
+	uint16_t bs = 0; std::vector<uint8_t> big; // 4.20.87 รูปย่อใหญ่ (64x64 ถนน/ทางเดิน/ใบไม้/รูปเทาใหญ่/ที่จดแล้ว · 32x32 ท้องฟ้า) ให้ทีมงานแยกชนิดได้แม่น
 	std::vector<uint64_t> views;
 };
 bool g_collect = false;
@@ -918,27 +919,40 @@ std::unordered_map<uint64_t, col_rec *> g_colView;              // มุมม�
 std::atomic<int> g_colViewN{ 0 };
 std::wstring g_colFile;
 
-void collect_thumb(const resource_desc &d, const subresource_data *init, col_rec &r)
+// รูปย่อ S x S (RGBA8) จากชั้นย่อที่ด้านยาว ≤ max(64, 2S) · ไม่มีชั้นย่อเล็กพอ = ไม่ทำ (แกะรูปใหญ่ตอนโหลด = เกมกระตุก)
+bool collect_thumb_n(const resource_desc &d, const subresource_data *init, uint32_t S, uint8_t *out)
 {
 	const tkind t = tex_kind(d.texture.format);
-	if (t == tkind::none) return;
-	const uint32_t levels = tex_levels(d);
+	if (t == tkind::none) return false;
+	const uint32_t levels = tex_levels(d), lim = std::max(64u, S * 2);
 	uint32_t m = 0;
-	while (m + 1 < levels && std::max(d.texture.width >> m, d.texture.height >> m) > 64) ++m;
+	while (m + 1 < levels && std::max(d.texture.width >> m, d.texture.height >> m) > lim) ++m;
 	const uint32_t mw = std::max(1u, d.texture.width >> m), mh = std::max(1u, d.texture.height >> m);
-	if (std::max(mw, mh) > 256 || init[m].data == nullptr) return; // ไม่มีชั้นย่อ: ข้าม (แกะรูปใหญ่ตอนโหลด = เกมกระตุก)
+	if (std::max(mw, mh) > 256 || init[m].data == nullptr) return false;
 	const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
 	std::vector<float> px;
 	zroad::decode(static_cast<const uint8_t *>(init[m].data), init[m].row_pitch, mw, mh, zf, px);
-	for (uint32_t y = 0; y < 16; ++y)
-		for (uint32_t x = 0; x < 16; ++x) {
-			const uint32_t x0 = x * mw / 16, x1 = std::max(x0 + 1, (x + 1) * mw / 16), y0 = y * mh / 16, y1 = std::max(y0 + 1, (y + 1) * mh / 16);
+	for (uint32_t y = 0; y < S; ++y)
+		for (uint32_t x = 0; x < S; ++x) {
+			const uint32_t x0 = x * mw / S, x1 = std::max(x0 + 1, (x + 1) * mw / S), y0 = y * mh / S, y1 = std::max(y0 + 1, (y + 1) * mh / S);
 			float a[4] = {}; uint32_t n = 0;
 			for (uint32_t yy = y0; yy < y1 && yy < mh; ++yy)
 				for (uint32_t xx = x0; xx < x1 && xx < mw; ++xx, ++n)
 					for (int c = 0; c < 4; ++c) a[c] += px[(size_t(yy) * mw + xx) * 4 + c];
-			for (int c = 0; c < 4; ++c) r.thumb[(y * 16 + x) * 4 + c] = uint8_t(std::min(1.f, a[c] / std::max(1u, n)) * 255 + .5f);
+			for (int c = 0; c < 4; ++c) out[(y * S + x) * 4 + c] = uint8_t(std::min(1.f, a[c] / std::max(1u, n)) * 255 + .5f);
 		}
+	return true;
+}
+void collect_thumb(const resource_desc &d, const subresource_data *init, col_rec &r)
+{
+	collect_thumb_n(d, init, 16, r.thumb);
+	const uint32_t mx = std::max(d.texture.width, d.texture.height);
+	bool marked = false;
+	{ std::lock_guard<std::mutex> l(g_mtx); marked = g_marks.count(r.hash) != 0 || g_builtin.count(r.hash) != 0; }
+	const uint32_t S = (r.cat == 4 || r.cat == 5 || r.cat == 6 || r.cat == 8 || marked || ((r.cat == 0 || r.cat == 1) && mx >= 512)) ? 64 : (r.sky && mx >= 256) ? 32 : 0;
+	if (S == 0) return;
+	r.big.resize(size_t(S) * S * 4);
+	if (collect_thumb_n(d, init, S, r.big.data())) r.bs = uint16_t(S); else r.big.clear();
 }
 
 void collect_add(const resource_desc &d, const subresource_data *init, uint64_t hash, int cat)
@@ -998,7 +1012,7 @@ void collect_save()
 	FILE *f = nullptr;
 	const std::wstring tmp = g_colFile + L".tmp";
 	if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || f == nullptr) return;
-	const char magic[8] = { 'Z', 'A', 'N', 'C', 'O', 'L', '1', 0 };
+	const char magic[8] = { 'Z', 'A', 'N', 'C', 'O', 'L', '2', 0 }; // 4.20.87 ต่อท้ายแต่ละรายการ: u16 ขนาดรูปย่อใหญ่ + ข้อมูล
 	fwrite(magic, 1, 8, f);
 	const uint32_t n = uint32_t(g_col.size());
 	fwrite(&n, 4, 1, f);
@@ -1010,6 +1024,7 @@ void collect_save()
 		const uint32_t hdr[4] = { r.w, r.h, r.fmt, r.levels };
 		const int8_t k[4] = { r.cat, r.sky, mark, autoK };
 		fwrite(&r.hash, 8, 1, f); fwrite(hdr, 4, 4, f); fwrite(k, 1, 4, f); fwrite(cnt, 4, 3, f); fwrite(r.thumb, 1, sizeof(r.thumb), f);
+		fwrite(&r.bs, 2, 1, f); if (r.bs) fwrite(r.big.data(), 1, r.big.size(), f);
 	}
 	fclose(f);
 	MoveFileExW(tmp.c_str(), g_colFile.c_str(), MOVEFILE_REPLACE_EXISTING);
@@ -1156,7 +1171,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.86 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.87 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1730,6 +1745,11 @@ void style_swatch(int k, int i, float &r, float &g, float &b)
 	if (s.surf > 100 && s.surf - 100 <= zroad::WALK_N) { const float *c = zroad::WALKS[s.surf - 101].base; r = c[0]; g = c[1]; b = c[2]; return; }
 	if (s.surf == 401) { r = .90f; g = .92f; b = .96f; return; }
 	if (s.surf == 402) { r = .78f; g = .44f; b = .16f; return; }
+	if (s.surf >= 201 && s.surf <= 207) { // 4.20.87 เมฆแต่ละแบบมีสีของตัวเอง
+		static const float C[7][3] = { { .86f, .90f, .97f }, { .90f, .90f, .93f }, { .45f, .48f, .56f }, { .96f, .78f, .48f }, { .98f, .66f, .62f }, { .97f, .97f, .99f }, { .70f, .75f, .86f } };
+		r = C[s.surf - 201][0]; g = C[s.surf - 201][1]; b = C[s.surf - 201][2]; return;
+	}
+	if (s.surf >= 301 && s.surf <= 303) { static const float C[3][3] = { { .17f, .15f, .32f }, { .28f, .12f, .36f }, { .10f, .11f, .24f } }; r = C[s.surf - 301][0]; g = C[s.surf - 301][1]; b = C[s.surf - 301][2]; return; }
 	if (s.surf == 304 || s.surf == 305) { r = .10f; g = .45f; b = .38f; return; }
 	if (s.cust) { r = g_color[k][0]; g = g_color[k][1]; b = g_color[k][2]; return; }
 	look_apply(s.l, 1.f, 0.f, r, g, b);

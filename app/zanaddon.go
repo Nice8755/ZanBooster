@@ -252,7 +252,7 @@ func zanCollectUpload(path string) string {
 	}
 	const part = 9 << 20
 	n := (len(b) + part - 1) / part
-	if n > 12 {
+	if n > 20 {
 		return "ไฟล์ใหญ่เกินไป"
 	}
 	code := zanDiagCode()
