@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.90",
-    "sha256": "bf15ec65c5c0c9752e28e6ed63eb3b3d33ecb1708d8a0afbdb6339d440baefff",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ffd00b8f413e9bceb4afa74e6378429dd013a39b/ZanBooster.exe",
-    "notes": "กรอบจดรูปหาเจอง่ายขึ้นตอนกลางคืนและที่มืด ถ้าหาไม่เจอมีบรรทัดข้อมูลให้ส่งทีมงาน"
+    "version": "4.20.91",
+    "sha256": "4f0800330d6aafff493ee1a123bb025a82a30b78742a28e832993871bddfcdf0",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/194407a8913a9b583b0b548b992a659bba6c3532/ZanBooster.exe",
+    "notes": "กรอบจดรูป: หาเมฆ ควัน และท้องฟ้าเจอแล้ว"
   },
   "vip": {
     "version": "4.20.89",
