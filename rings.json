@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.92",
-    "sha256": "c8e1362b12818876fb51e56f45ac69750c6e1118b262643cf39e32b394594a59",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/be57bb4f05a3ef8f43f4d4b45876beb79e6eeffe/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เพิ่มรายชื่อถนน/ทางเดิน/ใบไม้ที่ทีมงานจดไว้"
+    "version": "4.20.93",
+    "sha256": "935278381ca28e772c48e7573e8544ec6f33732000f5b2e898975bfccfdd7585",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/1fc271e9b24864e4ec4c80f9cbbc7cb9ba7ad99e/ZanBooster.exe",
+    "notes": "กรอบจดรูป: หาท้องฟ้า เมฆ ดาว ดวงจันทร์เจอ"
   },
   "vip": {
     "version": "4.20.89",
