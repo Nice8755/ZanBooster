@@ -1378,7 +1378,8 @@ void pk_next()
 	if (g_pk.queue.empty() || g_pk.tests >= 120 || g_pk.hits.size() >= 6) {
 		pk_flash({});
 		auto &h = g_pk.hits;
-		h.erase(std::remove_if(h.begin(), h.end(), [](const pk_hit &x) { return x.out > .5f; }), h.end()); // ทั้งจอเป็นชมพู = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม
+		// ทั้งจอเปลี่ยน = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม · 4.20.93 เดิมตัดที่ครึ่งจอ → ท้องฟ้า/เมฆ (กินพื้นที่ครึ่งจอขึ้นไป) โดนตัดทิ้งหมด หาไม่เจอ
+		h.erase(std::remove_if(h.begin(), h.end(), [](const pk_hit &x) { return x.out > .9f; }), h.end());
 		std::sort(h.begin(), h.end(), [](const pk_hit &a, const pk_hit &b) { return a.in - a.out > b.in - b.out; });
 		if (h.empty()) { pk_fail("ในกรอบนี้ไม่มีอะไรที่ตัวเสริมเปลี่ยนได้ ลองย่อกรอบให้คลุมแค่ของชิ้นนั้น หรือหันกล้องให้เห็นชัดขึ้น"); return; }
 		g_pk.sel = 0;
@@ -1698,7 +1699,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 {
 	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
 	if (g_collect) collect_view(res.handle, view.handle);
-	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); if (g_resHash.count(res.handle)) g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; }
+	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; } // 4.20.93 ทุกรูป (รูปที่เกมใส่ข้อมูลทีหลังได้รหัสตอน update_texture)
 	std::lock_guard<std::mutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
 	if (it == g_orig.end()) return;
@@ -1752,11 +1753,16 @@ void on_destroy_resource_view(device *dev, resource_view view)
 
 bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
 {
-	if (t_self || !g_record || sub != 0 || data.data == nullptr) return false;
+	if (t_self || sub != 0 || data.data == nullptr) return false;
+	bool known;
+	{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); known = g_resHash.count(dst.handle) != 0; }
+	if (known && !g_record) return false;
 	const resource_desc d = dev->get_resource_desc(dst);
 	if (!keep(dev, d)) return false;
 	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
-	add_tex(dst, d, hash_mip(d) == 0 ? tex_hash(d, data) ^ 0x5A51ull : tex_hash(d, data), tex_guess(d, data), sky_guess(d, data)); // อัปโหลดทีละชั้น: รูปเล็กได้รหัสใหม่ รูปใหญ่ใช้รหัสชั้นเต็ม
+	const uint64_t h = hash_mip(d) == 0 ? tex_hash(d, data) ^ 0x5A51ull : tex_hash(d, data); // อัปโหลดทีละชั้น: รูปเล็กได้รหัสใหม่ รูปใหญ่ใช้รหัสชั้นเต็ม
+	if (!known) { std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash.emplace(dst.handle, h); } // 4.20.93 กรอบจดรูปหารูปที่เกมใส่ข้อมูลทีหลังเจอ (เดิมไม่มีรหัส = ตัดทิ้ง)
+	if (g_record) add_tex(dst, d, h, tex_guess(d, data), sky_guess(d, data));
 	return false; // ไม่แก้อะไร
 }
 
