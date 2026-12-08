@@ -392,6 +392,21 @@ float g_wet = 0; // 4.20.68 ถนนเปียกเงาทั้งเม�
 float g_hd = 0; // 4.20.67 ภาพคมแบบ HD (ถนน ทางเดิน กำแพง เปลือกไม้) 0-1
 float g_roadDark = 0;
 float g_walkDark = 0; // 4.20.60 ความเข้มทางเดิน (เหมือน g_roadDark)
+// 4.20.97 เจ้าของ: ถนนเหลือแบบเดียว (ดำสนิท) + หลอดสีถนน · เส้นถนน/ลูกศรล็อกขาวจั๊ว + หลอดสีเส้น
+constexpr int ROAD_CLEAN = 14, LINE_WHITE = 9;
+float g_roadHue = 0, g_lineHue = 0; // 0 = ดำ (ถนน) / ขาว (เส้น) · ขึ้นไป = สีรุ้ง
+// หลอดสี: 0-.12 จากสีพื้นไปแดง แล้วไล่สีรุ้งจนถึง 1 (ม่วงชมพู)
+inline void hue_rgb(float t, float o[3])
+{
+	const float h = std::max(0.f, (t - .12f) / .88f) * .9f * 6.f;
+	const int i = int(h) % 6; const float f = h - std::floor(h);
+	const float c[6][3] = { { 1, f, 0 }, { 1 - f, 1, 0 }, { 0, 1, f }, { 0, 1 - f, 1 }, { f, 0, 1 }, { 1, 0, 1 - f } };
+	for (int j = 0; j < 3; ++j) o[j] = c[i][j];
+}
+inline float hue_amt(float t) { return std::min(1.f, t / .12f); } // 0 = สีพื้นล้วน 1 = สีเต็ม
+inline void road_rgb(float o[3]) { const float b[3] = { .070f, .072f, .078f }; float c[3]; hue_rgb(g_roadHue, c); const float a = hue_amt(g_roadHue); for (int j = 0; j < 3; ++j) o[j] = b[j] + (c[j] * .32f - b[j]) * a; }
+inline void line_rgb(float o[3]) { float c[3]; hue_rgb(g_lineHue, c); const float a = hue_amt(g_lineHue); for (int j = 0; j < 3; ++j) o[j] = 1 + (c[j] - 1) * a; }
+inline void lock_styles() { if (g_style[1] != 0) g_style[1] = ROAD_CLEAN; g_style[8] = g_style[9] = LINE_WHITE; }
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
 float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, { .45f, .32f, .20f }, { .80f, .75f, .70f }, { .80f, .80f, .80f }, { .10f, .75f, 1.f }, { 1.f, .28f, .78f },
 	{}, {}, { .95f, .85f, .60f }, { .80f, .10f, .10f }, { .60f, .80f, 1.f }, { .20f, .70f, .90f }, { 1.f, .62f, .25f }, { 1.f, .80f, .50f }, { 1.f, .45f, .80f }, { .60f, .80f, 1.f }, { .45f, .02f, .02f }, { .20f, .50f, .90f }, { .80f, .80f, .80f }, { 1.f, .78f, .45f } }; // สีที่หมุนวงล้อเลือก (ทุกหมวดที่มี "สีที่เลือกเอง")
@@ -405,6 +420,8 @@ look look_of(int k)
 {
 	look l = KSTY[k].s[g_style[k]].l;
 	if (k == 1) l.wet = g_wet; else if (k == 22) l.gloss = g_wet; // 4.20.68 ถนนเปียก ใช้ได้กับทุกแบบ (รวมต้นฉบับเกม)
+	if (k == 1 && g_style[k] == ROAD_CLEAN) { float c[3]; road_rgb(c); l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; return l; } // 4.20.97 สีพื้นของลายดำสนิท (ใช้ตอนทำลาย)
+	if ((k == 8 || k == 9) && g_style[k] == LINE_WHITE) { float c[3]; line_rgb(c); l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; l.sat = 1; l.dark = -.55f + .40f * hue_amt(g_lineHue); return l; } // 4.20.97 ขาวจั๊ว / สีจากหลอด
 	if (!is_custom(k, g_style[k])) return l;
 	if (k != 3 && k != 4) { // 4.20.67 ทุกหมวด: สีจากวงล้อ (สีดำสนิทกันหารศูนย์)
 		const float *c = g_color[k];
@@ -595,6 +612,8 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 	}
 	const int surf = q.surf;
 	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
+	zroad::surf clean;
+	if (surf == 8) { clean = zroad::SURFS[7]; clean.base[0] = q.l.tr; clean.base[1] = q.l.tg; clean.base[2] = q.l.tb; zs = &clean; } // 4.20.97 สีจากหลอดสีถนน
 	const uint32_t W = d.texture.width, H = d.texture.height;
 	if (zs != nullptr || surf > 200 || q.hd > 0) { // พื้นผิวของ Zan / 4.20.63 เมฆ ดาว / 4.20.67 ภาพคม HD: ทำจากชั้นเต็ม แล้วบีบลงทุกชั้น
 		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
@@ -656,7 +675,8 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 	uint64_t col = 0; // สีจากวงล้อ (5 บิตต่อช่อง) อยู่ในลายเซ็นด้วย → หมุนสีแล้วทำใหม่
 	if (is_custom(k, g_style[k]))
 		col = uint64_t(lroundf(g_color[k][0] * 31)) << 10 | uint64_t(lroundf(g_color[k][1] * 31)) << 5 | uint64_t(lroundf(g_color[k][2] * 31));
-	else if (k == 1 || k == 22) col = uint64_t(lroundf(g_wet * 100)); // 4.20.68 ถนนเปียก (ถนน/ความเงาไม่มีสีวงล้อ ใช้ช่องนี้แทน)
+	else if (k == 1 || k == 22) col = uint64_t(lroundf(g_wet * 100)) | (k == 1 ? uint64_t(lroundf(g_roadHue * 100)) << 7 : 0); // 4.20.68 ถนนเปียก (ถนน/ความเงาไม่มีสีวงล้อ ใช้ช่องนี้แทน) · 4.20.97 + สีถนน
+	else if (k == 8 || k == 9) col = uint64_t(lroundf(g_lineHue * 1000)); // 4.20.97 สีเส้น
 	return 1 | col << 1 | uint64_t(k) << 56 | uint64_t(styled ? g_style[k] : 0) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(hd * 100)) << 24 | uint64_t(lroundf(extra * 100) + 100) << 16;
 }
 
@@ -666,10 +686,12 @@ bool preview_req(const style_req &q, style_req &pv)
 {
 	const zroad::surf *zs = q.surf > 0 && q.surf <= zroad::SURF_N ? &zroad::SURFS[q.surf - 1] : q.surf > 100 && q.surf - 100 <= zroad::WALK_N ? &zroad::WALKS[q.surf - 101] : nullptr;
 	if (zs == nullptr) return false;
+	zroad::surf clean;
+	if (q.surf == 8) { clean = zroad::SURFS[7]; clean.base[0] = q.l.tr; clean.base[1] = q.l.tg; clean.base[2] = q.l.tb; zs = &clean; } // 4.20.97
 	pv = q; pv.surf = 0;
 	pv.l = { .35f, zs->base[0], zs->base[1], zs->base[2], 3, 0, 0 };
 	pv.l.wet = q.l.wet;
-	const int64_t key = (int64_t(q.surf) * 1000000 + lroundf(q.amt * 100) * 1000 + lroundf(q.extra * 100) + 500) * 128 + lroundf(q.l.wet * 100);
+	const int64_t key = ((int64_t(q.surf) * 1000000 + lroundf(q.amt * 100) * 1000 + lroundf(q.extra * 100) + 500) * 128 + lroundf(q.l.wet * 100)) ^ (q.surf == 8 ? (int64_t(lroundf(q.l.tr * 255)) << 44 ^ int64_t(lroundf(q.l.tg * 255)) << 52 ^ int64_t(lroundf(q.l.tb * 255)) << 36) : 0); // 4.20.97 + สีถนน
 	std::vector<uint16_t> &lut = g_pvLut[key];
 	if (lut.empty()) {
 		lut.resize(65536);
@@ -1251,7 +1273,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.96 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.97 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1852,6 +1874,8 @@ void world_save()
 		snprintf(k, sizeof(k), "Amount%d", i); snprintf(v, sizeof(v), "%.2f", g_amount[i]); reshade::set_config_value(nullptr, "ZAN", k, v);
 	}
 	snprintf(v, sizeof(v), "%.2f", g_roadDark); reshade::set_config_value(nullptr, "ZAN", "RoadDark", v);
+	snprintf(v, sizeof(v), "%.3f", g_roadHue); reshade::set_config_value(nullptr, "ZAN", "RoadHue", v);
+	snprintf(v, sizeof(v), "%.3f", g_lineHue); reshade::set_config_value(nullptr, "ZAN", "LineHue", v);
 	snprintf(v, sizeof(v), "%.2f", g_walkDark); reshade::set_config_value(nullptr, "ZAN", "WalkDark", v);
 	for (int i = 1; i < KIND_N; ++i) { if (cust_idx(i) == 0) continue; char c[48]; snprintf(k, sizeof(k), "Color%d", i); snprintf(c, sizeof(c), "%.3f %.3f %.3f", g_color[i][0], g_color[i][1], g_color[i][2]); reshade::set_config_value(nullptr, "ZAN", k, c); }
 	snprintf(v, sizeof(v), "%.2f", g_hd); reshade::set_config_value(nullptr, "ZAN", "HD", v);
@@ -1926,6 +1950,9 @@ void world_load()
 		if (reshade::get_config_value(nullptr, "ZAN", k, v, &n)) g_amount[i] = clamp01(float(atof(v)));
 	}
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "RoadDark", v, &n)) g_roadDark = std::max(-.5f, std::min(float(atof(v)), .8f));
+	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "RoadHue", v, &n)) g_roadHue = clamp01(float(atof(v)));
+	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "LineHue", v, &n)) g_lineHue = clamp01(float(atof(v)));
+	lock_styles();
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "WalkDark", v, &n)) g_walkDark = std::max(-.5f, std::min(float(atof(v)), .8f));
 	for (int i = 1; i < KIND_N; ++i) { if (cust_idx(i) == 0) continue; float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && parse3(v, n, c)) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "HD", v, &n)) g_hd = clamp01(float(atof(v)));
@@ -1935,6 +1962,7 @@ void world_load()
 
 void changed() // เรียกตอนถือ g_mtx · เฟรมถัดไปเปลี่ยนรูปในเกมให้เอง
 {
+	lock_styles(); // 4.20.97 ชุดสำเร็จ/บรรยากาศเลือกถนนประเทศ = ใช้ดำสนิทแทน · เส้นขาวจั๊วเสมอ
 	lut_build(); world_save(); ++g_gen; g_changeAt = GetTickCount64();
 	// 4.20.43 ทิ้งงานของแบบเก่าที่ยังไม่ได้ทำ (กดสลับหลายประเทศติด ๆ กัน → ทำแค่แบบล่าสุด ถนนขึ้นเร็ว)
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
@@ -2222,6 +2250,44 @@ void dark_row(float &v)
 		g_colorDirty = GetTickCount64();
 	}
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("0%% = จางสุด · 100%% = ตามแบบ · 200%% = เข้มสุด · เปลี่ยนทันที");
+	ImGui::PopID();
+}
+
+// 4.20.97 หลอดเลื่อนสี: ซ้ายสุด = สีพื้น (ถนนดำ / เส้นขาว) แล้วไล่สีรุ้ง · ปล่อยมือ 250 ms แล้วเปลี่ยนในเกม
+void hue_row(const char *label, float &v, bool road)
+{
+	using namespace zui;
+	ImGui::PushID(&v);
+	row_label(label);
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const float w = std::max(80.f, row_w(52)), h = 22.f;
+	const ImVec2 p = ImGui::GetCursorScreenPos();
+	ImGui::InvisibleButton("##hue", ImVec2(w, h));
+	const bool act = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
+	const float x0 = p.x + 8, x1 = p.x + w - 8, cy = p.y + h * .5f;
+	const float old = v;
+	if (act) v = clamp01((ImGui::GetIO().MousePos.x - x0) / std::max(1.f, x1 - x0));
+	if (hov && !act && ImGui::GetIO().MouseWheel != 0) v = clamp01(v + (ImGui::GetIO().MouseWheel > 0 ? .02f : -.02f));
+	auto col = [&](float t) {
+		float c[3], s = g_roadHue, l = g_lineHue;
+		if (road) { g_roadHue = t; road_rgb(c); g_roadHue = s; for (float &x : c) x = std::min(1.f, x * 2.2f); } // สีถนนเข้มมาก ทำให้สว่างขึ้นในหลอดให้มองเห็น
+		else { g_lineHue = t; line_rgb(c); g_lineHue = l; }
+		return IM_COL32(int(c[0] * 255), int(c[1] * 255), int(c[2] * 255), 255);
+	};
+	const int N = 24;
+	for (int i = 0; i < N; ++i) {
+		const float a = float(i) / N, b = float(i + 1) / N;
+		dl->AddRectFilledMultiColor(ImVec2(x0 + (x1 - x0) * a, cy - 5), ImVec2(x0 + (x1 - x0) * b + .5f, cy + 5), col(a), col(b), col(b), col(a));
+	}
+	dl->AddRect(ImVec2(x0, cy - 5), ImVec2(x1, cy + 5), IM_COL32(255, 255, 255, 60), 3.f);
+	const float kx = x0 + (x1 - x0) * v;
+	dl->AddCircleFilled(ImVec2(kx, cy), act || hov ? 12.f : 10.f, IM_COL32(255, 255, 255, act ? 90 : 50), 20);
+	dl->AddCircleFilled(ImVec2(kx, cy), 7.f, col(v), 20);
+	dl->AddCircle(ImVec2(kx, cy), 7.f, IM_COL32(255, 255, 255, 230), 20, 2.f);
+	ImGui::SameLine(0, 6);
+	if (ImGui::SmallButton(road ? "ดำ" : "ขาว")) v = 0;
+	if (ImGui::IsItemHovered()) ImGui::SetTooltip(road ? "กลับเป็นดำสนิท" : "กลับเป็นขาวจั๊ว");
+	if (v != old) g_colorDirty = GetTickCount64();
 	ImGui::PopID();
 }
 
@@ -2658,8 +2724,14 @@ bool draw_world()
 		// ----- ถนน -----
 		if (tab == 1) {
 			tab_hint("ตัวเสริมหาถนนทั้งเมืองให้เอง ไม่ต้องจด");
-			card_begin("ถนน", GOLD, g_style[1] > 0 ? KSTY[1].s[g_style[1]].name : "ต้นฉบับเกม", g_style[1] > 0 ? GOLD : GREY);
-			ch |= style_tiles(1);
+			// 4.20.97 เจ้าของ: ถนนเหลือแบบเดียว "ดำสนิท สะอาด" (ถนนประเทศอื่นเอาออก) + หลอดสีถนน
+			card_begin("ถนน", GOLD, g_style[1] > 0 ? "ดำสนิท สะอาด" : "ต้นฉบับเกม", g_style[1] > 0 ? GOLD : GREY);
+			{
+				bool on = g_style[1] > 0;
+				row_label("ดำสนิท สะอาด");
+				if (toggle("##road", &on)) { g_style[1] = on ? ROAD_CLEAN : 0; g_amount[1] = 1; ch = true; }
+			}
+			if (g_style[1] > 0) hue_row("สีถนน", g_roadHue, true);
 			dark_row(g_roadDark);
 			pct_row("เปียกเงา", "##wet", g_wet, 0, 1, "ปิด", "ถนนเข้ม สีลึก เงาสะท้อนแสงไฟเหมือนมีน้ำบาง ๆ ทั่วทั้งถนน (ไม่มีแอ่ง) · ใช้กับแบบถนนไหนก็ได้");
 			card_end();
@@ -2668,8 +2740,10 @@ bool draw_world()
 			dark_row(g_walkDark);
 			card_end();
 			// 4.20.96 เจ้าของอยากได้เส้นขาวจั๊ว · เส้น/ลูกศรของ GTA เป็นรูปแยก (ไม่ได้อยู่ในรูปถนน) ต้องจดด้วยกรอบจดรูปก่อน
-			ch |= kind_card("เส้นถนน / ทางม้าลาย", 8, IM_COL32(245, 245, 245, 255), true);
-			ch |= kind_card("ลูกศร / ตัวหนังสือบนถนน", 9, IM_COL32(245, 245, 245, 255), true);
+			// 4.20.97 ล็อกขาวจั๊ว (lock_styles) เลือกได้แค่สีจากหลอด
+			card_begin("เส้นถนน ทางม้าลาย ลูกศร", IM_COL32(245, 245, 245, 255), g_kindCnt[8] + g_kindCnt[9] == 0 ? "จดเส้นในกรอบจดรูปก่อน" : g_lineHue > 0 ? "สีจากหลอด" : "ขาวจั๊ว", g_kindCnt[8] + g_kindCnt[9] == 0 ? AMBER : GOLD);
+			hue_row("สีเส้น", g_lineHue, false);
+			card_end();
 			card_begin("ภาพคม HD", CYAN, g_hd > 0 ? "เปิด" : "ปิด", g_hd > 0 ? CYAN : GREY);
 			pct_row("ความคม", "##hd", g_hd, 0, 1, "ปิด", "ลายถนน ทางเดิน ใบไม้ หญ้า กำแพง เปลือกไม้ คมขึ้น (ทำจากลายเดิมของเกม) · กำแพงกับเปลือกไม้ต้องจดรูปก่อน");
 			card_end();
