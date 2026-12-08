@@ -1045,10 +1045,37 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 	t_psCmd = cmd; t_ps = p.handle;
 }
 
+// ===== 4.20.89 กรอบจดรูป =====
+// ลากกรอบคลุมของในเกม → ตัวเสริมทำรูปที่เกมกำลังวาดให้เป็นสีชมพูทีละครึ่ง (กลุ่มละ 2 เฟรม) แล้วดูภาพจอว่าในกรอบเปลี่ยนไหม → เหลือรูปที่อยู่ในกรอบ
+// → ทำรูปนั้นอย่างเดียวเป็นชมพูอีกครั้ง ดูทั้งจอว่ามีตรงไหนบ้าง → วาดเส้นล้อมให้เห็น แล้วถามว่าคืออะไร
+// ภาพจออ่านจาก back buffer ตอน present (ก่อน ReShade วาดเอฟเฟกต์และเมนู) · เฉพาะ D3D11 (FiveM)
+std::shared_mutex g_pkMtx;                        // g_resHash g_pkView g_pkFlash
+std::unordered_map<uint64_t, uint64_t> g_resHash; // รูปของเกม -> รหัสรูป (ทุกรูปที่ keep)
+struct pk_view { uint64_t res; int slot; };       // slot = ชนิดมุมมอง (ใช้รูปชมพูชนิดเดียวกัน) · -1 = ไม่รองรับ
+std::unordered_map<uint64_t, pk_view> g_pkView;   // มุมมองของเกม -> รูป
+std::unordered_set<uint64_t> g_pkFlash;           // รูปที่ตอนนี้เป็นชมพู
+std::atomic<int> g_pkOn{ 0 };                     // 0 ปิด · 1 สลับชมพู · 2 สลับ + จำว่าเกมวาดรูปไหน
+std::mutex g_pkSeenMtx;
+std::unordered_set<uint64_t> g_pkSeen;            // รูปที่เกมวาดช่วงนี้
+resource g_pinkRes[3] = {};                       // 2D, cube, 3D
+resource_view g_pinkView[5] = {};                 // ตาม slot: 0 2D · 1 2D array · 2 cube · 3 cube array · 4 3D
+
+int pk_slot(resource_view_type t)
+{
+	switch (t) {
+	case resource_view_type::texture_2d: return 0;
+	case resource_view_type::texture_2d_array: return 1;
+	case resource_view_type::texture_cube: return 2;
+	case resource_view_type::texture_cube_array: return 3;
+	case resource_view_type::texture_3d: return 4;
+	default: return -1;
+	}
+}
+
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
@@ -1098,6 +1125,20 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			}
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = it->second.v;
+		}
+	}
+	if (const int pk = g_pkOn.load(std::memory_order_relaxed)) { // 4.20.89 กรอบจดรูป
+		std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+		for (uint32_t i = 0; i < u.count; ++i) {
+			if (v[i].handle == 0) continue;
+			auto it = g_pkView.find(v[i].handle);
+			if (it == g_pkView.end()) continue;
+			if (pk == 2) { std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.insert(it->second.res); }
+			if (it->second.slot < 0 || g_pkFlash.empty() || !g_pkFlash.count(it->second.res)) continue;
+			const resource_view pv = g_pinkView[it->second.slot];
+			if (pv.handle == 0) continue;
+			if (!any) { tmp.assign(v, v + u.count); any = true; }
+			tmp[i] = pv;
 		}
 	}
 	bool known = true, strong = true;
@@ -1171,7 +1212,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.88 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.89 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1179,11 +1220,221 @@ void diag_tick()
 	fclose(f);
 }
 
-void on_present(command_queue *, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
+// ===== 4.20.89 กรอบจดรูป: อ่านภาพจอ + ขั้นตอนหา (เรียกตอนถือ g_mtx) =====
+struct pk_img { std::vector<int16_t> p; uint32_t w = 0, h = 0; }; // ครึ่งความละเอียด · ค่า = ความชมพู (r+b)/2 - g
+struct pk_hit { uint64_t res, hash; float in, out; };
+struct pk_state {
+	int phase = 0; // 0 ปิด · 1 รอจำรูปที่เกมวาด · 2 กำลังหา · 3 ทำเส้นล้อม · 4 เจอแล้ว รอเลือก · 5 กรอบเปิดอยู่
+	int wait = 0, tests = 0, sel = 0;
+	float box[4] = { .36f, .32f, .64f, .68f }; // ซ้าย บน ขวา ล่าง (0-1 ของจอ)
+	pk_img base;
+	std::vector<std::pair<float, std::vector<uint64_t>>> queue;
+	std::vector<uint64_t> cur;
+	std::vector<pk_hit> hits;
+	std::vector<uint8_t> mask; uint32_t mw = 0, mh = 0, fw = 0, fh = 0; // ช่องละ 16 px ของจอ
+	const char *msg = nullptr;
+	bool msgOk = false;
+} g_pk;
+resource g_pkStage = { 0 };
+uint32_t g_pkStageW = 0, g_pkStageH = 0;
+format g_pkStageF = format::unknown;
+
+void pk_flash(std::unordered_set<uint64_t> s)
+{
+	std::unique_lock<std::shared_mutex> lp(g_pkMtx);
+	g_pkFlash = std::move(s);
+}
+void pk_fail(const char *m)
+{
+	pk_flash({});
+	g_pkOn = 0;
+	g_pk.phase = 5; g_pk.msg = m; g_pk.msgOk = false;
+	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear();
+}
+
+bool pink_make(device *dev)
+{
+	if (g_pinkView[0].handle != 0) return true;
+	static uint32_t px[4 * 4 * 6];
+	for (auto &c : px) c = 0xFFFF00FFu; // R 255 G 0 B 255 A 255
+	subresource_data sd[6];
+	for (auto &x : sd) { x.data = px; x.row_pitch = 16; x.slice_pitch = 64; }
+	const format f = format::r8g8b8a8_unorm;
+	self_scope self;
+	if (!dev->create_resource(resource_desc(4, 4, 1, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &g_pinkRes[0])) { g_pinkRes[0] = { 0 }; return false; }
+	if (!dev->create_resource_view(g_pinkRes[0], resource_usage::shader_resource, resource_view_desc(f), &g_pinkView[0])) { g_pinkView[0] = { 0 }; return false; }
+	if (!dev->create_resource_view(g_pinkRes[0], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_2d_array, f, 0, 1, 0, 1), &g_pinkView[1])) g_pinkView[1] = { 0 };
+	if (dev->create_resource(resource_desc(resource_type::texture_2d, 4, 4, 6, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource, resource_flags::cube_compatible), sd, resource_usage::shader_resource, &g_pinkRes[1])) {
+		if (!dev->create_resource_view(g_pinkRes[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube, f, 0, 1, 0, 6), &g_pinkView[2])) g_pinkView[2] = { 0 };
+		if (!dev->create_resource_view(g_pinkRes[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube_array, f, 0, 1, 0, 6), &g_pinkView[3])) g_pinkView[3] = { 0 };
+	}
+	if (dev->create_resource(resource_desc(resource_type::texture_3d, 4, 4, 4, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &g_pinkRes[2]))
+		if (!dev->create_resource_view(g_pinkRes[2], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_3d, f, 0, 1, 0, 1), &g_pinkView[4])) g_pinkView[4] = { 0 };
+	return true;
+}
+
+// ภาพจอตอนนี้ (ก่อนเอฟเฟกต์/เมนู) → ความชมพูครึ่งความละเอียด
+bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
+{
+	device *const dev = sc->get_device();
+	if (dev->get_api() != device_api::d3d11) return false;
+	const resource bb = sc->get_current_back_buffer();
+	if (bb.handle == 0) return false;
+	const resource_desc d = dev->get_resource_desc(bb);
+	if (d.type != resource_type::texture_2d || d.texture.samples > 1 || d.texture.width < 64 || d.texture.height < 64) return false;
+	const format f = format_to_default_typed(d.texture.format, 0);
+	const int kind = (f == format::r8g8b8a8_unorm) ? 0 : (f == format::b8g8r8a8_unorm || f == format::b8g8r8x8_unorm) ? 1 : f == format::r10g10b10a2_unorm ? 2 : -1;
+	if (kind < 0) return false;
+	if (g_pkStage.handle == 0 || g_pkStageW != d.texture.width || g_pkStageH != d.texture.height || g_pkStageF != d.texture.format) {
+		self_scope self;
+		if (g_pkStage.handle != 0) dev->destroy_resource(g_pkStage);
+		g_pkStage = { 0 };
+		if (!dev->create_resource(resource_desc(d.texture.width, d.texture.height, 1, 1, d.texture.format, 1, memory_heap::gpu_to_cpu, resource_usage::copy_dest), nullptr, resource_usage::copy_dest, &g_pkStage)) { g_pkStage = { 0 }; return false; }
+		g_pkStageW = d.texture.width; g_pkStageH = d.texture.height; g_pkStageF = d.texture.format;
+	}
+	{
+		self_scope self;
+		q->get_immediate_command_list()->copy_resource(bb, g_pkStage);
+		q->flush_immediate_command_list();
+	}
+	subresource_data m = {};
+	if (!dev->map_texture_region(g_pkStage, 0, nullptr, map_access::read_only, &m) || m.data == nullptr) return false;
+	out.w = d.texture.width / 2; out.h = d.texture.height / 2;
+	out.p.assign(size_t(out.w) * out.h, 0);
+	for (uint32_t y = 0; y < out.h; ++y) {
+		const uint32_t *row = reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(m.data) + size_t(y * 2) * m.row_pitch);
+		int16_t *o = &out.p[size_t(y) * out.w];
+		for (uint32_t x = 0; x < out.w; ++x) {
+			const uint32_t c = row[x * 2];
+			int r, g, b;
+			if (kind == 2) { r = int(c & 1023) >> 2; g = int((c >> 10) & 1023) >> 2; b = int((c >> 20) & 1023) >> 2; }
+			else { r = int(c & 255); g = int((c >> 8) & 255); b = int((c >> 16) & 255); if (kind == 1) std::swap(r, b); }
+			o[x] = int16_t((r + b) / 2 - g);
+		}
+	}
+	dev->unmap_texture_region(g_pkStage, 0);
+	return true;
+}
+
+inline bool pk_px(int base, int now) { return now - base > 40 && now > 30; } // จุดนี้กลายเป็นชมพู
+// นับจุดที่เป็นชมพูในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
+bool pk_count(const pk_img &img, float &in, float &out)
+{
+	const pk_img &b = g_pk.base;
+	in = out = 0;
+	if (img.w != b.w || img.h != b.h || img.w == 0) return false;
+	const int x0 = int(g_pk.box[0] * img.w), x1 = int(g_pk.box[2] * img.w), y0 = int(g_pk.box[1] * img.h), y1 = int(g_pk.box[3] * img.h);
+	int ni = 0, no = 0, hi = 0, ho = 0;
+	for (uint32_t y = 0; y < img.h; y += 2)
+		for (uint32_t x = 0; x < img.w; x += 2) {
+			const size_t i = size_t(y) * img.w + x;
+			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
+			const bool h = pk_px(b.p[i], img.p[i]);
+			if (inside) { ++ni; hi += h; } else { ++no; ho += h; }
+		}
+	in = ni > 0 ? float(hi) / ni : 0; out = no > 0 ? float(ho) / no : 0;
+	return true;
+}
+
+void pk_mask_start()
+{
+	pk_flash({ g_pk.hits[g_pk.sel].res });
+	g_pkOn = 1; g_pk.wait = 1; g_pk.phase = 3; g_pk.mask.clear();
+}
+void pk_next()
+{
+	if (g_pk.queue.empty() || g_pk.tests >= 120 || g_pk.hits.size() >= 6) {
+		pk_flash({});
+		auto &h = g_pk.hits;
+		h.erase(std::remove_if(h.begin(), h.end(), [](const pk_hit &x) { return x.out > .5f; }), h.end()); // ทั้งจอเป็นชมพู = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม
+		std::sort(h.begin(), h.end(), [](const pk_hit &a, const pk_hit &b) { return a.in - a.out > b.in - b.out; });
+		if (h.empty()) { pk_fail("ในกรอบนี้ไม่มีอะไรที่ตัวเสริมเปลี่ยนได้ ลองย่อกรอบให้คลุมแค่ของชิ้นนั้น หรือหันกล้องให้เห็นชัดขึ้น"); return; }
+		g_pk.sel = 0;
+		pk_mask_start();
+		return;
+	}
+	size_t bi = 0;
+	for (size_t i = 1; i < g_pk.queue.size(); ++i) if (g_pk.queue[i].first > g_pk.queue[bi].first) bi = i;
+	g_pk.cur = std::move(g_pk.queue[bi].second);
+	g_pk.queue.erase(g_pk.queue.begin() + bi);
+	pk_flash(std::unordered_set<uint64_t>(g_pk.cur.begin(), g_pk.cur.end()));
+	g_pk.wait = 1; // เฟรมหน้าเกมวาดเป็นชมพู · อ่านจอเฟรมถัดไป (เผื่อภาพเบลอข้ามเฟรม)
+}
+
+void pk_start()
+{
+	pk_flash({});
+	{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
+	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0;
+	g_pk.phase = 1; g_pk.wait = 2;
+	g_pkOn = 2;
+}
+
+void pk_tick(command_queue *q, swapchain *sc)
+{
+	if (g_pk.phase < 1 || g_pk.phase > 3) return;
+	if (g_pk.wait > 0) { --g_pk.wait; return; }
+	if (!pink_make(sc->get_device())) { pk_fail("เครื่องนี้ใช้กรอบจดรูปไม่ได้"); return; }
+	pk_img img;
+	if (!pk_grab(q, sc, img)) { pk_fail("เครื่องนี้ใช้กรอบจดรูปไม่ได้ (อ่านภาพจอไม่ได้)"); return; }
+	if (g_pk.phase == 1) {
+		g_pk.base = std::move(img);
+		std::vector<uint64_t> cand;
+		{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); cand.assign(g_pkSeen.begin(), g_pkSeen.end()); g_pkSeen.clear(); }
+		g_pkOn = 1;
+		if (cand.empty()) { pk_fail("ยังไม่เห็นเกมวาดรูปไหนเลย ลองกดหาอีกครั้ง"); return; }
+		std::sort(cand.begin(), cand.end());
+		g_pk.queue.emplace_back(1e9f, std::move(cand));
+		g_pk.phase = 2;
+		pk_next();
+		return;
+	}
+	float in = 0, out = 0;
+	if (!pk_count(img, in, out)) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
+	if (g_pk.phase == 2) {
+		++g_pk.tests;
+		if (in >= .004f) {
+			if (g_pk.cur.size() == 1) {
+				uint64_t hash = 0;
+				{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); auto it = g_resHash.find(g_pk.cur[0]); if (it != g_resHash.end()) hash = it->second; }
+				if (hash != 0) g_pk.hits.push_back(pk_hit{ g_pk.cur[0], hash, in, out });
+			} else {
+				const size_t half = g_pk.cur.size() / 2;
+				g_pk.queue.emplace_back(in, std::vector<uint64_t>(g_pk.cur.begin(), g_pk.cur.begin() + half));
+				g_pk.queue.emplace_back(in, std::vector<uint64_t>(g_pk.cur.begin() + half, g_pk.cur.end()));
+			}
+		}
+		pk_next();
+		return;
+	}
+	// phase 3: ทำเส้นล้อมของรูปที่เลือก (ทั้งจอ ช่องละ 8x8 จุดครึ่งความละเอียด = 16 px)
+	const pk_img &b = g_pk.base;
+	g_pk.mw = (img.w + 7) / 8; g_pk.mh = (img.h + 7) / 8; g_pk.fw = img.w * 2; g_pk.fh = img.h * 2;
+	g_pk.mask.assign(size_t(g_pk.mw) * g_pk.mh, 0);
+	std::vector<uint16_t> cnt(g_pk.mask.size(), 0);
+	for (uint32_t y = 0; y < img.h; ++y)
+		for (uint32_t x = 0; x < img.w; ++x) {
+			const size_t i = size_t(y) * img.w + x;
+			if (pk_px(b.p[i], img.p[i])) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
+		}
+	for (size_t i = 0; i < cnt.size(); ++i) g_pk.mask[i] = cnt[i] >= 6;
+	g_pk.hits[g_pk.sel].in = in; g_pk.hits[g_pk.sel].out = out;
+	pk_flash({});
+	g_pk.phase = 4;
+}
+
+void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
-	if (g_overlayTick == g_seenTick) { if (g_flash != 0) { g_flash = 0; ++g_gen; } }
+	if (g_overlayTick == g_seenTick) {
+		if (g_flash != 0) { g_flash = 0; ++g_gen; }
+		if (g_pk.phase >= 1 && g_pk.phase <= 4) { // 4.20.89 ปิดเมนู = เลิกหา (กล้องขยับแล้ว ผลเดิมใช้ไม่ได้)
+			const bool busy = g_pk.phase <= 3;
+			pk_fail(busy ? "ปิดเมนูระหว่างหา ลองกดหาใหม่" : nullptr);
+		}
+	}
 	g_seenTick = g_overlayTick;
+	pk_tick(queue, sc);
 	auto_mark_tick();
 	diag_tick();
 	collect_save();
@@ -1372,6 +1623,7 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 	if (t_self) return;
 	const bool same = pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format;
 	if (g_collect && same) collect_res(res.handle, pre.hash);
+	if (same) { std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash[res.handle] = pre.hash; } // 4.20.89 กรอบจดรูป
 	if (o && same) {
 		std::lock_guard<std::mutex> lock(g_mtx);
 		orig_forget(dev, res.handle);
@@ -1388,6 +1640,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 {
 	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
 	if (g_collect) collect_view(res.handle, view.handle);
+	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); if (g_resHash.count(res.handle)) g_pkView[view.handle] = pk_view{ res.handle, pk_slot(desc.type) }; }
 	std::lock_guard<std::mutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
 	if (it == g_orig.end()) return;
@@ -1416,6 +1669,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 void on_destroy_resource_view(device *dev, resource_view view)
 {
 	if (t_self) return;
+	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_pkView.erase(view.handle); }
 	std::lock_guard<std::mutex> lock(g_mtx);
 	auto it = g_viewOwner.find(view.handle);
 	if (it == g_viewOwner.end()) return;
@@ -1452,6 +1706,7 @@ void on_destroy_resource(device *dev, resource res)
 {
 	if (t_self) return;
 	if (g_collect) collect_forget(res.handle);
+	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash.erase(res.handle); g_pkFlash.erase(res.handle); }
 	std::lock_guard<std::mutex> lock(g_mtx);
 	orig_forget(dev, res.handle);
 	auto it = g_tex.find(res.handle);
@@ -1904,6 +2159,172 @@ bool kind_card(const char *title, int k, ImU32 accent, bool colour)
 void tab_hint(const char *s) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, zui::v4(zui::SUB)); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); ImGui::Spacing(); }
 
 // เมนูแท็บ Zan (เรียกตอนถือ g_mtx) · คืน true = อยู่แท็บ "จดรูป / ขั้นสูง" (ส่วนจดรูปวาดต่อด้านล่าง)
+// ===== 4.20.89 กรอบจดรูป: กรอบบนจอ (ลากย้าย / ลากมุมหรือขอบเพื่อย่อขยาย) + เส้นล้อมส่วนที่เจอ =====
+void pk_box_ui()
+{
+	using namespace zui;
+	ImGuiIO &io = ImGui::GetIO();
+	const float W = io.DisplaySize.x, H = io.DisplaySize.y;
+	if (W < 64 || H < 64) return;
+	ImDrawList *fg = ImGui::GetForegroundDrawList();
+	float *b = g_pk.box;
+	const ImVec2 a(b[0] * W, b[1] * H), c(b[2] * W, b[3] * H), m = io.MousePos;
+	const bool busy = g_pk.phase >= 1 && g_pk.phase <= 3;
+	static int drag = 0; // 1 ย้าย · 2 มุมซ้ายบน 3 ขวาบน 4 ซ้ายล่าง 5 ขวาล่าง · 6 ขอบซ้าย 7 ขวา 8 บน 9 ล่าง
+	int hov = 0;
+	if (!busy && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow) && !ImGui::IsAnyItemActive()) {
+		const float R = 14.f;
+		auto at = [&](float x, float y) { return std::fabs(m.x - x) <= R && std::fabs(m.y - y) <= R; };
+		const bool inY = m.y > a.y && m.y < c.y, inX = m.x > a.x && m.x < c.x;
+		if (at(a.x, a.y)) hov = 2; else if (at(c.x, a.y)) hov = 3; else if (at(a.x, c.y)) hov = 4; else if (at(c.x, c.y)) hov = 5;
+		else if (inY && std::fabs(m.x - a.x) <= 8) hov = 6; else if (inY && std::fabs(m.x - c.x) <= 8) hov = 7;
+		else if (inX && std::fabs(m.y - a.y) <= 8) hov = 8; else if (inX && std::fabs(m.y - c.y) <= 8) hov = 9;
+		else if (inX && inY) hov = 1;
+		if (hov != 0 && ImGui::IsMouseClicked(0)) drag = hov;
+	}
+	if (drag != 0 && (!ImGui::IsMouseDown(0) || busy)) drag = 0;
+	if (drag != 0) {
+		const float dx = io.MouseDelta.x / W, dy = io.MouseDelta.y / H, mw = 32.f / W, mh = 32.f / H;
+		if (dx != 0 || dy != 0) {
+			if (drag == 1) {
+				const float ddx = std::max(-b[0], std::min(1.f - b[2], dx)), ddy = std::max(-b[1], std::min(1.f - b[3], dy));
+				b[0] += ddx; b[2] += ddx; b[1] += ddy; b[3] += ddy;
+			} else {
+				if (drag == 2 || drag == 4 || drag == 6) b[0] = std::max(0.f, std::min(b[2] - mw, b[0] + dx));
+				if (drag == 3 || drag == 5 || drag == 7) b[2] = std::min(1.f, std::max(b[0] + mw, b[2] + dx));
+				if (drag == 2 || drag == 3 || drag == 8) b[1] = std::max(0.f, std::min(b[3] - mh, b[1] + dy));
+				if (drag == 4 || drag == 5 || drag == 9) b[3] = std::min(1.f, std::max(b[1] + mh, b[3] + dy));
+			}
+			if (g_pk.phase == 4) { g_pk.phase = 5; g_pk.hits.clear(); g_pk.mask.clear(); g_pk.msg = nullptr; } // ขยับกรอบ = ผลเดิมใช้ไม่ได้
+		}
+	}
+	const int cur = drag != 0 ? drag : hov;
+	if (cur == 1) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+	else if (cur == 2 || cur == 5) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
+	else if (cur == 3 || cur == 4) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
+	else if (cur == 6 || cur == 7) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
+	else if (cur == 8 || cur == 9) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+
+	const ImVec2 A(b[0] * W, b[1] * H), C(b[2] * W, b[3] * H);
+	// นอกกรอบมืดลงนิด ให้เห็นกรอบชัด
+	const ImU32 dim = IM_COL32(0, 0, 0, 70);
+	fg->AddRectFilled(ImVec2(0, 0), ImVec2(W, A.y), dim);
+	fg->AddRectFilled(ImVec2(0, C.y), ImVec2(W, H), dim);
+	fg->AddRectFilled(ImVec2(0, A.y), ImVec2(A.x, C.y), dim);
+	fg->AddRectFilled(ImVec2(C.x, A.y), ImVec2(W, C.y), dim);
+	// เส้นล้อมส่วนที่เจอ (ทั้งจอ: ทุกที่ที่รูปนี้อยู่ จะเปลี่ยนพร้อมกัน)
+	if (g_pk.phase == 4 && !g_pk.mask.empty() && g_pk.fw > 0) {
+		const float sx = W / float(g_pk.fw) * 16.f, sy = H / float(g_pk.fh) * 16.f;
+		const uint32_t mw = g_pk.mw, mh = g_pk.mh;
+		auto on = [&](int x, int y) { return x >= 0 && y >= 0 && x < int(mw) && y < int(mh) && g_pk.mask[size_t(y) * mw + x] != 0; };
+		const float t = float(ImGui::GetTime());
+		const ImU32 fill = IM_COL32(90, 220, 255, int(46 + 20 * std::sin(t * 4.f))), line = IM_COL32(90, 230, 255, 255);
+		for (int y = 0; y < int(mh); ++y)
+			for (int x = 0; x < int(mw); ++x) {
+				if (!on(x, y)) continue;
+				const float x0 = x * sx, y0 = y * sy, x1 = x0 + sx, y1 = y0 + sy;
+				fg->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), fill);
+				if (!on(x - 1, y)) fg->AddLine(ImVec2(x0, y0), ImVec2(x0, y1), line, 2.f);
+				if (!on(x + 1, y)) fg->AddLine(ImVec2(x1, y0), ImVec2(x1, y1), line, 2.f);
+				if (!on(x, y - 1)) fg->AddLine(ImVec2(x0, y0), ImVec2(x1, y0), line, 2.f);
+				if (!on(x, y + 1)) fg->AddLine(ImVec2(x0, y1), ImVec2(x1, y1), line, 2.f);
+			}
+	}
+	// กรอบ + จุดจับมุม/ขอบ
+	fg->AddRect(ImVec2(A.x - 1, A.y - 1), ImVec2(C.x + 1, C.y + 1), IM_COL32(0, 0, 0, 160), 6.f, 0, 4.f);
+	fg->AddRect(A, C, cur != 0 ? SUN1 : SUN2, 6.f, 0, 2.5f);
+	const ImVec2 hs[8] = { A, ImVec2(C.x, A.y), ImVec2(A.x, C.y), C, ImVec2(A.x, (A.y + C.y) * .5f), ImVec2(C.x, (A.y + C.y) * .5f), ImVec2((A.x + C.x) * .5f, A.y), ImVec2((A.x + C.x) * .5f, C.y) };
+	for (int i = 0; i < 8; ++i) {
+		const float r = i < 4 ? 6.f : 4.5f;
+		fg->AddRectFilled(ImVec2(hs[i].x - r - 1, hs[i].y - r - 1), ImVec2(hs[i].x + r + 1, hs[i].y + r + 1), IM_COL32(0, 0, 0, 170), 3.f);
+		fg->AddRectFilled(ImVec2(hs[i].x - r, hs[i].y - r), ImVec2(hs[i].x + r, hs[i].y + r), cur == i + 2 ? SUN1 : CREAM, 2.f);
+	}
+	if (busy) { // เส้นสแกนวิ่งในกรอบ
+		const float t = float(ImGui::GetTime()), y = A.y + std::fmod(t * 260.f, std::max(1.f, C.y - A.y));
+		fg->AddRectFilledMultiColor(ImVec2(A.x, std::max(A.y, y - 26)), ImVec2(C.x, y), alpha(SUN2, 0), alpha(SUN2, 0), alpha(SUN2, 90), alpha(SUN2, 90));
+		fg->AddLine(ImVec2(A.x, y), ImVec2(C.x, y), SUN2, 2.f);
+	}
+	const char *lbl = busy ? "กำลังหา..." : g_pk.phase == 4 ? "เจอแล้ว · เส้นสีฟ้า = ส่วนที่จะเปลี่ยน" : "จดในกรอบนี้";
+	const ImVec2 ts = ImGui::CalcTextSize(lbl);
+	const ImVec2 lp(A.x, std::max(2.f, A.y - ts.y - 12));
+	fg->AddRectFilled(lp, ImVec2(lp.x + ts.x + 16, lp.y + ts.y + 8), IM_COL32(20, 10, 30, 220), 6.f);
+	fg->AddText(ImVec2(lp.x + 8, lp.y + 4), CREAM, lbl);
+}
+
+// หน้าต่าง Zan ตอนเปิดกรอบ: ย่อเล็กชิดขวา เหลือแค่ส่วนกรอบจดรูป
+bool pick_panel()
+{
+	using namespace zui;
+	bool ch = false;
+	ImGuiIO &io = ImGui::GetIO();
+	static bool compact = false; static ImVec2 oldPos, oldSize;
+	if (!compact) {
+		oldPos = ImGui::GetWindowPos(); oldSize = ImGui::GetWindowSize(); compact = true;
+		ImGui::SetWindowSize(ImVec2(430, 600), ImGuiCond_Always);
+		ImGui::SetWindowPos(ImVec2(std::max(0.f, io.DisplaySize.x - 450), 40), ImGuiCond_Always);
+	}
+	pk_box_ui();
+	const bool busy = g_pk.phase >= 1 && g_pk.phase <= 3;
+	card_begin("กรอบจดรูป", SUN2, busy ? "กำลังหา" : g_pk.phase == 4 ? "เจอแล้ว" : nullptr, busy ? AMBER : GREEN);
+	ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + std::max(200.f, ImGui::GetContentRegionAvail().x - PAD * 2));
+	if (g_pk.phase == 5) {
+		ImGui::TextUnformatted("1. ลากกรอบไปคลุมของที่จะจด");
+		ImGui::TextUnformatted("2. ลากมุมหรือขอบกรอบ เพื่อย่อ / ขยาย ให้พอดีของชิ้นนั้น");
+		ImGui::TextUnformatted("3. กด \"หาในกรอบ\"");
+		ImGui::TextDisabled("จะขยับกล้อง: ปิดเมนู ReShade หันกล้อง แล้วเปิดเมนูอีกครั้ง กรอบยังอยู่ที่เดิม");
+		if (g_pk.msg != nullptr) { ImGui::Spacing(); ImGui::TextColored(v4(g_pk.msgOk ? GREEN : AMBER), "%s", g_pk.msg); }
+		ImGui::Spacing();
+		if (tile("หาในกรอบ", true, 160, SUN2, 36)) pk_start();
+	} else if (busy) {
+		ImGui::TextUnformatted("กำลังหาว่าในกรอบเป็นรูปไหน อย่าเพิ่งขยับ");
+		ImGui::TextDisabled("จอจะกะพริบสีชมพูแป๊บนึง ไม่ถึง 2 วิ");
+	} else if (g_pk.phase == 4 && !g_pk.hits.empty()) {
+		const pk_hit &h = g_pk.hits[g_pk.sel];
+		ImGui::Text("ส่วนที่มีเส้นสีฟ้าล้อมจะเปลี่ยน (ทุกที่ในเกมที่ใช้รูปนี้)");
+		if (g_pk.hits.size() > 1) ImGui::TextDisabled("ในกรอบเจอ %d อย่าง · ตอนนี้อันที่ %d", int(g_pk.hits.size()), g_pk.sel + 1);
+		auto mk = g_marks.find(h.hash);
+		if (mk != g_marks.end()) ImGui::TextColored(v4(GREEN), "จดไว้แล้ว: %s", mk->second > 0 && mk->second < KIND_N ? KINDS_TH[mk->second] : "ไม่ต้องเปลี่ยน");
+		ImGui::Spacing();
+		ImGui::TextColored(v4(CREAM), "นี่คืออะไร?");
+		static const int KP[] = { 1, 2, 3, 4, 5, 6, 23, 21, 15, 16, 10, 11, 12, 14, 17, 20, 7 };
+		const float bw = 122.f;
+		int col = 0;
+		for (int k : KP) {
+			if (col % 3 != 0) ImGui::SameLine(0, 6);
+			ImGui::PushID(k);
+			if (tile(KINDS_TH[k], mk != g_marks.end() && mk->second == k, bw, SUN2, 30)) {
+				g_marks[h.hash] = k; g_markInfo[h.hash] = "box"; marks_save(); ++g_gen; ch = true;
+				bool held = false;
+				for (auto &e : g_orig) if (e.second->hash == h.hash) { held = true; break; }
+				g_pk.msg = held ? "จดแล้ว เลือกแบบของหมวดนี้ได้เลย เปลี่ยนในเกมทันที" : "จดแล้ว จะเห็นผลรอบหน้าที่เข้าเซิร์ฟ (เกมโหลดรูปนี้ไปก่อนแล้ว)";
+				g_pk.msgOk = true;
+				if (g_pk.sel + 1 < int(g_pk.hits.size())) { ++g_pk.sel; pk_mask_start(); } else { g_pk.phase = 5; g_pk.mask.clear(); g_pk.hits.clear(); }
+			}
+			ImGui::PopID();
+			++col;
+		}
+		ImGui::Spacing();
+		if (tile("ไม่ใช่ / ไม่ต้องเปลี่ยน", false, 186, GREY, 30)) {
+			g_marks[h.hash] = 0; g_markInfo[h.hash] = "box"; marks_save(); ++g_gen; ch = true;
+			g_pk.msg = "จดว่าไม่ต้องเปลี่ยนแล้ว"; g_pk.msgOk = true;
+			if (g_pk.sel + 1 < int(g_pk.hits.size())) { ++g_pk.sel; pk_mask_start(); } else { g_pk.phase = 5; g_pk.mask.clear(); g_pk.hits.clear(); }
+		}
+		if (g_pk.hits.size() > 1) {
+			ImGui::SameLine(0, 6);
+			if (tile("อันถัดไป", false, 120, CYAN, 30)) { g_pk.sel = (g_pk.sel + 1) % int(g_pk.hits.size()); pk_mask_start(); }
+		}
+		if (tile("หาใหม่", false, 120, SUN2, 30)) pk_start();
+	}
+	ImGui::PopTextWrapPos();
+	ImGui::Spacing();
+	if (!busy && tile("ปิดกรอบ", false, 120, GREY, 30)) {
+		pk_flash({}); g_pkOn = 0; g_pk.phase = 0; g_pk.hits.clear(); g_pk.mask.clear(); g_pk.msg = nullptr;
+		if (compact) { ImGui::SetWindowSize(oldSize, ImGuiCond_Always); ImGui::SetWindowPos(oldPos, ImGuiCond_Always); compact = false; }
+	}
+	card_end();
+	return ch;
+}
+
 bool draw_world()
 {
 	using namespace zui;
@@ -2017,9 +2438,10 @@ bool draw_world()
 	for (auto &b : g_builtin) if (b.second > 0 && b.second < KIND_N) ++g_kindCnt[b.second];
 
 	ImGui::Spacing();
+	if (g_pk.phase > 0) ch |= pick_panel(); // 4.20.89 กรอบจดรูป: หน้าต่างเล็ก เหลือแค่ส่วนกรอบ
 	// ===== เมนูด้านซ้าย (4.20.86 แทนแท็บด้านบน) =====
 	static int tab = 0;
-	{
+	if (g_pk.phase == 0) {
 		static const char *const NAV[] = { "ชุดสำเร็จ", "ถนน", "ต้นไม้", "ท้องฟ้า", "เมือง", "จดรูป" };
 		ImDrawList *dl = ImGui::GetWindowDrawList();
 		ImGui::BeginGroup();
@@ -2037,6 +2459,7 @@ bool draw_world()
 		}
 		ImGui::EndGroup();
 	}
+	if (g_pk.phase == 0) {
 	ImGui::SameLine(0, 12);
 	ImGui::BeginGroup();
 	{
@@ -2147,6 +2570,13 @@ bool draw_world()
 		// ----- จดรูป / ขั้นสูง -----
 		if (tab == 5) {
 			tools = true;
+			card_begin("กรอบจดรูป (ง่ายสุด)", SUN2, "ใหม่", SUN2); // 4.20.89
+			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+			ImGui::TextUnformatted("ลากกรอบคลุมของในเกม (ถนน เมฆ ไฟถนน น้ำ ตึก ...) แล้วกดหา ตัวเสริมจะวาดเส้นล้อมส่วนที่เจอ แล้วถามว่าคืออะไร");
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+			if (tile("เปิดกรอบจดรูป", true, 180, SUN2, 36)) { g_pk.phase = 5; g_pk.msg = nullptr; g_world = true; }
+			card_end();
 			card_begin("หาให้อัตโนมัติ", GREEN);
 			if (ImGui::Checkbox("ถนนทั้งเมือง", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
 			ImGui::SameLine(0, 24);
@@ -2183,6 +2613,7 @@ bool draw_world()
 			card_end();
 		}
 		ImGui::EndGroup();
+	}
 	}
 	ImGui::PopStyleColor(N_COLORS);
 	ImGui::PopStyleVar(N_VARS);
@@ -2488,7 +2919,7 @@ void draw_overlay(effect_runtime *rt)
 
 	if (!draw_world()) return; // 4.20.69 ส่วนจดรูปอยู่ในแท็บ "จดรูป" เท่านั้น
 	draw_review(dev, hovered); // 4.20.54 โชว์ทุกคน (พับไว้) ไม่ต้องตั้ง Advanced
-	if (!g_adv || !ImGui::CollapsingHeader("ขั้นสูง: แก้จุดที่เปลี่ยนผิด", 0)) return; // 4.20.46 ซ่อนหมด (เปิดได้ด้วย ReShade.ini [ZAN] Advanced=1)
+	if (!g_adv || !ImGui::CollapsingHeader("ขั้นสูง: ตารางรูปทั้งหมด (จดทีละรูป)", 0)) return; // 4.20.46 ซ่อนหมด (เปิดได้ด้วย ReShade.ini [ZAN] Advanced=1)
 
 	if (ImGui::Checkbox("แสดงรูปในเกม", &g_record)) {
 		reshade::set_config_value(nullptr, "ZAN", "Record", g_record ? "1" : "0");
