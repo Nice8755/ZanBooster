@@ -1226,7 +1226,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.90 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.95 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1248,7 +1248,7 @@ struct pk_state {
 	std::vector<uint8_t> mask; uint32_t mw = 0, mh = 0, fw = 0, fh = 0; // ช่องละ 16 px ของจอ
 	const char *msg = nullptr;
 	bool msgOk = false;
-	int cand = 0, maxd = 0, fmt = 0; // ทดสอบ / ข้อมูลให้ทีมงานตอนหาไม่เจอ
+	int cand = 0, maxd = 0, fmt = 0, nohash = 0, wide = 0; // ทดสอบ / ข้อมูลให้ทีมงานตอนหาไม่เจอ (4.20.95 nohash = เจอแต่ไม่มีรหัส, wide = เปลี่ยนเกือบทั้งจอ)
 	int sub = 0; pk_img a, b; // 4.20.90 ทุกครั้งอ่านจอ 2 รอบ: ชมพู (a) แล้วเขียว → เทียบกัน · 4.20.94 อ่าน 3 รอบ ชมพู (a) เขียว (b) ชมพู → ต้องเปลี่ยนทั้งสองครั้ง
 } g_pk;
 int g_pkTest = -1; // ทดสอบบน CI: env ZAN_PICKTEST="x0,y0,x1,y1" → กดหาเองที่เฟรม 300 แล้วเขียนผลลง Zan_Pick.txt
@@ -1385,8 +1385,10 @@ void pk_next()
 		pk_flash({});
 		auto &h = g_pk.hits;
 		// ทั้งจอเปลี่ยน = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม · 4.20.93 เดิมตัดที่ครึ่งจอ → ท้องฟ้า/เมฆ (กินพื้นที่ครึ่งจอขึ้นไป) โดนตัดทิ้งหมด หาไม่เจอ
-		h.erase(std::remove_if(h.begin(), h.end(), [](const pk_hit &x) { return x.out > .9f; }), h.end());
-		std::sort(h.begin(), h.end(), [](const pk_hit &a, const pk_hit &b) { return a.in - a.out > b.in - b.out; });
+		// 4.20.95 ภาพเจ้าของ: กรอบครึ่งจอบนท้องฟ้า หาไม่เจอ (ฟ้าเต็มจอ นอกกรอบก็เปลี่ยน >90% โดนตัด) → ไม่ตัดแล้ว ให้ไปอยู่ท้ายรายการ เจ้าของดูเส้นล้อมแล้วเลือกเอง
+		auto wide = [](const pk_hit &x) { return x.out > .9f; };
+		g_pk.wide = int(std::count_if(h.begin(), h.end(), wide));
+		std::sort(h.begin(), h.end(), [&wide](const pk_hit &a, const pk_hit &b) { if (wide(a) != wide(b)) return !wide(a); return a.in - a.out > b.in - b.out; });
 		// 4.20.94 ตัดของที่ติดกรอบมานิดเดียว (ในกรอบเปลี่ยนน้อยกว่านอกกรอบ และน้อยกว่าอันแรกมาก) = ของข้างนอกที่เผลอเข้ามา
 		if (!h.empty()) { const float best = h[0].in; h.erase(std::remove_if(h.begin() + 1, h.end(), [best](const pk_hit &x) { return x.in < x.out && x.in < best * .2f; }), h.end()); }
 		if (h.empty()) { pk_fail("ในกรอบนี้ไม่มีอะไรที่ตัวเสริมเปลี่ยนได้ ลองย่อกรอบให้คลุมแค่ของชิ้นนั้น หรือหันกล้องให้เห็นชัดขึ้น"); return; }
@@ -1407,7 +1409,7 @@ void pk_start()
 {
 	pk_flash({});
 	{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
-	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0; g_pk.maxd = 0; g_pk.cand = 0; g_pkBinds = 0;
+	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0; g_pk.maxd = 0; g_pk.cand = 0; g_pk.nohash = 0; g_pk.wide = 0; g_pkBinds = 0;
 	g_pk.phase = 1; g_pk.wait = 2;
 	g_pkOn = 2;
 }
@@ -1449,7 +1451,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 			if (g_pk.cur.size() == 1) {
 				uint64_t hash = 0;
 				{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); auto it = g_resHash.find(g_pk.cur[0]); if (it != g_resHash.end()) hash = it->second; }
-				if (hash != 0) g_pk.hits.push_back(pk_hit{ g_pk.cur[0], hash, in, out });
+				if (hash != 0) g_pk.hits.push_back(pk_hit{ g_pk.cur[0], hash, in, out }); else ++g_pk.nohash;
 			} else {
 				const size_t half = g_pk.cur.size() / 2;
 				g_pk.queue.emplace_back(in, std::vector<uint64_t>(g_pk.cur.begin(), g_pk.cur.begin() + half));
@@ -2350,7 +2352,7 @@ bool pick_panel()
 		ImGui::TextDisabled("จะขยับกล้อง: ปิดเมนู ReShade หันกล้อง แล้วเปิดเมนูอีกครั้ง กรอบยังอยู่ที่เดิม");
 		if (g_pk.msg != nullptr) {
 			ImGui::Spacing(); ImGui::TextColored(v4(g_pk.msgOk ? GREEN : AMBER), "%s", g_pk.msg);
-			if (!g_pk.msgOk) ImGui::TextDisabled("ข้อมูลให้ทีมงาน: รูป %d · สลับ %u · ต่างสุด %d · จอ %d · ลอง %d", g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, g_pk.tests);
+			if (!g_pk.msgOk) ImGui::TextDisabled("ข้อมูลให้ทีมงาน: รูป %d · สลับ %u · ต่างสุด %d · จอ %d · ลอง %d · ไม่มีรหัส %d · ทั้งจอ %d", g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, g_pk.tests, g_pk.nohash, g_pk.wide);
 		}
 		ImGui::Spacing();
 		if (tile("หาในกรอบ", true, 160, SUN2, 36)) pk_start();
