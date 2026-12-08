@@ -1058,8 +1058,9 @@ std::atomic<int> g_pkOn{ 0 };
 std::atomic<uint32_t> g_pkBinds{ 0 }; // นับครั้งที่ผูกรูปชมพู (ทดสอบ)                     // 0 ปิด · 1 สลับชมพู · 2 สลับ + จำว่าเกมวาดรูปไหน
 std::mutex g_pkSeenMtx;
 std::unordered_set<uint64_t> g_pkSeen;            // รูปที่เกมวาดช่วงนี้
-resource g_pinkRes[3] = {};                       // 2D, cube, 3D
-resource_view g_pinkView[5] = {};                 // ตาม slot: 0 2D · 1 2D array · 2 cube · 3 cube array · 4 3D
+resource g_pinkRes[2][3] = {};                    // [สี] 2D, cube, 3D · สี 0 ชมพู 1 เขียว (4.20.90 สลับสองสีแล้วเทียบกัน เห็นชัดแม้กลางคืน)
+resource_view g_pinkView[2][5] = {};              // ตาม slot: 0 2D · 1 2D array · 2 cube · 3 cube array · 4 3D
+std::atomic<int> g_pkColor{ 0 };
 
 int pk_slot(resource_view_type t)
 {
@@ -1147,7 +1148,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			if (it == g_pkView.end()) continue;
 			if (pk == 2) { std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.insert(it->second.res); }
 			if (it->second.slot < 0 || g_pkFlash.empty() || !g_pkFlash.count(it->second.res)) continue;
-			const resource_view pv = g_pinkView[it->second.slot];
+			const resource_view pv = g_pinkView[g_pkColor.load(std::memory_order_relaxed) & 1][it->second.slot];
 			if (pv.handle == 0) continue;
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = pv;
@@ -1225,7 +1226,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.89 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.90 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1247,7 +1248,8 @@ struct pk_state {
 	std::vector<uint8_t> mask; uint32_t mw = 0, mh = 0, fw = 0, fh = 0; // ช่องละ 16 px ของจอ
 	const char *msg = nullptr;
 	bool msgOk = false;
-	int cand = 0, maxd = 0, fmt = 0; // ทดสอบ
+	int cand = 0, maxd = 0, fmt = 0; // ทดสอบ / ข้อมูลให้ทีมงานตอนหาไม่เจอ
+	int sub = 0; pk_img a; // 4.20.90 ทุกครั้งอ่านจอ 2 รอบ: ชมพู (a) แล้วเขียว → เทียบกัน
 } g_pk;
 int g_pkTest = -1; // ทดสอบบน CI: env ZAN_PICKTEST="x0,y0,x1,y1" → กดหาเองที่เฟรม 300 แล้วเขียนผลลง Zan_Pick.txt
 resource g_pkStage = { 0 };
@@ -1269,22 +1271,28 @@ void pk_fail(const char *m)
 
 bool pink_make(device *dev)
 {
-	if (g_pinkView[0].handle != 0) return true;
-	static uint32_t px[4 * 4 * 6];
-	for (auto &c : px) c = 0xFFFF00FFu; // R 255 G 0 B 255 A 255
-	subresource_data sd[6];
-	for (auto &x : sd) { x.data = px; x.row_pitch = 16; x.slice_pitch = 64; }
+	if (g_pinkView[0][0].handle != 0 && g_pinkView[1][0].handle != 0) return true;
+	static uint32_t px[2][4 * 4 * 6];
+	for (auto &c : px[0]) c = 0xFFFF00FFu; // ชมพู R 255 G 0 B 255
+	for (auto &c : px[1]) c = 0xFF00FF00u; // เขียว R 0 G 255 B 0
 	const format f = format::r8g8b8a8_unorm;
 	self_scope self;
-	if (!dev->create_resource(resource_desc(4, 4, 1, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &g_pinkRes[0])) { g_pinkRes[0] = { 0 }; return false; }
-	if (!dev->create_resource_view(g_pinkRes[0], resource_usage::shader_resource, resource_view_desc(f), &g_pinkView[0])) { g_pinkView[0] = { 0 }; return false; }
-	if (!dev->create_resource_view(g_pinkRes[0], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_2d_array, f, 0, 1, 0, 1), &g_pinkView[1])) g_pinkView[1] = { 0 };
-	if (dev->create_resource(resource_desc(resource_type::texture_2d, 4, 4, 6, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource, resource_flags::cube_compatible), sd, resource_usage::shader_resource, &g_pinkRes[1])) {
-		if (!dev->create_resource_view(g_pinkRes[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube, f, 0, 1, 0, 6), &g_pinkView[2])) g_pinkView[2] = { 0 };
-		if (!dev->create_resource_view(g_pinkRes[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube_array, f, 0, 1, 0, 6), &g_pinkView[3])) g_pinkView[3] = { 0 };
+	for (int k = 0; k < 2; ++k) {
+		if (g_pinkView[k][0].handle != 0) continue;
+		subresource_data sd[6];
+		for (auto &x : sd) { x.data = px[k]; x.row_pitch = 16; x.slice_pitch = 64; }
+		resource *r = g_pinkRes[k];
+		resource_view *v = g_pinkView[k];
+		if (!dev->create_resource(resource_desc(4, 4, 1, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &r[0])) { r[0] = { 0 }; return false; }
+		if (!dev->create_resource_view(r[0], resource_usage::shader_resource, resource_view_desc(f), &v[0])) { v[0] = { 0 }; return false; }
+		if (!dev->create_resource_view(r[0], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_2d_array, f, 0, 1, 0, 1), &v[1])) v[1] = { 0 };
+		if (dev->create_resource(resource_desc(resource_type::texture_2d, 4, 4, 6, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource, resource_flags::cube_compatible), sd, resource_usage::shader_resource, &r[1])) {
+			if (!dev->create_resource_view(r[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube, f, 0, 1, 0, 6), &v[2])) v[2] = { 0 };
+			if (!dev->create_resource_view(r[1], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_cube_array, f, 0, 1, 0, 6), &v[3])) v[3] = { 0 };
+		}
+		if (dev->create_resource(resource_desc(resource_type::texture_3d, 4, 4, 4, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &r[2]))
+			if (!dev->create_resource_view(r[2], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_3d, f, 0, 1, 0, 1), &v[4])) v[4] = { 0 };
 	}
-	if (dev->create_resource(resource_desc(resource_type::texture_3d, 4, 4, 4, 1, f, 1, memory_heap::gpu_only, resource_usage::shader_resource), sd, resource_usage::shader_resource, &g_pinkRes[2]))
-		if (!dev->create_resource_view(g_pinkRes[2], resource_usage::shader_resource, resource_view_desc(resource_view_type::texture_3d, f, 0, 1, 0, 1), &g_pinkView[4])) g_pinkView[4] = { 0 };
 	return true;
 }
 
@@ -1332,22 +1340,21 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 	return true;
 }
 
-inline bool pk_px(int base, int now) { return now - base > 40 && now > 30; } // จุดนี้กลายเป็นชมพู
-// นับจุดที่เป็นชมพูในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
-bool pk_count(const pk_img &img, float &in, float &out)
+// 4.20.90 จุดนี้เป็นของรูปที่สลับ: ตอนชมพู "ชมพูกว่า" ตอนเขียวชัด (เทียบสองเฟรมติดกัน ไม่ใช้ภาพก่อนหน้า → กลางคืน/ที่มืดก็เห็น)
+inline bool pk_px(int pinkF, int greenF) { return pinkF - greenF > 18; }
+// นับจุดที่เปลี่ยนในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
+bool pk_count(const pk_img &pa, const pk_img &pb, float &in, float &out)
 {
-	const pk_img &b = g_pk.base;
 	in = out = 0;
-	if (img.w != b.w || img.h != b.h || img.w == 0) return false;
-	const int x0 = int(g_pk.box[0] * img.w), x1 = int(g_pk.box[2] * img.w), y0 = int(g_pk.box[1] * img.h), y1 = int(g_pk.box[3] * img.h);
+	if (pa.w != pb.w || pa.h != pb.h || pa.w == 0) return false;
+	const int x0 = int(g_pk.box[0] * pa.w), x1 = int(g_pk.box[2] * pa.w), y0 = int(g_pk.box[1] * pa.h), y1 = int(g_pk.box[3] * pa.h);
 	int ni = 0, no = 0, hi = 0, ho = 0;
-	for (uint32_t y = 0; y < img.h; y += 2)
-		for (uint32_t x = 0; x < img.w; x += 2) {
-			const size_t i = size_t(y) * img.w + x;
+	for (uint32_t y = 0; y < pa.h; y += 2)
+		for (uint32_t x = 0; x < pa.w; x += 2) {
+			const size_t i = size_t(y) * pa.w + x;
 			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
-			const bool h = pk_px(b.p[i], img.p[i]);
-			if (inside) g_pk.maxd = std::max(g_pk.maxd, img.p[i] - b.p[i]);
-			if (inside) { ++ni; hi += h; } else { ++no; ho += h; }
+			const bool h = pk_px(pa.p[i], pb.p[i]);
+			if (inside) { g_pk.maxd = std::max(g_pk.maxd, pa.p[i] - pb.p[i]); ++ni; hi += h; } else { ++no; ho += h; }
 		}
 	in = ni > 0 ? float(hi) / ni : 0; out = no > 0 ? float(ho) / no : 0;
 	return true;
@@ -1356,6 +1363,7 @@ bool pk_count(const pk_img &img, float &in, float &out)
 void pk_mask_start()
 {
 	pk_flash({ g_pk.hits[g_pk.sel].res });
+	g_pkColor = 0; g_pk.sub = 0;
 	g_pkOn = 1; g_pk.wait = 1; g_pk.phase = 3; g_pk.mask.clear();
 }
 void pk_next()
@@ -1375,6 +1383,7 @@ void pk_next()
 	g_pk.cur = std::move(g_pk.queue[bi].second);
 	g_pk.queue.erase(g_pk.queue.begin() + bi);
 	pk_flash(std::unordered_set<uint64_t>(g_pk.cur.begin(), g_pk.cur.end()));
+	g_pkColor = 0; g_pk.sub = 0;
 	g_pk.wait = 1; // เฟรมหน้าเกมวาดเป็นชมพู · อ่านจอเฟรมถัดไป (เผื่อภาพเบลอข้ามเฟรม)
 }
 
@@ -1382,7 +1391,7 @@ void pk_start()
 {
 	pk_flash({});
 	{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
-	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0;
+	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0; g_pk.maxd = 0; g_pk.cand = 0; g_pkBinds = 0;
 	g_pk.phase = 1; g_pk.wait = 2;
 	g_pkOn = 2;
 }
@@ -1407,8 +1416,13 @@ void pk_tick(command_queue *q, swapchain *sc)
 		pk_next();
 		return;
 	}
+	if (g_pk.sub == 0) { // ได้ภาพตอนชมพูแล้ว → สลับเป็นเขียว อ่านอีกรอบ
+		g_pk.a = std::move(img); g_pk.sub = 1; g_pkColor = 1; g_pk.wait = 1;
+		return;
+	}
+	g_pk.sub = 0; g_pkColor = 0;
 	float in = 0, out = 0;
-	if (!pk_count(img, in, out)) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
+	if (!pk_count(g_pk.a, img, in, out)) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
 	if (g_pk.phase == 2) {
 		++g_pk.tests;
 		if (in >= .004f) {
@@ -1426,14 +1440,14 @@ void pk_tick(command_queue *q, swapchain *sc)
 		return;
 	}
 	// phase 3: ทำเส้นล้อมของรูปที่เลือก (ทั้งจอ ช่องละ 8x8 จุดครึ่งความละเอียด = 16 px)
-	const pk_img &b = g_pk.base;
+	const pk_img &pa = g_pk.a;
 	g_pk.mw = (img.w + 7) / 8; g_pk.mh = (img.h + 7) / 8; g_pk.fw = img.w * 2; g_pk.fh = img.h * 2;
 	g_pk.mask.assign(size_t(g_pk.mw) * g_pk.mh, 0);
 	std::vector<uint16_t> cnt(g_pk.mask.size(), 0);
 	for (uint32_t y = 0; y < img.h; ++y)
 		for (uint32_t x = 0; x < img.w; ++x) {
 			const size_t i = size_t(y) * img.w + x;
-			if (pk_px(b.p[i], img.p[i])) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
+			if (pk_px(pa.p[i], img.p[i])) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
 		}
 	for (size_t i = 0; i < cnt.size(); ++i) g_pk.mask[i] = cnt[i] >= 6;
 	g_pk.hits[g_pk.sel].in = in; g_pk.hits[g_pk.sel].out = out;
@@ -1465,7 +1479,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 			FILE *f = nullptr;
 			if (fopen_s(&f, "Zan_Pick.txt", "w") == 0 && f != nullptr) {
 				const pk_hit h = g_pk.hits.empty() ? pk_hit{ 0, 0, 0, 0 } : g_pk.hits[0];
-				fprintf(f, "pick phase=%d hits=%d hash=%016llX in=%.3f out=%.3f cells=%d box=%d,%d,%d,%d tests=%d frames=%llu cand=%d binds=%u maxd=%d fmt=%d pink=%d,%d,%d msg=%s\n", g_pk.phase, int(g_pk.hits.size()), (unsigned long long)h.hash, h.in, h.out, cells, x0, y0, x1, y1, g_pk.tests, (unsigned long long)(fr - 300), g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, int(g_pinkView[0].handle != 0), int(g_pinkView[1].handle != 0), int(g_pinkView[2].handle != 0), g_pk.msg ? "fail" : "-");
+				fprintf(f, "pick phase=%d hits=%d hash=%016llX in=%.3f out=%.3f cells=%d box=%d,%d,%d,%d tests=%d frames=%llu cand=%d binds=%u maxd=%d fmt=%d pink=%d,%d,%d msg=%s\n", g_pk.phase, int(g_pk.hits.size()), (unsigned long long)h.hash, h.in, h.out, cells, x0, y0, x1, y1, g_pk.tests, (unsigned long long)(fr - 300), g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, int(g_pinkView[0][0].handle != 0), int(g_pinkView[1][0].handle != 0), int(g_pinkView[0][2].handle != 0), g_pk.msg ? "fail" : "-");
 				fclose(f);
 			}
 			g_pkTest = 2;
@@ -2309,7 +2323,10 @@ bool pick_panel()
 		ImGui::TextUnformatted("2. ลากมุมหรือขอบกรอบ เพื่อย่อ / ขยาย ให้พอดีของชิ้นนั้น");
 		ImGui::TextUnformatted("3. กด \"หาในกรอบ\"");
 		ImGui::TextDisabled("จะขยับกล้อง: ปิดเมนู ReShade หันกล้อง แล้วเปิดเมนูอีกครั้ง กรอบยังอยู่ที่เดิม");
-		if (g_pk.msg != nullptr) { ImGui::Spacing(); ImGui::TextColored(v4(g_pk.msgOk ? GREEN : AMBER), "%s", g_pk.msg); }
+		if (g_pk.msg != nullptr) {
+			ImGui::Spacing(); ImGui::TextColored(v4(g_pk.msgOk ? GREEN : AMBER), "%s", g_pk.msg);
+			if (!g_pk.msgOk) ImGui::TextDisabled("ข้อมูลให้ทีมงาน: รูป %d · สลับ %u · ต่างสุด %d · จอ %d · ลอง %d", g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, g_pk.tests);
+		}
 		ImGui::Spacing();
 		if (tile("หาในกรอบ", true, 160, SUN2, 36)) pk_start();
 	} else if (busy) {
