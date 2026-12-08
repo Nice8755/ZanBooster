@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.94",
-    "sha256": "c9ceb4c3612ee9da4699e267466295fc62826d65f8696f9fd5eba6f1ade20255",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f3385c67934aca0029f6a275a56e9dbabdfb5679/ZanBooster.exe",
-    "notes": "กรอบจดรูปไม่ไปติดของนอกกรอบที่ขยับเอง + เพิ่มถนนที่ทีมงานจด"
+    "version": "4.20.95",
+    "sha256": "fede19e0619f74549efe628d3d8daa4480f0ffa72a2a2dc831981131467db40e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/915d38e5ac70ea809d2e31d1d98f6c2891891912/ZanBooster.exe",
+    "notes": "กรอบจดรูปหาท้องฟ้าเต็มจอเจอ"
   },
   "vip": {
     "version": "4.20.89",
