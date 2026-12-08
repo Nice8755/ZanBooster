@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.89",
-    "sha256": "8d04a29b70c91d7b9dd3a2139a79534cfeac2c3e1f2bbfbc81400e0401e70381",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4c954b03381dc4b5e4b52d8fc968e80311965c11/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: กรอบจดรูป ลากกรอบคลุมของในเกม กดหา ตัวเสริมวาดเส้นล้อมส่วนที่เจอ แล้วเลือกว่าคืออะไร"
+    "version": "4.20.90",
+    "sha256": "bf15ec65c5c0c9752e28e6ed63eb3b3d33ecb1708d8a0afbdb6339d440baefff",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/ffd00b8f413e9bceb4afa74e6378429dd013a39b/ZanBooster.exe",
+    "notes": "กรอบจดรูปหาเจอง่ายขึ้นตอนกลางคืนและที่มืด ถ้าหาไม่เจอมีบรรทัดข้อมูลให้ส่งทีมงาน"
   },
   "vip": {
     "version": "4.20.89",
