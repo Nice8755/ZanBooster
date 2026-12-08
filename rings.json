@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.85",
-    "sha256": "2218b117b743802e35fcf0d1b6c3bf3576497926340a30f2d3953868a4132aee",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/80a3b632db2eab7a8d7be7f18ef0d0c46beececb/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เอาส่วนรถออก (สีรถ ไฟรถ ควันล้อ) · ไม่เปลี่ยนรูปที่ไม่ใช่ถนน 33 รูป จากข้อมูลที่ทีมงานเก็บในเกม"
+    "version": "4.20.86",
+    "sha256": "834cbf97ae8b4820ecbbfb05e87decffd97e135304ea3f64c07092679a2d86a4",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3b005ef40a88b7a514d855d112fe74a1a6d992cc/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: หน้าต่างในเกมใหม่ เมนูอยู่ด้านซ้าย เลือกแบบจากช่องสีตัวอย่าง และสีหน้าต่างเปลี่ยนตามธีมที่ใช้ในโปรแกรม"
   },
   "vip": {
     "version": "4.20.85",
