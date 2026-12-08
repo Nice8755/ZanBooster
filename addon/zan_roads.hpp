@@ -39,38 +39,50 @@ static const zan_builtin ZAN_ROADS[] = {
 	{ 0xF61D55BE2D71C407ull, 0 }, // None
 	{ 0xF66ACD709AD54B9Dull, 0 }, // None
 	{ 0xFD36D190D928D002ull, 0 }, // None
+	{ 0xFE011C5FC70E86FBull, 0 }, // None
 	{ 0x0310D18578441AFBull, 1 }, // Road
 	{ 0x160E159E90A8B678ull, 1 }, // Road
+	{ 0x1C1950E0CCD0FEEFull, 1 }, // Road
+	{ 0x29C149E3CB9780A5ull, 1 }, // Road
 	{ 0x2EBAA3EF5C12A9FDull, 1 }, // Road
 	{ 0x5E5314867C9A36A5ull, 1 }, // Road
 	{ 0x6542A45E38F35424ull, 1 }, // Road
 	{ 0xA06B105E684023BBull, 1 }, // Road
 	{ 0xB3F88693B6BF6FBBull, 1 }, // Road
-	{ 0xB5FEB3622B47FFE0ull, 1 }, // Road
 	{ 0xBBD951DFE63C7268ull, 1 }, // Road
 	{ 0xBECF32EE78A6778Full, 1 }, // Road
 	{ 0xC88D090D6ACA5BC6ull, 1 }, // Road
+	{ 0xCFF918105AAA1ACAull, 1 }, // Road
 	{ 0xD1622ADD30CBFDA4ull, 1 }, // Road
 	{ 0xD9C51F99EF178FC9ull, 1 }, // Road
 	{ 0xE77D28AE2288A0ABull, 1 }, // Road
 	{ 0xF395838CC0D706E0ull, 1 }, // Road
+	{ 0x0B94A349FDF5CB56ull, 2 }, // Sidewalk
 	{ 0x0F9AECF6D3033F0Bull, 2 }, // Sidewalk
 	{ 0x1698BD19A4A2F7E3ull, 2 }, // Sidewalk
 	{ 0x1895022D84DF56F5ull, 2 }, // Sidewalk
+	{ 0x2609AB84289FB883ull, 2 }, // Sidewalk
+	{ 0x28BD2FD1BD1D32F1ull, 2 }, // Sidewalk
 	{ 0x2C2A98027CF97486ull, 2 }, // Sidewalk
 	{ 0x2D7ED5640D19A1D2ull, 2 }, // Sidewalk
 	{ 0x3462DCD864849F76ull, 2 }, // Sidewalk
+	{ 0x364CCECFC10A77E2ull, 2 }, // Sidewalk
 	{ 0x49B36296FBB527BDull, 2 }, // Sidewalk
 	{ 0x5274E6684862CC25ull, 2 }, // Sidewalk
 	{ 0x56FD62886E573BE6ull, 2 }, // Sidewalk
 	{ 0x685B12D0E3F2C54Full, 2 }, // Sidewalk
 	{ 0x78C3E42DB8AFFFF3ull, 2 }, // Sidewalk
+	{ 0x8357DD86C56348D6ull, 2 }, // Sidewalk
+	{ 0x87A4695799DA9CA4ull, 2 }, // Sidewalk
 	{ 0x910BF2B572F77CD1ull, 2 }, // Sidewalk
 	{ 0x979952E4C93DAD06ull, 2 }, // Sidewalk
+	{ 0xA144C62184262893ull, 2 }, // Sidewalk
 	{ 0xA4CD2318E821CFCFull, 2 }, // Sidewalk
+	{ 0xA52C2D5165C45FF5ull, 2 }, // Sidewalk
 	{ 0xA8A76B69366F86C9ull, 2 }, // Sidewalk
 	{ 0xB3FD4C446B01D20Aull, 2 }, // Sidewalk
 	{ 0xCA417F646800241Eull, 2 }, // Sidewalk
+	{ 0xDFEAF8CDE3D8710Eull, 2 }, // Sidewalk
 	{ 0xE5003B9CE9987902ull, 2 }, // Sidewalk
 	{ 0xE65FCBE229D090CBull, 2 }, // Sidewalk
 	{ 0xE78B47E5B7482694ull, 2 }, // Sidewalk
@@ -86,7 +98,9 @@ static const zan_builtin ZAN_ROADS[] = {
 	{ 0x1EA8CFD7B206FD2Aull, 4 }, // Grass
 	{ 0x4FFB73BF9A587B09ull, 4 }, // Grass
 	{ 0x572AB3B4B2F459E8ull, 4 }, // Grass
+	{ 0xB5FEB3622B47FFE0ull, 4 }, // Grass
 	{ 0xE1835EFD977EA114ull, 4 }, // Grass
+	{ 0x6ADC8BBD4B6B3ED5ull, 5 }, // Treebark
 	{ 0xA0D3CCEAA94622BDull, 6 }, // Wall
 	{ 0x0FD56AE6601D4A33ull, 7 }, // Other
 	{ 0x10E00C71C42C4F7Bull, 7 }, // Other
@@ -96,55 +110,89 @@ static const zan_builtin ZAN_ROADS[] = {
 	{ 0x23E7A9832C526FD3ull, 11 }, // Stars
 	{ 0x43C54D875EFAD960ull, 16 }, // Lights
 	{ 0x00833888A6EF6EF3ull, 22 }, // Roadgloss
+	{ 0x01AC5242439B5E4Cull, 22 }, // Roadgloss
+	{ 0x099896F72016C8BAull, 22 }, // Roadgloss
 	{ 0x0FBBE79855E9B390ull, 22 }, // Roadgloss
 	{ 0x112B8168B727AAA6ull, 22 }, // Roadgloss
 	{ 0x1155CD0D16A04BBCull, 22 }, // Roadgloss
+	{ 0x12B7B45F1DCE9749ull, 22 }, // Roadgloss
 	{ 0x28EC513D987BA385ull, 22 }, // Roadgloss
 	{ 0x2B0B74469D4BB550ull, 22 }, // Roadgloss
 	{ 0x3051F095CD3DCC48ull, 22 }, // Roadgloss
 	{ 0x34593BDD2AFBA2D4ull, 22 }, // Roadgloss
 	{ 0x34DBEB33796D2001ull, 22 }, // Roadgloss
+	{ 0x36D84381DDA4E799ull, 22 }, // Roadgloss
 	{ 0x39938B54780A104Bull, 22 }, // Roadgloss
+	{ 0x3B233FAF3A797E48ull, 22 }, // Roadgloss
 	{ 0x3B37B9810A928CACull, 22 }, // Roadgloss
+	{ 0x3B57563DC7D7E330ull, 22 }, // Roadgloss
 	{ 0x3B9087A1533D05CAull, 22 }, // Roadgloss
 	{ 0x3BF7698DEFDC0B33ull, 22 }, // Roadgloss
 	{ 0x3C01168557DC283Bull, 22 }, // Roadgloss
+	{ 0x3F463E1C6A20D094ull, 22 }, // Roadgloss
 	{ 0x41760000EA317545ull, 22 }, // Roadgloss
+	{ 0x4BEFFEEEB09837ACull, 22 }, // Roadgloss
 	{ 0x4DB964FE3A0AD895ull, 22 }, // Roadgloss
 	{ 0x574FFAFC55134214ull, 22 }, // Roadgloss
 	{ 0x584F47A760C073A1ull, 22 }, // Roadgloss
 	{ 0x58C74A96EECF2884ull, 22 }, // Roadgloss
 	{ 0x5A0B259E4FCDAAEAull, 22 }, // Roadgloss
 	{ 0x5AAA445EC2236AC6ull, 22 }, // Roadgloss
+	{ 0x5D9D4EE8095071D2ull, 22 }, // Roadgloss
 	{ 0x5DF084A804A20789ull, 22 }, // Roadgloss
 	{ 0x63AC89AFCFD3F23Dull, 22 }, // Roadgloss
+	{ 0x664BE9B6F2198A6Cull, 22 }, // Roadgloss
 	{ 0x670C21B457473961ull, 22 }, // Roadgloss
+	{ 0x68DC0D56D06E0A51ull, 22 }, // Roadgloss
 	{ 0x6C7AF602C728BAB4ull, 22 }, // Roadgloss
 	{ 0x6E509EF3FECD793Aull, 22 }, // Roadgloss
 	{ 0x805068DBB1FF7C68ull, 22 }, // Roadgloss
 	{ 0x81FCA9D6F59B9A8Dull, 22 }, // Roadgloss
 	{ 0x8EDB1B617033B0ABull, 22 }, // Roadgloss
 	{ 0x918D1D2797E08107ull, 22 }, // Roadgloss
+	{ 0x91F3A956D192EAF7ull, 22 }, // Roadgloss
+	{ 0x94687000E9CF376Aull, 22 }, // Roadgloss
 	{ 0x952F57AAEF0A2BE6ull, 22 }, // Roadgloss
 	{ 0x98C807AFF281CA92ull, 22 }, // Roadgloss
 	{ 0x9AE8831C392BBEE7ull, 22 }, // Roadgloss
+	{ 0x9C8FDE6BE7E0741Dull, 22 }, // Roadgloss
+	{ 0x9D7B2BC6C027DDF0ull, 22 }, // Roadgloss
+	{ 0xA255512B540D79DBull, 22 }, // Roadgloss
 	{ 0xA40FE46F2675D3C6ull, 22 }, // Roadgloss
+	{ 0xA9C19100FA0EF315ull, 22 }, // Roadgloss
 	{ 0xAA7305D7677F4CE7ull, 22 }, // Roadgloss
+	{ 0xACD668C179BDB7D9ull, 22 }, // Roadgloss
 	{ 0xADE57E12C23E20C1ull, 22 }, // Roadgloss
 	{ 0xB064277C4455FE27ull, 22 }, // Roadgloss
 	{ 0xB49722317EAC18C8ull, 22 }, // Roadgloss
+	{ 0xB498276F20CBB5A8ull, 22 }, // Roadgloss
 	{ 0xB84406A364B066B3ull, 22 }, // Roadgloss
+	{ 0xBA7C520B3D4802DFull, 22 }, // Roadgloss
+	{ 0xBB968509D6784D53ull, 22 }, // Roadgloss
+	{ 0xBC940DD822FCD3B7ull, 22 }, // Roadgloss
 	{ 0xBF314A9336F18A3Eull, 22 }, // Roadgloss
+	{ 0xC118EB0B4D8F638Eull, 22 }, // Roadgloss
+	{ 0xC18F363A8EADE991ull, 22 }, // Roadgloss
 	{ 0xC22C50919003E22Full, 22 }, // Roadgloss
+	{ 0xC7027881936344A8ull, 22 }, // Roadgloss
 	{ 0xC865E012CA6A43D3ull, 22 }, // Roadgloss
 	{ 0xD3456C8B1899F466ull, 22 }, // Roadgloss
 	{ 0xD4FCCA71896C5AB5ull, 22 }, // Roadgloss
+	{ 0xD60E70372D0889B1ull, 22 }, // Roadgloss
 	{ 0xD94F1FE99039B553ull, 22 }, // Roadgloss
 	{ 0xDD8A630C04DF9352ull, 22 }, // Roadgloss
 	{ 0xDF318B64267F3FD6ull, 22 }, // Roadgloss
 	{ 0xE3DD076F06D43672ull, 22 }, // Roadgloss
+	{ 0xE4A28561206C3D78ull, 22 }, // Roadgloss
 	{ 0xEAE3ABF6313512B0ull, 22 }, // Roadgloss
+	{ 0xEB5ADEB84620D684ull, 22 }, // Roadgloss
+	{ 0xF2196C068905DF56ull, 22 }, // Roadgloss
+	{ 0xF627C4F5CD7155EBull, 22 }, // Roadgloss
 	{ 0xF7455F5FD53BF628ull, 22 }, // Roadgloss
+	{ 0xF77622B433A88A1Cull, 22 }, // Roadgloss
+	{ 0xF80EA2648BFD8629ull, 22 }, // Roadgloss
+	{ 0xFD33D13028EFB6D6ull, 22 }, // Roadgloss
+	{ 0xFEACC3800DD03910ull, 22 }, // Roadgloss
 	{ 0xFFEF1B2B6701AE78ull, 22 }, // Roadgloss
 	{ 0ull, -1 }, // ตัวปิดท้าย (ไม่ใช้)
 };

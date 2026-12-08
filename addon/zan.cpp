@@ -1249,7 +1249,7 @@ struct pk_state {
 	const char *msg = nullptr;
 	bool msgOk = false;
 	int cand = 0, maxd = 0, fmt = 0; // ทดสอบ / ข้อมูลให้ทีมงานตอนหาไม่เจอ
-	int sub = 0; pk_img a; // 4.20.90 ทุกครั้งอ่านจอ 2 รอบ: ชมพู (a) แล้วเขียว → เทียบกัน
+	int sub = 0; pk_img a, b; // 4.20.90 ทุกครั้งอ่านจอ 2 รอบ: ชมพู (a) แล้วเขียว → เทียบกัน · 4.20.94 อ่าน 3 รอบ ชมพู (a) เขียว (b) ชมพู → ต้องเปลี่ยนทั้งสองครั้ง
 } g_pk;
 int g_pkTest = -1; // ทดสอบบน CI: env ZAN_PICKTEST="x0,y0,x1,y1" → กดหาเองที่เฟรม 300 แล้วเขียนผลลง Zan_Pick.txt
 resource g_pkStage = { 0 };
@@ -1349,18 +1349,24 @@ inline bool pk_px(const pk_img &a, const pk_img &b, size_t i)
 	if (a.p[i] - b.p[i] > 18) return true;
 	return i < a.l.size() && i < b.l.size() && std::abs(int(a.l[i]) - int(b.l[i])) > 36;
 }
+// 4.20.94 เจ้าของ: กรอบเล็กแต่เส้นฟ้าไปล้อมของนอกกรอบ (ใบไม้ ป้าย HUD) = จุดที่ขยับเองระหว่างเฟรม (ลม คน แสงกระพริบ)
+// → นับเฉพาะจุดที่ ชมพู→เขียว และ เขียว→ชมพู เปลี่ยนทั้งคู่ (ของที่ขยับเองแทบไม่ตรงจังหวะสองครั้ง)
+inline bool pk_px3(const pk_img &a, const pk_img &b, const pk_img &c, size_t i)
+{
+	return pk_px(a, b, i) && pk_px(c, b, i);
+}
 // นับจุดที่เปลี่ยนในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
-bool pk_count(const pk_img &pa, const pk_img &pb, float &in, float &out)
+bool pk_count(const pk_img &pa, const pk_img &pb, const pk_img &pc, float &in, float &out)
 {
 	in = out = 0;
-	if (pa.w != pb.w || pa.h != pb.h || pa.w == 0) return false;
+	if (pa.w != pb.w || pa.h != pb.h || pa.w == 0 || pc.w != pb.w || pc.h != pb.h) return false;
 	const int x0 = int(g_pk.box[0] * pa.w), x1 = int(g_pk.box[2] * pa.w), y0 = int(g_pk.box[1] * pa.h), y1 = int(g_pk.box[3] * pa.h);
 	int ni = 0, no = 0, hi = 0, ho = 0;
 	for (uint32_t y = 0; y < pa.h; y += 2)
 		for (uint32_t x = 0; x < pa.w; x += 2) {
 			const size_t i = size_t(y) * pa.w + x;
 			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
-			const bool h = pk_px(pa, pb, i);
+			const bool h = pk_px3(pa, pb, pc, i);
 			if (inside) { g_pk.maxd = std::max(g_pk.maxd, pa.p[i] - pb.p[i]); ++ni; hi += h; } else { ++no; ho += h; }
 		}
 	in = ni > 0 ? float(hi) / ni : 0; out = no > 0 ? float(ho) / no : 0;
@@ -1381,6 +1387,8 @@ void pk_next()
 		// ทั้งจอเปลี่ยน = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม · 4.20.93 เดิมตัดที่ครึ่งจอ → ท้องฟ้า/เมฆ (กินพื้นที่ครึ่งจอขึ้นไป) โดนตัดทิ้งหมด หาไม่เจอ
 		h.erase(std::remove_if(h.begin(), h.end(), [](const pk_hit &x) { return x.out > .9f; }), h.end());
 		std::sort(h.begin(), h.end(), [](const pk_hit &a, const pk_hit &b) { return a.in - a.out > b.in - b.out; });
+		// 4.20.94 ตัดของที่ติดกรอบมานิดเดียว (ในกรอบเปลี่ยนน้อยกว่านอกกรอบ และน้อยกว่าอันแรกมาก) = ของข้างนอกที่เผลอเข้ามา
+		if (!h.empty()) { const float best = h[0].in; h.erase(std::remove_if(h.begin() + 1, h.end(), [best](const pk_hit &x) { return x.in < x.out && x.in < best * .2f; }), h.end()); }
 		if (h.empty()) { pk_fail("ในกรอบนี้ไม่มีอะไรที่ตัวเสริมเปลี่ยนได้ ลองย่อกรอบให้คลุมแค่ของชิ้นนั้น หรือหันกล้องให้เห็นชัดขึ้น"); return; }
 		g_pk.sel = 0;
 		pk_mask_start();
@@ -1428,9 +1436,13 @@ void pk_tick(command_queue *q, swapchain *sc)
 		g_pk.a = std::move(img); g_pk.sub = 1; g_pkColor = 1; g_pk.wait = 1;
 		return;
 	}
+	if (g_pk.sub == 1) { // ได้ภาพตอนเขียว → กลับเป็นชมพู อ่านรอบที่ 3
+		g_pk.b = std::move(img); g_pk.sub = 2; g_pkColor = 0; g_pk.wait = 1;
+		return;
+	}
 	g_pk.sub = 0; g_pkColor = 0;
 	float in = 0, out = 0;
-	if (!pk_count(g_pk.a, img, in, out)) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
+	if (!pk_count(g_pk.a, g_pk.b, img, in, out)) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
 	if (g_pk.phase == 2) {
 		++g_pk.tests;
 		if (in >= .004f) {
@@ -1448,14 +1460,14 @@ void pk_tick(command_queue *q, swapchain *sc)
 		return;
 	}
 	// phase 3: ทำเส้นล้อมของรูปที่เลือก (ทั้งจอ ช่องละ 8x8 จุดครึ่งความละเอียด = 16 px)
-	const pk_img &pa = g_pk.a;
+	const pk_img &pa = g_pk.a, &pb = g_pk.b;
 	g_pk.mw = (img.w + 7) / 8; g_pk.mh = (img.h + 7) / 8; g_pk.fw = img.w * 2; g_pk.fh = img.h * 2;
 	g_pk.mask.assign(size_t(g_pk.mw) * g_pk.mh, 0);
 	std::vector<uint16_t> cnt(g_pk.mask.size(), 0);
 	for (uint32_t y = 0; y < img.h; ++y)
 		for (uint32_t x = 0; x < img.w; ++x) {
 			const size_t i = size_t(y) * img.w + x;
-			if (pk_px(pa, img, i)) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
+			if (pk_px3(pa, pb, img, i)) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
 		}
 	for (size_t i = 0; i < cnt.size(); ++i) g_pk.mask[i] = cnt[i] >= 6;
 	g_pk.hits[g_pk.sel].in = in; g_pk.hits[g_pk.sel].out = out;
