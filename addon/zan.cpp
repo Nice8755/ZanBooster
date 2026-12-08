@@ -1054,7 +1054,8 @@ std::unordered_map<uint64_t, uint64_t> g_resHash; // รูปของเกม
 struct pk_view { uint64_t res; int slot; };       // slot = ชนิดมุมมอง (ใช้รูปชมพูชนิดเดียวกัน) · -1 = ไม่รองรับ
 std::unordered_map<uint64_t, pk_view> g_pkView;   // มุมมองของเกม -> รูป
 std::unordered_set<uint64_t> g_pkFlash;           // รูปที่ตอนนี้เป็นชมพู
-std::atomic<int> g_pkOn{ 0 };                     // 0 ปิด · 1 สลับชมพู · 2 สลับ + จำว่าเกมวาดรูปไหน
+std::atomic<int> g_pkOn{ 0 };
+std::atomic<uint32_t> g_pkBinds{ 0 }; // นับครั้งที่ผูกรูปชมพู (ทดสอบ)                     // 0 ปิด · 1 สลับชมพู · 2 สลับ + จำว่าเกมวาดรูปไหน
 std::mutex g_pkSeenMtx;
 std::unordered_set<uint64_t> g_pkSeen;            // รูปที่เกมวาดช่วงนี้
 resource g_pinkRes[3] = {};                       // 2D, cube, 3D
@@ -1139,6 +1140,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			if (pv.handle == 0) continue;
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = pv;
+			g_pkBinds.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
 	bool known = true, strong = true;
@@ -1234,6 +1236,7 @@ struct pk_state {
 	std::vector<uint8_t> mask; uint32_t mw = 0, mh = 0, fw = 0, fh = 0; // ช่องละ 16 px ของจอ
 	const char *msg = nullptr;
 	bool msgOk = false;
+	int cand = 0, maxd = 0, fmt = 0; // ทดสอบ
 } g_pk;
 int g_pkTest = -1; // ทดสอบบน CI: env ZAN_PICKTEST="x0,y0,x1,y1" → กดหาเองที่เฟรม 300 แล้วเขียนผลลง Zan_Pick.txt
 resource g_pkStage = { 0 };
@@ -1285,6 +1288,7 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 	if (d.type != resource_type::texture_2d || d.texture.samples > 1 || d.texture.width < 64 || d.texture.height < 64) return false;
 	const format f = format_to_default_typed(d.texture.format, 0);
 	const int kind = (f == format::r8g8b8a8_unorm) ? 0 : (f == format::b8g8r8a8_unorm || f == format::b8g8r8x8_unorm) ? 1 : f == format::r10g10b10a2_unorm ? 2 : -1;
+	g_pk.fmt = int(d.texture.format);
 	if (kind < 0) return false;
 	if (g_pkStage.handle == 0 || g_pkStageW != d.texture.width || g_pkStageH != d.texture.height || g_pkStageF != d.texture.format) {
 		self_scope self;
@@ -1331,6 +1335,7 @@ bool pk_count(const pk_img &img, float &in, float &out)
 			const size_t i = size_t(y) * img.w + x;
 			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
 			const bool h = pk_px(b.p[i], img.p[i]);
+			if (inside) g_pk.maxd = std::max(g_pk.maxd, img.p[i] - b.p[i]);
 			if (inside) { ++ni; hi += h; } else { ++no; ho += h; }
 		}
 	in = ni > 0 ? float(hi) / ni : 0; out = no > 0 ? float(ho) / no : 0;
@@ -1385,6 +1390,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 		g_pkOn = 1;
 		if (cand.empty()) { pk_fail("ยังไม่เห็นเกมวาดรูปไหนเลย ลองกดหาอีกครั้ง"); return; }
 		std::sort(cand.begin(), cand.end());
+		g_pk.cand = int(cand.size());
 		g_pk.queue.emplace_back(1e9f, std::move(cand));
 		g_pk.phase = 2;
 		pk_next();
@@ -1448,7 +1454,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 			FILE *f = nullptr;
 			if (fopen_s(&f, "Zan_Pick.txt", "w") == 0 && f != nullptr) {
 				const pk_hit h = g_pk.hits.empty() ? pk_hit{ 0, 0, 0, 0 } : g_pk.hits[0];
-				fprintf(f, "pick phase=%d hits=%d hash=%016llX in=%.3f out=%.3f cells=%d box=%d,%d,%d,%d tests=%d frames=%llu msg=%s\n", g_pk.phase, int(g_pk.hits.size()), (unsigned long long)h.hash, h.in, h.out, cells, x0, y0, x1, y1, g_pk.tests, (unsigned long long)(fr - 300), g_pk.msg ? "fail" : "-");
+				fprintf(f, "pick phase=%d hits=%d hash=%016llX in=%.3f out=%.3f cells=%d box=%d,%d,%d,%d tests=%d frames=%llu cand=%d binds=%u maxd=%d fmt=%d pink=%d,%d,%d msg=%s\n", g_pk.phase, int(g_pk.hits.size()), (unsigned long long)h.hash, h.in, h.out, cells, x0, y0, x1, y1, g_pk.tests, (unsigned long long)(fr - 300), g_pk.cand, g_pkBinds.load(), g_pk.maxd, g_pk.fmt, int(g_pinkView[0].handle != 0), int(g_pinkView[1].handle != 0), int(g_pinkView[2].handle != 0), g_pk.msg ? "fail" : "-");
 				fclose(f);
 			}
 			g_pkTest = 2;
