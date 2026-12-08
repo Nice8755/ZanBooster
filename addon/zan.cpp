@@ -1072,6 +1072,17 @@ int pk_slot(resource_view_type t)
 	default: return -1;
 	}
 }
+// เกมสร้างมุมมองแบบไม่ระบุ (desc ว่าง) → ดูจากตัวรูป
+int pk_slot(device *dev, resource res, const resource_view_desc &desc)
+{
+	if (desc.type != resource_view_type::unknown) return pk_slot(desc.type);
+	const resource_desc d = dev->get_resource_desc(res);
+	if (d.type == resource_type::texture_3d) return 4;
+	if (d.type != resource_type::texture_2d || d.texture.samples > 1) return -1;
+	const bool cube = (static_cast<uint32_t>(d.flags) & static_cast<uint32_t>(resource_flags::cube_compatible)) != 0;
+	if (cube) return d.texture.depth_or_layers > 6 ? 3 : 2;
+	return d.texture.depth_or_layers > 1 ? 1 : 0;
+}
 
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
@@ -1666,7 +1677,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 {
 	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
 	if (g_collect) collect_view(res.handle, view.handle);
-	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); if (g_resHash.count(res.handle)) g_pkView[view.handle] = pk_view{ res.handle, pk_slot(desc.type) }; }
+	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); if (g_resHash.count(res.handle)) g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; }
 	std::lock_guard<std::mutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
 	if (it == g_orig.end()) return;
