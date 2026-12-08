@@ -1235,7 +1235,7 @@ void diag_tick()
 }
 
 // ===== 4.20.89 กรอบจดรูป: อ่านภาพจอ + ขั้นตอนหา (เรียกตอนถือ g_mtx) =====
-struct pk_img { std::vector<int16_t> p; uint32_t w = 0, h = 0; }; // ครึ่งความละเอียด · ค่า = ความชมพู (r+b)/2 - g
+struct pk_img { std::vector<int16_t> p; std::vector<uint8_t> l; uint32_t w = 0, h = 0; }; // ครึ่งความละเอียด · p = ความชมพู (r+b)/2 - g · l = ความสว่าง (4.20.91)
 struct pk_hit { uint64_t res, hash; float in, out; };
 struct pk_state {
 	int phase = 0; // 0 ปิด · 1 รอจำรูปที่เกมวาด · 2 กำลังหา · 3 ทำเส้นล้อม · 4 เจอแล้ว รอเลือก · 5 กรอบเปิดอยู่
@@ -1274,7 +1274,7 @@ bool pink_make(device *dev)
 	if (g_pinkView[0][0].handle != 0 && g_pinkView[1][0].handle != 0) return true;
 	static uint32_t px[2][4 * 4 * 6];
 	for (auto &c : px[0]) c = 0xFFFF00FFu; // ชมพู R 255 G 0 B 255
-	for (auto &c : px[1]) c = 0xFF00FF00u; // เขียว R 0 G 255 B 0
+	for (auto &c : px[1]) c = 0x0000FF00u; // เขียว R 0 G 255 B 0 · 4.20.91 โปร่งใส (A 0): รูปที่ใช้ช่องโปร่งใสเป็นความหนา (เมฆ ควัน) ต่างจากตอนชมพูชัด
 	const format f = format::r8g8b8a8_unorm;
 	self_scope self;
 	for (int k = 0; k < 2; ++k) {
@@ -1325,6 +1325,7 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 	if (!dev->map_texture_region(g_pkStage, 0, nullptr, map_access::read_only, &m) || m.data == nullptr) return false;
 	out.w = d.texture.width / 2; out.h = d.texture.height / 2;
 	out.p.assign(size_t(out.w) * out.h, 0);
+	out.l.assign(size_t(out.w) * out.h, 0);
 	for (uint32_t y = 0; y < out.h; ++y) {
 		const uint32_t *row = reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(m.data) + size_t(y * 2) * m.row_pitch);
 		int16_t *o = &out.p[size_t(y) * out.w];
@@ -1334,6 +1335,7 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 			if (kind == 2) { r = int(c & 1023) >> 2; g = int((c >> 10) & 1023) >> 2; b = int((c >> 20) & 1023) >> 2; }
 			else { r = int(c & 255); g = int((c >> 8) & 255); b = int((c >> 16) & 255); if (kind == 1) std::swap(r, b); }
 			o[x] = int16_t((r + b) / 2 - g);
+			out.l[size_t(y) * out.w + x] = uint8_t((r + g + b) / 3);
 		}
 	}
 	dev->unmap_texture_region(g_pkStage, 0);
@@ -1341,7 +1343,12 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 }
 
 // 4.20.90 จุดนี้เป็นของรูปที่สลับ: ตอนชมพู "ชมพูกว่า" ตอนเขียวชัด (เทียบสองเฟรมติดกัน ไม่ใช้ภาพก่อนหน้า → กลางคืน/ที่มืดก็เห็น)
-inline bool pk_px(int pinkF, int greenF) { return pinkF - greenF > 18; }
+// 4.20.91 + ความสว่างต่างกันชัด: รูปเมฆของ GTA เป็นแค่ความหนาเมฆ สลับแล้วเมฆหนาขึ้น/หายไป (ขาว/เทา ไม่เป็นชมพู) → เดิมหาเมฆไม่เจอ
+inline bool pk_px(const pk_img &a, const pk_img &b, size_t i)
+{
+	if (a.p[i] - b.p[i] > 18) return true;
+	return i < a.l.size() && i < b.l.size() && std::abs(int(a.l[i]) - int(b.l[i])) > 36;
+}
 // นับจุดที่เปลี่ยนในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
 bool pk_count(const pk_img &pa, const pk_img &pb, float &in, float &out)
 {
@@ -1353,7 +1360,7 @@ bool pk_count(const pk_img &pa, const pk_img &pb, float &in, float &out)
 		for (uint32_t x = 0; x < pa.w; x += 2) {
 			const size_t i = size_t(y) * pa.w + x;
 			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
-			const bool h = pk_px(pa.p[i], pb.p[i]);
+			const bool h = pk_px(pa, pb, i);
 			if (inside) { g_pk.maxd = std::max(g_pk.maxd, pa.p[i] - pb.p[i]); ++ni; hi += h; } else { ++no; ho += h; }
 		}
 	in = ni > 0 ? float(hi) / ni : 0; out = no > 0 ? float(ho) / no : 0;
@@ -1447,7 +1454,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 	for (uint32_t y = 0; y < img.h; ++y)
 		for (uint32_t x = 0; x < img.w; ++x) {
 			const size_t i = size_t(y) * img.w + x;
-			if (pk_px(pa.p[i], img.p[i])) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
+			if (pk_px(pa, img, i)) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
 		}
 	for (size_t i = 0; i < cnt.size(); ++i) g_pk.mask[i] = cnt[i] >= 6;
 	g_pk.hits[g_pk.sel].in = in; g_pk.hits[g_pk.sel].out = out;
