@@ -1298,6 +1298,8 @@ func (a *app) reshadeAsync(op, dir string, reqID int) bool {
 			r = a.zanReset(dir)
 		case strings.HasPrefix(op, "zanlight:"):
 			r = a.zanSetLight(dir, op[9:])
+		case strings.HasPrefix(op, "uitheme:"):
+			r = a.zanUiTheme(dir, op[8:])
 		case strings.HasPrefix(op, "addoncfg:"):
 			r = a.zanAddonCfg(dir, op[9:])
 		case op == "addon:on" || op == "addon:off":

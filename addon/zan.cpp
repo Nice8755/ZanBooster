@@ -1156,7 +1156,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.85 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.86 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1549,15 +1549,37 @@ void changed() // เรียกตอนถือ g_mtx · เฟรมถั�
 // ===== 4.20.69 หน้าตัวเสริมแบบใหม่: แท็บตามหมวด · การ์ดต่อหมวด (ชื่อ + สถานะ + แบบ + สี) · สวิตช์เปิด/ปิด · หลอดโหลดแบบไฮเทค =====
 // ReShade ไม่มีคำสั่งแบ่งชั้นวาด (ChannelsSplit) → พื้นการ์ดวาดก่อนด้วยความสูงที่จำไว้จากเฟรมก่อน
 namespace zui {
-constexpr ImU32 GOLD = IM_COL32(255, 196, 72, 255), CYAN = IM_COL32(64, 210, 255, 255), GREEN = IM_COL32(90, 226, 130, 255), SKY = IM_COL32(120, 170, 255, 255),
-	RED = IM_COL32(255, 96, 96, 255), PURPLE = IM_COL32(186, 128, 255, 255), AMBER = IM_COL32(255, 170, 60, 255), GREY = IM_COL32(150, 156, 170, 255);
+// 4.20.86 ธีมพระอาทิตย์ตก (เจ้าของเลือกแบบ 8): ม่วงเข้มไล่ส้มชมพู · เมนูอยู่ด้านซ้าย
+ImU32 SUN1 = IM_COL32(255, 94, 138, 255), SUN2 = IM_COL32(255, 179, 90, 255); // สีหลักสองสี (ตามธีมของโปรแกรม: [ZAN] UiA / UiB)
+constexpr ImU32 CREAM = IM_COL32(255, 241, 232, 255), SUB = IM_COL32(201, 162, 184, 255), INK = IM_COL32(42, 10, 24, 255);
+constexpr ImU32 GOLD = IM_COL32(255, 179, 90, 255), CYAN = IM_COL32(110, 200, 255, 255), GREEN = IM_COL32(110, 230, 150, 255), SKY = IM_COL32(150, 180, 255, 255),
+	RED = IM_COL32(255, 96, 110, 255), PURPLE = IM_COL32(200, 140, 255, 255), AMBER = IM_COL32(255, 160, 80, 255), GREY = IM_COL32(190, 160, 180, 255);
 inline ImU32 alpha(ImU32 c, int a) { return (c & ~IM_COL32_A_MASK) | (ImU32(a) << IM_COL32_A_SHIFT); }
 inline ImVec4 v4(ImU32 c) { return ImGui::ColorConvertU32ToFloat4(c); }
+inline ImU32 mixc(ImU32 a, ImU32 b, float t)
+{
+	t = std::max(0.f, std::min(1.f, t));
+	auto ch = [&](int s) { const int x = int((a >> s) & 255), y = int((b >> s) & 255); return ImU32(x + (y - x) * t + .5f) << s; };
+	return ch(IM_COL32_R_SHIFT) | ch(IM_COL32_G_SHIFT) | ch(IM_COL32_B_SHIFT) | ch(IM_COL32_A_SHIFT);
+}
+// สี่เหลี่ยมมุมมนไล่สีซ้าย→ขวา (ImGui ไล่สีมุมมนเองไม่ได้: วาดสีขาวแล้วระบายสีจุดยอดตามแนวนอน)
+void grad_round(ImDrawList *dl, ImVec2 p, ImVec2 q, ImU32 c0, ImU32 c1, float r, ImDrawFlags f = 0)
+{
+	const int i0 = dl->VtxBuffer.Size;
+	dl->AddRectFilled(p, q, IM_COL32_WHITE, r, f);
+	const float w = std::max(1.f, q.x - p.x);
+	for (int i = i0; i < dl->VtxBuffer.Size; ++i) {
+		ImDrawVert &v = dl->VtxBuffer[i];
+		const ImU32 c = mixc(c0, c1, (v.pos.x - p.x) / w);
+		const int a = int(((c >> IM_COL32_A_SHIFT) & 255) * ((v.col >> IM_COL32_A_SHIFT) & 255) / 255);
+		v.col = (c & ~IM_COL32_A_MASK) | (ImU32(a) << IM_COL32_A_SHIFT);
+	}
+}
 std::unordered_map<ImGuiID, float> g_cardH; // ความสูงการ์ดเฟรมก่อน
 struct card_state { ImVec2 p; float w; ImU32 accent; ImGuiID id; } g_card;
 constexpr float PAD = 12.f;
 
-// เริ่มการ์ด: แถบสีด้านซ้าย + ชื่อ + ป้ายสถานะชิดขวา
+// เริ่มการ์ด: พื้นใสมุมมน + แสงสีจาง ๆ ด้านบน + จุดสี + ชื่อ + ป้ายสถานะชิดขวา
 void card_begin(const char *title, ImU32 accent, const char *pill = nullptr, ImU32 pillCol = GREY)
 {
 	ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -1565,38 +1587,39 @@ void card_begin(const char *title, ImU32 accent, const char *pill = nullptr, ImU
 	const auto it = g_cardH.find(g_card.id);
 	if (it != g_cardH.end()) {
 		const ImVec2 p = g_card.p, q(p.x + g_card.w, p.y + it->second);
-		dl->AddRectFilled(p, q, IM_COL32(17, 21, 30, 236), 9.f);
-		dl->AddRectFilledMultiColor(ImVec2(p.x + 3, p.y + 1), ImVec2(q.x - 1, p.y + 26), alpha(accent, 34), IM_COL32(17, 21, 30, 0), IM_COL32(17, 21, 30, 0), alpha(accent, 34));
-		dl->AddRect(p, q, alpha(accent, 60), 9.f, 0, 1.f);
-		dl->AddRectFilled(p, ImVec2(p.x + 4, q.y), accent, 9.f, ImDrawFlags_RoundCornersLeft);
+		dl->AddRectFilled(p, q, IM_COL32(255, 255, 255, 13), 14.f);
+		grad_round(dl, ImVec2(p.x + 1, p.y + 1), ImVec2(q.x - 1, p.y + 30), alpha(accent, 34), alpha(accent, 0), 13.f, ImDrawFlags_RoundCornersTop);
+		dl->AddRect(p, q, IM_COL32(255, 255, 255, 30), 14.f, 0, 1.f);
 	}
-	ImGui::Dummy(ImVec2(0, 3));
+	ImGui::Dummy(ImVec2(0, 4));
 	ImGui::Indent(PAD + 2);
 	const ImVec2 tp = ImGui::GetCursorScreenPos();
-	dl->AddCircleFilled(ImVec2(tp.x + 4, tp.y + ImGui::GetFontSize() * .5f + 1), 3.5f, accent, 12);
-	ImGui::SetCursorScreenPos(ImVec2(tp.x + 14, tp.y));
-	ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.f, .97f, .9f, 1.f));
+	const ImVec2 dc(tp.x + 5, tp.y + ImGui::GetFontSize() * .5f + 1);
+	dl->AddCircleFilled(dc, 7.f, alpha(accent, 50), 16);
+	dl->AddCircleFilled(dc, 4.f, accent, 16);
+	ImGui::SetCursorScreenPos(ImVec2(tp.x + 17, tp.y));
+	ImGui::PushStyleColor(ImGuiCol_Text, v4(CREAM));
 	ImGui::TextUnformatted(title);
 	ImGui::PopStyleColor();
 	if (pill != nullptr && pill[0] != 0) {
 		const ImVec2 ts = ImGui::CalcTextSize(pill);
 		const float x = g_card.p.x + g_card.w - ts.x - PAD - 8, y = ImGui::GetItemRectMin().y;
-		dl->AddRectFilled(ImVec2(x - 8, y - 1), ImVec2(x + ts.x + 8, y + ts.y + 1), alpha(pillCol, 40), 10.f);
-		dl->AddRect(ImVec2(x - 8, y - 1), ImVec2(x + ts.x + 8, y + ts.y + 1), alpha(pillCol, 120), 10.f, 0, 1.f);
+		dl->AddRectFilled(ImVec2(x - 9, y - 2), ImVec2(x + ts.x + 9, y + ts.y + 2), alpha(pillCol, 32), 11.f);
+		dl->AddRect(ImVec2(x - 9, y - 2), ImVec2(x + ts.x + 9, y + ts.y + 2), alpha(pillCol, 150), 11.f, 0, 1.f);
 		dl->AddText(ImVec2(x, y), pillCol, pill);
 	}
-	ImGui::Dummy(ImVec2(0, 1));
+	ImGui::Dummy(ImVec2(0, 2));
 }
 void card_end()
 {
-	ImGui::Dummy(ImVec2(0, 4));
+	ImGui::Dummy(ImVec2(0, 5));
 	ImGui::Unindent(PAD + 2);
 	g_cardH[g_card.id] = ImGui::GetCursorScreenPos().y - g_card.p.y - ImGui::GetStyle().ItemSpacing.y;
-	ImGui::Dummy(ImVec2(0, 3));
+	ImGui::Dummy(ImVec2(0, 4));
 }
 inline float row_w(float minus = 0) { return std::max(100.f, ImGui::GetContentRegionAvail().x - PAD - minus); }
 
-// สวิตช์เปิด/ปิดแบบมือถือ (เลื่อนนุ่ม ๆ)
+// สวิตช์เปิด/ปิดแบบมือถือ (เลื่อนนุ่ม ๆ) · เปิด = ไล่สีชมพู→ส้ม
 bool toggle(const char *id, bool *v)
 {
 	ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -1607,106 +1630,177 @@ bool toggle(const char *id, bool *v)
 	static std::unordered_map<ImGuiID, float> anim;
 	float &a = anim[ImGui::GetID(id)];
 	a += ((*v ? 1.f : 0.f) - a) * std::min(1.f, ImGui::GetIO().DeltaTime * 14.f);
-	const ImU32 on = GOLD, off = IM_COL32(60, 64, 76, 255);
-	const ImVec4 c0 = v4(off), c1 = v4(on);
-	const ImU32 bg = ImGui::ColorConvertFloat4ToU32(ImVec4(c0.x + (c1.x - c0.x) * a, c0.y + (c1.y - c0.y) * a, c0.z + (c1.z - c0.z) * a, 1));
-	if (a > .05f) dl->AddRectFilled(ImVec2(p.x - 3, p.y - 3), ImVec2(p.x + w + 3, p.y + h + 3), alpha(GOLD, int(45 * a)), r + 3);
-	dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), bg, r);
+	const ImU32 off = IM_COL32(80, 56, 86, 255);
+	if (a > .05f) dl->AddRectFilled(ImVec2(p.x - 3, p.y - 3), ImVec2(p.x + w + 3, p.y + h + 3), alpha(SUN1, int(55 * a)), r + 3);
+	grad_round(dl, p, ImVec2(p.x + w, p.y + h), mixc(off, SUN1, a), mixc(off, SUN2, a), r);
 	const float kx = p.x + r + (w - h) * a;
 	dl->AddCircleFilled(ImVec2(kx, p.y + r), r - 3, IM_COL32(255, 255, 255, 255), 20);
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip(*v ? "กดเพื่อปิด (ทุกอย่างกลับเป็นของเกม)" : "กดเพื่อเปิด");
 	return click;
 }
 
-// ปุ่มแผ่น (ชุดประเทศ / บรรยากาศ): เลือกอยู่ = ขอบเรืองแสง
+// ปุ่มแผ่น (ชุดประเทศ / บรรยากาศ): เลือกอยู่ = พื้นไล่สี
 bool tile(const char *label, bool on, float w, ImU32 accent, float h = 32.f)
 {
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + w, p.y + h);
 	const bool click = ImGui::InvisibleButton(label, ImVec2(w, h));
 	const bool hov = ImGui::IsItemHovered(), act = ImGui::IsItemActive();
-	if (on) dl->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(q.x + 2, q.y + 2), alpha(accent, 50), 9.f);
-	dl->AddRectFilled(p, q, on ? alpha(accent, 70) : act ? IM_COL32(48, 54, 70, 255) : hov ? IM_COL32(38, 44, 58, 255) : IM_COL32(28, 33, 45, 255), 7.f);
-	dl->AddRect(p, q, on ? accent : hov ? alpha(accent, 140) : IM_COL32(64, 72, 90, 255), 7.f, 0, on ? 2.f : 1.f);
+	if (on) {
+		dl->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(q.x + 2, q.y + 2), alpha(SUN1, 50), 12.f);
+		grad_round(dl, p, q, SUN1, SUN2, 10.f);
+	} else {
+		dl->AddRectFilled(p, q, act ? IM_COL32(255, 255, 255, 40) : hov ? IM_COL32(255, 255, 255, 26) : IM_COL32(255, 255, 255, 12), 10.f);
+		dl->AddRect(p, q, hov ? alpha(accent, 170) : IM_COL32(255, 255, 255, 30), 10.f, 0, 1.f);
+	}
 	const ImVec2 ts = ImGui::CalcTextSize(label);
-	dl->AddText(ImVec2(p.x + (w - ts.x) * .5f, p.y + (h - ts.y) * .5f), on ? IM_COL32(255, 255, 255, 255) : IM_COL32(220, 224, 232, 255), label);
+	dl->AddText(ImVec2(p.x + (w - ts.x) * .5f, p.y + (h - ts.y) * .5f), on ? INK : CREAM, label);
 	return click;
+}
+
+// แถบเลื่อน: รางมน เติมไล่สีถึงปุ่ม ปุ่มกลมขาวเรืองแสง ตัวเลขชิดขวา · คืน true ตอนค่าเปลี่ยน
+bool slider(const char *id, int &v, int lo, int hi, const char *text)
+{
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const float tw = 46.f, w = std::max(60.f, row_w(tw + 6)), h = 22.f;
+	const ImVec2 p = ImGui::GetCursorScreenPos();
+	ImGui::InvisibleButton(id, ImVec2(w, h));
+	const bool act = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
+	const int old = v;
+	const float x0 = p.x + 8, x1 = p.x + w - 8;
+	if (act) {
+		const float t = (ImGui::GetIO().MousePos.x - x0) / std::max(1.f, x1 - x0);
+		v = lo + int(lroundf(std::max(0.f, std::min(1.f, t)) * (hi - lo)));
+	}
+	if (hov && !act && ImGui::GetIO().MouseWheel != 0) v = std::max(lo, std::min(hi, v + (ImGui::GetIO().MouseWheel > 0 ? 1 : -1)));
+	const float t = hi > lo ? float(v - lo) / float(hi - lo) : 0.f, cy = p.y + h * .5f, kx = x0 + (x1 - x0) * t;
+	dl->AddRectFilled(ImVec2(x0, cy - 3), ImVec2(x1, cy + 3), IM_COL32(255, 255, 255, 22), 3.f);
+	if (kx > x0 + 1) grad_round(dl, ImVec2(x0, cy - 3), ImVec2(kx, cy + 3), SUN1, SUN2, 3.f);
+	dl->AddCircleFilled(ImVec2(kx, cy), act || hov ? 12.f : 10.f, alpha(SUN1, act ? 80 : 45), 20);
+	dl->AddCircleFilled(ImVec2(kx, cy), 7.f, IM_COL32(255, 255, 255, 255), 20);
+	const ImVec2 ts = ImGui::CalcTextSize(text);
+	dl->AddText(ImVec2(p.x + w + 6 + tw - ts.x, cy - ts.y * .5f), CREAM, text);
+	ImGui::SameLine(0, 0); ImGui::Dummy(ImVec2(tw + 6, h));
+	return v != old;
 }
 } // namespace zui
 
-// หลอดโหลดแบบไฮเทค: รางมืด เติมไล่สีฟ้า→ทอง แบ่งช่อง แสงวิ่ง หัวหลอดเรืองแสง · เสร็จ = เขียว
+// หลอดโหลด: รางใส เติมไล่สีชมพู→ส้ม แสงวิ่ง หัวหลอดเรืองแสง · เสร็จ = เขียว
 void fancy_bar(float frac, bool done)
 {
 	using namespace zui;
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	const ImVec2 p0 = ImGui::GetCursorScreenPos();
-	const float w = ImGui::GetContentRegionAvail().x, h = 22.f, r = 6.f, t = float(ImGui::GetTime());
+	const float w = ImGui::GetContentRegionAvail().x, h = 10.f, r = 5.f, t = float(ImGui::GetTime());
 	ImGui::Dummy(ImVec2(w, h + 22));
-	// หัวข้อเหนือหลอด
 	char pct[16]; snprintf(pct, sizeof(pct), "%d%%", int(frac * 100 + .5f));
-	const char *lab = done ? "เปลี่ยนในเกมเสร็จแล้ว" : "กำลังเปลี่ยนในเกม";
-	dl->AddText(p0, done ? GREEN : CYAN, lab);
+	dl->AddText(p0, done ? GREEN : SUB, done ? "เปลี่ยนในเกมเสร็จแล้ว" : "กำลังเปลี่ยนในเกม");
 	const ImVec2 ps = ImGui::CalcTextSize(pct);
-	dl->AddText(ImVec2(p0.x + w - ps.x, p0.y), done ? GREEN : GOLD, pct);
-	const ImVec2 p(p0.x, p0.y + 18), q(p0.x + w, p0.y + 18 + h);
-	dl->AddRectFilled(p, q, IM_COL32(8, 11, 17, 245), r);
-	dl->AddRect(p, q, done ? alpha(GREEN, 150) : alpha(CYAN, 110), r, 0, 1.f);
-	const float fw = std::max(h * .6f, (w - 4) * frac);
-	const ImVec2 a(p.x + 2, p.y + 2), f(p.x + 2 + fw, q.y - 2);
-	dl->PushClipRect(a, f, true);
-	const ImU32 c0 = done ? IM_COL32(30, 150, 80, 255) : IM_COL32(20, 150, 230, 255), c1 = done ? IM_COL32(110, 250, 160, 255) : IM_COL32(255, 200, 80, 255);
-	dl->AddRectFilledMultiColor(a, ImVec2(p.x + 2 + (w - 4), f.y), c0, c1, c1, c0); // ไล่สีตลอดราง เติมแค่ส่วนที่ทำแล้ว
-	for (float x = a.x + 9; x < f.x; x += 9) dl->AddLine(ImVec2(x, a.y), ImVec2(x, f.y), IM_COL32(6, 10, 16, 90), 2.f); // แบ่งช่อง
-	dl->AddRectFilled(a, ImVec2(f.x, a.y + (f.y - a.y) * .45f), IM_COL32(255, 255, 255, 34)); // เงาแก้ว
-	const float sx = a.x + std::fmod(t * 220.f, fw + 160.f) - 80.f; // แสงวิ่ง
-	dl->AddRectFilledMultiColor(ImVec2(sx - 40, a.y), ImVec2(sx, f.y), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 90), IM_COL32(255, 255, 255, 90), IM_COL32(255, 255, 255, 0));
-	dl->AddRectFilledMultiColor(ImVec2(sx, a.y), ImVec2(sx + 40, f.y), IM_COL32(255, 255, 255, 90), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 90));
+	dl->AddText(ImVec2(p0.x + w - ps.x, p0.y), done ? GREEN : SUN2, pct);
+	const ImVec2 p(p0.x, p0.y + 20), q(p0.x + w, p0.y + 20 + h);
+	dl->AddRectFilled(p, q, IM_COL32(255, 255, 255, 20), r);
+	const float fw = std::max(h, w * frac);
+	const ImVec2 f(p.x + fw, q.y);
+	dl->AddRectFilled(ImVec2(p.x - 1, p.y - 3), ImVec2(f.x + 1, q.y + 3), alpha(done ? GREEN : SUN1, 40), r + 3);
+	grad_round(dl, p, f, done ? IM_COL32(40, 170, 100, 255) : SUN1, done ? GREEN : SUN2, r);
+	dl->PushClipRect(p, f, true);
+	const float sx = p.x + std::fmod(t * 220.f, fw + 160.f) - 80.f; // แสงวิ่ง
+	dl->AddRectFilledMultiColor(ImVec2(sx - 40, p.y), ImVec2(sx, q.y), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 100), IM_COL32(255, 255, 255, 100), IM_COL32(255, 255, 255, 0));
+	dl->AddRectFilledMultiColor(ImVec2(sx, p.y), ImVec2(sx + 40, q.y), IM_COL32(255, 255, 255, 100), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 100));
 	dl->PopClipRect();
-	if (!done) { // หัวหลอดเรืองแสง
-		const float pulse = .5f + .5f * std::sin(t * 7.f);
-		dl->AddRectFilled(ImVec2(f.x - 3, p.y - 3), ImVec2(f.x + 3, q.y + 3), IM_COL32(255, 230, 140, int(90 + 110 * pulse)), 3.f);
-		dl->AddCircleFilled(ImVec2(f.x, (p.y + q.y) * .5f), 9.f + 4.f * pulse, IM_COL32(255, 210, 100, int(30 + 40 * pulse)), 20);
-	}
-	// ขีดสเกลใต้หลอด
-	for (int i = 0; i <= 10; ++i) { const float x = p.x + (w - 1) * i / 10.f; dl->AddLine(ImVec2(x, q.y + 2), ImVec2(x, q.y + (i % 5 == 0 ? 6.f : 4.f)), alpha(CYAN, i <= int(frac * 10) ? 160 : 50), 1.f); }
+	if (!done) { const float pulse = .5f + .5f * std::sin(t * 7.f); dl->AddCircleFilled(ImVec2(f.x - 2, (p.y + q.y) * .5f), 7.f + 3.f * pulse, alpha(SUN2, int(60 + 60 * pulse)), 20); }
 }
 
-// แถวเลือกแบบ: ชื่อ  ◀ [รายการ] ▶ (กดลูกศรเปลี่ยนแบบถัดไปทันที)
-constexpr float ROW_X = 104.f;
-bool style_row(const char *label, int k)
+// สีตัวอย่างของแบบ (ช่องเลือกแบบ): ลาย Zan = สีพื้นของลาย · แบบสี = สีพื้นของหมวดผ่านสูตรของแบบ
+void style_swatch(int k, int i, float &r, float &g, float &b)
 {
+	const style_set &s = KSTY[k].s[i];
+	switch (k) {
+	case 1: case 22: r = .33f; g = .33f; b = .34f; break;
+	case 2: r = .56f; g = .54f; b = .50f; break;
+	case 3: case 4: r = .24f; g = .44f; b = .15f; break;
+	case 5: r = .36f; g = .26f; b = .18f; break;
+	case 10: r = .80f; g = .82f; b = .88f; break;
+	case 11: r = .07f; g = .07f; b = .15f; break;
+	case 15: r = .16f; g = .32f; b = .42f; break;
+	case 16: case 19: case 23: r = .95f; g = .78f; b = .45f; break;
+	default: r = g = b = .55f; break;
+	}
+	if (s.surf > 0 && s.surf <= zroad::SURF_N) { const float *c = zroad::SURFS[s.surf - 1].base; r = c[0]; g = c[1]; b = c[2]; return; }
+	if (s.surf > 100 && s.surf - 100 <= zroad::WALK_N) { const float *c = zroad::WALKS[s.surf - 101].base; r = c[0]; g = c[1]; b = c[2]; return; }
+	if (s.surf == 401) { r = .90f; g = .92f; b = .96f; return; }
+	if (s.surf == 402) { r = .78f; g = .44f; b = .16f; return; }
+	if (s.surf == 304 || s.surf == 305) { r = .10f; g = .45f; b = .38f; return; }
+	if (s.cust) { r = g_color[k][0]; g = g_color[k][1]; b = g_color[k][2]; return; }
+	look_apply(s.l, 1.f, 0.f, r, g, b);
+	r = std::max(0.f, std::min(1.f, r)); g = std::max(0.f, std::min(1.f, g)); b = std::max(0.f, std::min(1.f, b));
+}
+
+// ช่องเลือกแบบเป็นตาราง: รูปสีตัวอย่าง + ชื่อ · เลือกอยู่ = ขอบไล่สีเรืองแสง (แทนรายการเลื่อนแบบเดิม)
+bool style_tiles(int k)
+{
+	using namespace zui;
 	bool ch = false;
 	ImGui::PushID(k);
-	const int n = std::min(KSTY[k].n, 16);
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("%s", label);
-	ImGui::SameLine(ROW_X);
-	if (ImGui::ArrowButton("##l", ImGuiDir_Left)) { g_style[k] = (g_style[k] + n - 1) % n; ch = true; }
-	ImGui::SameLine(0, 4);
-	const char *items[16];
-	for (int i = 0; i < n; ++i) items[i] = KSTY[k].s[i].name;
-	ImGui::SetNextItemWidth(zui::row_w(30));
-	ch |= ImGui::Combo("##s", &g_style[k], items, n, -1);
-	ImGui::SameLine(0, 4);
-	if (ImGui::ArrowButton("##r", ImGuiDir_Right)) { g_style[k] = (g_style[k] + 1) % n; ch = true; }
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	const int n = KSTY[k].n;
+	const float avail = row_w(), gap = 8.f;
+	const int per = std::max(2, std::min(5, int((avail + gap) / (96.f + gap))));
+	const float tw = (avail - gap * (per - 1)) / per, sh = 34.f, lh = ImGui::GetFontSize() + 8.f;
+	for (int i = 0; i < n; ++i) {
+		if (i % per != 0) ImGui::SameLine(0, gap);
+		ImGui::PushID(i);
+		const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + tw, p.y + sh + lh);
+		if (ImGui::InvisibleButton("##t", ImVec2(tw, sh + lh)) && g_style[k] != i) { g_style[k] = i; ch = true; }
+		const bool on = g_style[k] == i, hov = ImGui::IsItemHovered();
+		if (hov) ImGui::SetTooltip("%s", KSTY[k].s[i].name);
+		if (on) dl->AddRectFilled(ImVec2(p.x - 3, p.y - 3), ImVec2(q.x + 3, q.y + 3), alpha(SUN1, 45), 12.f);
+		dl->AddRectFilled(p, q, on ? IM_COL32(255, 255, 255, 26) : hov ? IM_COL32(255, 255, 255, 20) : IM_COL32(255, 255, 255, 10), 10.f);
+		float r, g, b; style_swatch(k, i, r, g, b);
+		const ImU32 c = ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, 1));
+		const ImVec2 sa(p.x + 1, p.y + 1), sz(q.x - 1, p.y + sh);
+		dl->AddRectFilled(sa, sz, c, 9.f, ImDrawFlags_RoundCornersTop);
+		dl->PushClipRect(sa, sz, true);
+		if (k == 2) { // ทางเดิน: ลายแผ่นกระเบื้อง
+			for (float x = sa.x + 12; x < sz.x; x += 12) dl->AddLine(ImVec2(x, sa.y), ImVec2(x, sz.y), IM_COL32(0, 0, 0, 40));
+			for (float y = sa.y + 9; y < sz.y; y += 9) dl->AddLine(ImVec2(sa.x, y), ImVec2(sz.x, y), IM_COL32(0, 0, 0, 40));
+		} else { // อื่น ๆ: เม็ดลายสุ่มแบบคงที่
+			uint32_t s = 2166136261u ^ uint32_t(k * 131 + i * 7);
+			for (int d = 0; d < 26; ++d) {
+				s = s * 1664525u + 1013904223u; const float x = sa.x + (s >> 8) % 1000 / 1000.f * (sz.x - sa.x);
+				s = s * 1664525u + 1013904223u; const float y = sa.y + (s >> 8) % 1000 / 1000.f * (sz.y - sa.y);
+				dl->AddCircleFilled(ImVec2(x, y), 1.3f, (s & 1) ? IM_COL32(255, 255, 255, 46) : IM_COL32(0, 0, 0, 56), 6);
+			}
+		}
+		dl->PopClipRect();
+		if (on) { const int i0 = dl->VtxBuffer.Size; dl->AddRect(p, q, IM_COL32_WHITE, 10.f, 0, 2.f); for (int v = i0; v < dl->VtxBuffer.Size; ++v) { ImDrawVert &x = dl->VtxBuffer[v]; const ImU32 cc = mixc(SUN1, SUN2, (x.pos.x - p.x) / tw); x.col = (cc & ~IM_COL32_A_MASK) | (x.col & IM_COL32_A_MASK); } }
+		else dl->AddRect(p, q, hov ? IM_COL32(255, 255, 255, 70) : IM_COL32(255, 255, 255, 26), 10.f, 0, 1.f);
+		const char *nm = KSTY[k].s[i].name;
+		const ImVec2 ts = ImGui::CalcTextSize(nm);
+		dl->PushClipRect(ImVec2(p.x + 4, p.y + sh), ImVec2(q.x - 4, q.y), true);
+		dl->AddText(ImVec2(ts.x < tw - 8 ? p.x + (tw - ts.x) * .5f : p.x + 5, p.y + sh + 4), on ? CREAM : SUB, nm);
+		dl->PopClipRect();
+		ImGui::PopID();
+	}
 	if (ch) {
 		g_amount[k] = 1;
-		// ช่องสีโชว์สีของแบบที่เลือก (แก้สีต่อจากตรงนั้นได้)
 		if (cust_idx(k) != 0 && g_style[k] > 0 && !is_custom(k, g_style[k])) { const look &l = KSTY[k].s[g_style[k]].l; if (l.mix > 0) { g_color[k][0] = l.tr; g_color[k][1] = l.tg; g_color[k][2] = l.tb; } }
 	}
 	ImGui::PopID();
 	return ch;
 }
 
+// แถวที่มีชื่อด้านซ้าย
+constexpr float ROW_X = 84.f;
+inline void row_label(const char *s) { ImGui::AlignTextToFramePadding(); ImGui::PushStyleColor(ImGuiCol_Text, zui::v4(zui::SUB)); ImGui::TextUnformatted(s); ImGui::PopStyleColor(); ImGui::SameLine(ROW_X); }
+
 // แถบเลื่อนเปอร์เซ็นต์ (ลากแล้วรอหยุดแป๊บนึงค่อยทำ ไม่ทำทุกเฟรม)
 void pct_row(const char *label, const char *id, float &v, float lo, float hi, const char *zero, const char *tip)
 {
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("%s", label);
-	ImGui::SameLine(ROW_X);
-	ImGui::SetNextItemWidth(zui::row_w());
+	row_label(label);
 	int pct = int(v * 100 + (v >= 0 ? .5f : -.5f));
-	if (ImGui::SliderInt(id, &pct, int(lo * 100), int(hi * 100), zero != nullptr && pct == 0 ? zero : "%d%%", 0)) { v = pct / 100.f; g_colorDirty = GetTickCount64(); }
+	char t[16]; if (zero != nullptr && pct == 0) snprintf(t, sizeof(t), "%s", zero); else snprintf(t, sizeof(t), "%d%%", pct);
+	if (zui::slider(id, pct, int(lo * 100), int(hi * 100), t)) { v = pct / 100.f; g_colorDirty = GetTickCount64(); }
 	if (tip != nullptr && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tip);
 }
 
@@ -1715,11 +1809,9 @@ void dark_row(float &v)
 {
 	ImGui::PushID(&v);
 	int pct = int(100 + v / (v >= 0 ? .6f : .5f) * 100 + .5f);
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("ความเข้ม");
-	ImGui::SameLine(ROW_X);
-	ImGui::SetNextItemWidth(zui::row_w());
-	if (ImGui::SliderInt("##d", &pct, 0, 200, "%d%%", 0)) {
+	row_label("ความเข้ม");
+	char t[16]; snprintf(t, sizeof(t), "%d%%", pct);
+	if (zui::slider("##d", pct, 0, 200, t)) {
 		v = pct >= 100 ? (pct - 100) / 100.f * .6f : (pct - 100) / 100.f * .5f;
 		g_colorDirty = GetTickCount64();
 	}
@@ -1732,9 +1824,7 @@ bool color_row(const char *label, int k)
 {
 	bool ch = false;
 	ImGui::PushID(300 + k);
-	ImGui::AlignTextToFramePadding();
-	ImGui::TextDisabled("%s", label);
-	ImGui::SameLine(ROW_X);
+	row_label(label);
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	if (zui::tile("เดิม", g_style[k] == 0, 46, zui::GREY, 24)) { g_style[k] = 0; ch = true; }
 	if (ImGui::IsItemHovered()) ImGui::SetTooltip("สีเดิมของเกม");
@@ -1756,7 +1846,7 @@ bool color_row(const char *label, int k)
 			for (int s = 0; s < 12; ++s) { float rr, gg, bb; ImGui::ColorConvertHSVtoRGB(s / 12.f, .8f, 1.f, rr, gg, bb); const float a0 = s / 12.f * 6.2831853f; dl->AddLine(ImVec2(m.x + std::cos(a0) * 13, m.y + std::sin(a0) * 13), ImVec2(m.x + std::cos(a0 + .53f) * 13, m.y + std::sin(a0 + .53f) * 13), ImGui::ColorConvertFloat4ToU32(ImVec4(rr, gg, bb, 1)), 2.f); }
 			dl->AddLine(ImVec2(m.x - 4, m.y), ImVec2(m.x + 4, m.y), IM_COL32(255, 255, 255, 230), 2.f); dl->AddLine(ImVec2(m.x, m.y - 4), ImVec2(m.x, m.y + 4), IM_COL32(255, 255, 255, 230), 2.f);
 		}
-		if (g_style[k] == i) dl->AddCircle(m, 15.5f, zui::GOLD, 24, 2.f);
+		if (g_style[k] == i) { dl->AddCircle(m, 15.5f, zui::SUN2, 24, 2.f); dl->AddCircle(m, 18.f, zui::alpha(zui::SUN1, 90), 24, 2.f); }
 		if (cust && ImGui::BeginPopup("wheel")) {
 			ImGui::TextUnformatted("หมุนวงล้อเลือกสี");
 			ImGui::SetNextItemWidth(210);
@@ -1780,15 +1870,15 @@ bool kind_card(const char *title, int k, ImU32 accent, bool colour)
 {
 	const bool needs = need_mark(k) && g_kindCnt[k] == 0;
 	const char *pill = g_style[k] > 0 ? KSTY[k].s[g_style[k]].name : "ต้นฉบับเกม";
-	zui::card_begin(title, accent, needs ? "ต้องจดรูปก่อน" : pill, needs ? zui::AMBER : g_style[k] > 0 ? zui::GOLD : zui::GREY);
-	bool ch = style_row("แบบ", k);
+	zui::card_begin(title, accent, needs ? "ต้องจดรูปก่อน" : pill, needs ? zui::AMBER : g_style[k] > 0 ? zui::SUN2 : zui::GREY);
+	bool ch = style_tiles(k);
 	if (colour && cust_idx(k) != 0) ch |= color_row("สี", k);
 	zui::card_end();
 	return ch;
 }
 
 // คำอธิบายสั้นใต้หัวแท็บ
-void tab_hint(const char *s) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(.62f, .66f, .74f, 1.f)); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); ImGui::Spacing(); }
+void tab_hint(const char *s) { ImGui::Spacing(); ImGui::PushStyleColor(ImGuiCol_Text, zui::v4(zui::SUB)); ImGui::TextWrapped("%s", s); ImGui::PopStyleColor(); ImGui::Spacing(); }
 
 // เมนูแท็บ Zan (เรียกตอนถือ g_mtx) · คืน true = อยู่แท็บ "จดรูป / ขั้นสูง" (ส่วนจดรูปวาดต่อด้านล่าง)
 bool draw_world()
@@ -1796,53 +1886,67 @@ bool draw_world()
 	using namespace zui;
 	bool ch = false, tools = false, togged = false;
 	// ธีมของหน้า Zan (คืนค่าเดิมตอนจบ)
-	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 6.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.f);
-	ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 6.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 8.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 12.f);
+	ImGui::PushStyleVar(ImGuiStyleVar_TabRounding, 8.f);
 	ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(8, 5));
-	ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(.09f, .11f, .16f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(.13f, .16f, .23f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(.16f, .20f, .28f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(1.f, .77f, .28f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(1.f, .86f, .45f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.13f, .16f, .23f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(.20f, .25f, .35f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(.26f, .32f, .44f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(.10f, .12f, .17f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(.45f, .34f, .10f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_TabActive, ImVec4(.62f, .46f, .12f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(1.f, .77f, .28f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(.16f, .20f, .28f, 1.f));
-	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(.45f, .34f, .10f, 1.f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(1.f, 1.f, 1.f, .07f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(1.f, 1.f, 1.f, .11f));
+	ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(1.f, 1.f, 1.f, .15f));
+	ImGui::PushStyleColor(ImGuiCol_SliderGrab, v4(SUN2));
+	ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, v4(SUN1));
+	ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(1.f, 1.f, 1.f, .07f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.f, 1.f, 1.f, .13f));
+	ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.f, 1.f, 1.f, .19f));
+	ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(1.f, 1.f, 1.f, .06f));
+	ImGui::PushStyleColor(ImGuiCol_TabHovered, v4(alpha(SUN1, 140)));
+	ImGui::PushStyleColor(ImGuiCol_TabActive, v4(alpha(SUN1, 200)));
+	ImGui::PushStyleColor(ImGuiCol_CheckMark, v4(SUN2));
+	ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(1.f, 1.f, 1.f, .08f));
+	ImGui::PushStyleColor(ImGuiCol_HeaderHovered, v4(alpha(SUN1, 110)));
 	constexpr int N_COLORS = 14, N_VARS = 5;
 
-	// ===== หัว: แผงไฮเทค + สวิตช์ =====
+	// ===== พื้นหลังหน้า Zan: ม่วงเข้มไล่ลงไปอมสีธีม (วาดใต้ทุกอย่าง เริ่มจากตรงนี้ถึงล่างหน้าต่าง) =====
+	{
+		ImDrawList *dl = ImGui::GetWindowDrawList();
+		const ImVec2 p = ImGui::GetCursorScreenPos(), wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+		const ImVec2 a(wp.x, p.y - 6), z(wp.x + ws.x, std::max(p.y + 10, wp.y + ws.y));
+		const ImU32 top = mixc(IM_COL32(18, 8, 32, 255), SUN1, .10f), bot = mixc(IM_COL32(26, 10, 30, 255), SUN2, .16f);
+		dl->AddRectFilledMultiColor(a, z, top, top, bot, bot);
+		dl->AddCircleFilled(ImVec2(z.x - 40, a.y + 30), 120.f, alpha(SUN2, 14), 40);
+		dl->AddCircleFilled(ImVec2(a.x + 30, z.y - 60), 160.f, alpha(SUN1, 12), 40);
+	}
+
+	// ===== หัว: โลโก้ Z + ชื่อ + สวิตช์ =====
 	{
 		ImDrawList *dl = ImGui::GetWindowDrawList();
 		const ImVec2 p = ImGui::GetCursorScreenPos();
-		const float w = ImGui::GetContentRegionAvail().x, h = 62.f, t = float(ImGui::GetTime());
+		const float w = ImGui::GetContentRegionAvail().x, h = 66.f, t = float(ImGui::GetTime());
 		const ImVec2 q(p.x + w, p.y + h);
-		dl->AddRectFilledMultiColor(p, q, IM_COL32(44, 32, 10, 255), IM_COL32(8, 26, 40, 255), IM_COL32(6, 14, 24, 255), IM_COL32(24, 18, 8, 255));
+		grad_round(dl, p, q, alpha(SUN1, 52), alpha(SUN2, 34), 16.f);
+		dl->AddRect(p, q, alpha(mixc(SUN1, SUN2, .5f), g_world ? 110 : 50), 16.f, 0, 1.f);
 		dl->PushClipRect(p, q, true);
-		for (float x = p.x + std::fmod(t * 12.f, 18.f); x < q.x; x += 18) dl->AddLine(ImVec2(x, p.y), ImVec2(x, q.y), IM_COL32(255, 255, 255, 8)); // ตาราง
-		for (float y = p.y + 9; y < q.y; y += 18) dl->AddLine(ImVec2(p.x, y), ImVec2(q.x, y), IM_COL32(255, 255, 255, 8));
-		const float sx = p.x + std::fmod(t * 70.f, w + 200.f) - 100.f; // แสงกวาด
-		dl->AddRectFilledMultiColor(ImVec2(sx - 60, p.y), ImVec2(sx, q.y), IM_COL32(64, 210, 255, 0), IM_COL32(64, 210, 255, 26), IM_COL32(64, 210, 255, 26), IM_COL32(64, 210, 255, 0));
-		dl->AddRectFilledMultiColor(ImVec2(sx, p.y), ImVec2(sx + 60, q.y), IM_COL32(64, 210, 255, 26), IM_COL32(64, 210, 255, 0), IM_COL32(64, 210, 255, 0), IM_COL32(64, 210, 255, 26));
+		const float sx = p.x + std::fmod(t * 60.f, w + 240.f) - 120.f; // แสงกวาดช้า ๆ
+		dl->AddRectFilledMultiColor(ImVec2(sx - 70, p.y), ImVec2(sx, q.y), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 16), IM_COL32(255, 255, 255, 16), IM_COL32(255, 255, 255, 0));
+		dl->AddRectFilledMultiColor(ImVec2(sx, p.y), ImVec2(sx + 70, q.y), IM_COL32(255, 255, 255, 16), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 0), IM_COL32(255, 255, 255, 16));
 		dl->PopClipRect();
-		dl->AddRect(p, q, alpha(g_world ? GOLD : GREY, 120), 10.f, 0, 1.2f);
-		dl->AddLine(ImVec2(p.x + 14, q.y - 1), ImVec2(p.x + w * .45f, q.y - 1), alpha(CYAN, 200), 2.f);
 		const float fs = ImGui::GetFontSize();
-		dl->AddText(ImGui::GetFont(), fs * 1.55f, ImVec2(p.x + 15, p.y + 9), IM_COL32(0, 0, 0, 160), "ZAN WORLD");
-		dl->AddText(ImGui::GetFont(), fs * 1.55f, ImVec2(p.x + 14, p.y + 8), GOLD, "ZAN WORLD");
-		dl->AddText(ImVec2(p.x + 14, p.y + 10 + fs * 1.55f), IM_COL32(176, 190, 210, 255), "เปลี่ยนโลกในเกม · วาดลงรูปของเกมโดยตรง ไม่ซ้อนจอ");
+		const ImVec2 l0(p.x + 14, p.y + (h - 40) * .5f), l1(l0.x + 40, l0.y + 40);
+		dl->AddRectFilled(ImVec2(l0.x - 3, l0.y - 3), ImVec2(l1.x + 3, l1.y + 3), alpha(SUN1, 50), 14.f);
+		grad_round(dl, l0, l1, SUN1, SUN2, 12.f);
+		const ImVec2 zs = ImGui::CalcTextSize("Z");
+		dl->AddText(ImGui::GetFont(), fs * 1.5f, ImVec2(l0.x + 20 - zs.x * .75f, l0.y + 20 - zs.y * .75f), INK, "Z");
+		const float tx = l1.x + 14;
+		dl->AddText(ImGui::GetFont(), fs * 1.45f, ImVec2(tx + 1, p.y + 11), IM_COL32(0, 0, 0, 120), "ZAN WORLD");
+		dl->AddText(ImGui::GetFont(), fs * 1.45f, ImVec2(tx, p.y + 10), mixc(SUN2, CREAM, .25f), "ZAN WORLD");
+		dl->AddText(ImVec2(tx, p.y + 14 + fs * 1.45f), SUB, "เปลี่ยนโลกในเกม · วาดลงรูปของเกมโดยตรง ไม่ซ้อนจอ");
 		const char *st = g_world ? "เปิด" : "ปิด";
 		const ImVec2 ss = ImGui::CalcTextSize(st);
-		dl->AddText(ImVec2(q.x - 66 - ss.x, p.y + (h - ss.y) * .5f), g_world ? GOLD : GREY, st);
-		ImGui::SetCursorScreenPos(ImVec2(q.x - 60, p.y + (h - 24) * .5f));
+		dl->AddText(ImVec2(q.x - 70 - ss.x, p.y + (h - ss.y) * .5f), g_world ? CREAM : SUB, st);
+		ImGui::SetCursorScreenPos(ImVec2(q.x - 62, p.y + (h - 24) * .5f));
 		if (toggle("##world", &g_world)) { ch = true; togged = true; }
-		ImGui::SetCursorScreenPos(ImVec2(p.x, q.y + 6));
+		ImGui::SetCursorScreenPos(ImVec2(p.x, q.y + 8));
 		ImGui::Dummy(ImVec2(w, 0));
 	}
 
@@ -1890,9 +1994,31 @@ bool draw_world()
 	for (auto &b : g_builtin) if (b.second > 0 && b.second < KIND_N) ++g_kindCnt[b.second];
 
 	ImGui::Spacing();
-	if (ImGui::BeginTabBar("##zt", ImGuiTabBarFlags_FittingPolicyScroll)) {
+	// ===== เมนูด้านซ้าย (4.20.86 แทนแท็บด้านบน) =====
+	static int tab = 0;
+	{
+		static const char *const NAV[] = { "ชุดสำเร็จ", "ถนน", "ต้นไม้", "ท้องฟ้า", "เมือง", "จดรูป" };
+		ImDrawList *dl = ImGui::GetWindowDrawList();
+		ImGui::BeginGroup();
+		for (int i = 0; i < 6; ++i) {
+			ImGui::PushID(900 + i);
+			const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + 112, p.y + 34);
+			if (ImGui::InvisibleButton("##nav", ImVec2(112, 34))) tab = i;
+			const bool on = tab == i, hov = ImGui::IsItemHovered();
+			if (on) { dl->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(q.x + 2, q.y + 2), alpha(SUN1, 50), 12.f); grad_round(dl, p, q, SUN1, SUN2, 10.f); }
+			else dl->AddRectFilled(p, q, hov ? IM_COL32(255, 255, 255, 24) : IM_COL32(255, 255, 255, 10), 10.f);
+			const float fh = ImGui::GetFontSize();
+			dl->AddCircleFilled(ImVec2(p.x + 14, p.y + 17), 3.5f, on ? INK : alpha(SUN2, hov ? 255 : 170), 12);
+			dl->AddText(ImVec2(p.x + 26, p.y + (34 - fh) * .5f), on ? INK : hov ? CREAM : SUB, NAV[i]);
+			ImGui::PopID();
+		}
+		ImGui::EndGroup();
+	}
+	ImGui::SameLine(0, 12);
+	ImGui::BeginGroup();
+	{
 		// ----- ชุดสำเร็จ -----
-		if (ImGui::BeginTabItem("ชุดสำเร็จ")) {
+		if (tab == 0) {
 			tab_hint("กดปุ่มเดียวเปลี่ยนหลายหมวดพร้อมกัน แล้วค่อยปรับทีละหมวดในแท็บอื่นได้");
 			const float bw = 104.f;
 			const int per = std::max(1, int((ImGui::GetContentRegionAvail().x - PAD * 2 + 8) / (bw + 8)));
@@ -1951,45 +2077,41 @@ bool draw_world()
 				ImGui::PopID();
 			}
 			card_end();
-			ImGui::EndTabItem();
 		}
 		// ----- ถนน -----
-		if (ImGui::BeginTabItem("ถนน")) {
+		if (tab == 1) {
 			tab_hint("ตัวเสริมหาถนนทั้งเมืองให้เอง ไม่ต้องจด");
 			card_begin("ถนน", GOLD, g_style[1] > 0 ? KSTY[1].s[g_style[1]].name : "ต้นฉบับเกม", g_style[1] > 0 ? GOLD : GREY);
-			ch |= style_row("แบบ", 1);
+			ch |= style_tiles(1);
 			dark_row(g_roadDark);
 			pct_row("เปียกเงา", "##wet", g_wet, 0, 1, "ปิด", "ถนนเข้ม สีลึก เงาสะท้อนแสงไฟเหมือนมีน้ำบาง ๆ ทั่วทั้งถนน (ไม่มีแอ่ง) · ใช้กับแบบถนนไหนก็ได้");
 			card_end();
 			card_begin("ทางเดิน", IM_COL32(220, 200, 160, 255), g_style[2] > 0 ? KSTY[2].s[g_style[2]].name : "ต้นฉบับเกม", g_style[2] > 0 ? GOLD : GREY);
-			ch |= style_row("แบบ", 2);
+			ch |= style_tiles(2);
 			dark_row(g_walkDark);
 			card_end();
 			card_begin("ภาพคม HD", CYAN, g_hd > 0 ? "เปิด" : "ปิด", g_hd > 0 ? CYAN : GREY);
 			pct_row("ความคม", "##hd", g_hd, 0, 1, "ปิด", "ลายถนน ทางเดิน ใบไม้ หญ้า กำแพง เปลือกไม้ คมขึ้น (ทำจากลายเดิมของเกม) · กำแพงกับเปลือกไม้ต้องจดรูปก่อน");
 			card_end();
-			ImGui::EndTabItem();
 		}
 		// ----- ต้นไม้ -----
-		if (ImGui::BeginTabItem("ต้นไม้")) {
+		if (tab == 2) {
 			tab_hint("ใบไม้กับหญ้าหาให้เองทั้งเมือง · กดวงกลมสีเลือกสีสำเร็จ หรือวงรุ้งหมุนเลือกสีเอง");
 			ch |= kind_card("ใบไม้", 3, GREEN, true);
 			ch |= kind_card("หญ้า", 4, IM_COL32(140, 220, 90, 255), true);
 			ch |= kind_card("เปลือกไม้", 5, IM_COL32(190, 140, 90, 255), true);
-			ImGui::EndTabItem();
 		}
 		// ----- ท้องฟ้า -----
-		if (ImGui::BeginTabItem("ท้องฟ้า")) {
+		if (tab == 3) {
 			tab_hint("เปลี่ยนรูปท้องฟ้าของเกมเอง · ต้องจดรูปก่อน (แท็บ จดรูป) · ออโรร่าอยู่ในแบบของดาวกลางคืน");
 			ch |= kind_card("เมฆ", 10, SKY, false);
 			ch |= kind_card("ดาวกลางคืน", 11, PURPLE, false);
 			ch |= kind_card("ดวงจันทร์", 12, IM_COL32(240, 230, 190, 255), true);
 			ch |= kind_card("แสงดวงอาทิตย์", 17, AMBER, true);
 			ch |= kind_card("สายฟ้า", 14, CYAN, true);
-			ImGui::EndTabItem();
 		}
 		// ----- เมือง -----
-		if (ImGui::BeginTabItem("เมือง")) {
+		if (tab == 4) {
 			tab_hint("ต้องจดรูปก่อน (แท็บ จดรูป) · ไฟต่าง ๆ จดตอนกลางคืน");
 			ch |= kind_card("น้ำ", 15, IM_COL32(60, 170, 255, 255), true);
 			ch |= kind_card("ไฟถนน / โคมไฟ", 16, AMBER, true);
@@ -1998,10 +2120,9 @@ bool draw_world()
 			ch |= kind_card("ป้ายถนน", 21, GREEN, true);
 			ch |= kind_card("เลือด", 20, RED, true);
 			if (g_kindCnt[7] > 0) ch |= kind_card(KINDS_TH[7], 7, GREY, true); // ที่จดเองในหน้าขั้นสูง
-			ImGui::EndTabItem();
 		}
 		// ----- จดรูป / ขั้นสูง -----
-		if (ImGui::BeginTabItem("จดรูป")) {
+		if (tab == 5) {
 			tools = true;
 			card_begin("หาให้อัตโนมัติ", GREEN);
 			if (ImGui::Checkbox("ถนนทั้งเมือง", &g_autoRoad)) { reshade::set_config_value(nullptr, "ZAN", "AutoRoad", g_autoRoad ? "1" : "0"); ch = true; }
@@ -2037,9 +2158,8 @@ bool draw_world()
 				}
 			} else ImGui::TextColored(v4(GREEN), "เปิดส่วนจดรูปแล้ว อยู่ด้านล่าง");
 			card_end();
-			ImGui::EndTabItem();
 		}
-		ImGui::EndTabBar();
+		ImGui::EndGroup();
 	}
 	ImGui::PopStyleColor(N_COLORS);
 	ImGui::PopStyleVar(N_VARS);
@@ -2458,6 +2578,12 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
 		{ size_t nr = 0; for (auto &b : g_builtin) if (b.second == 1) ++nr; g_exact = nr >= 30; } // 4.20.71 นับเฉพาะรูปถนน (รายชื่อมีหมวดอื่นด้วย) · ถนนมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Exact", v, &n)) g_exact = v[0] == '1'; }
+		// 4.20.86 สีหน้า Zan ตามธีมของโปรแกรม (โปรแกรมเขียน UiA/UiB = rrggbb ตอนเกมปิด) · ไม่มี = พระอาทิตย์ตก
+		for (int i = 0; i < 2; ++i) {
+			char v[16] = {}; size_t n = sizeof(v); unsigned int c = 0;
+			if (reshade::get_config_value(nullptr, "ZAN", i ? "UiB" : "UiA", v, &n) && strlen(v) == 6 && sscanf_s(v, "%6x", &c) == 1)
+				(i ? zui::SUN2 : zui::SUN1) = IM_COL32((c >> 16) & 255, (c >> 8) & 255, c & 255, 255);
+		}
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Advanced", v, &n)) g_adv = v[0] == '1'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }

@@ -89,6 +89,32 @@ func (a *app) zanAddonCfg(dir, opt string) reshadeState {
 	return st
 }
 
+// zanUiTheme: "rrggbb,rrggbb" → ReShade.ini [ZAN] UiA/UiB (สีหน้า Zan ในเกมตามธีมของโปรแกรม) · 4.20.86
+// เขียนเฉพาะตอนเกมปิดและติดตั้ง ReShade แล้ว (ไม่ใช่ = ข้ามเงียบ ๆ) · ไม่ต้องเป็นพรีเมียม (แค่สีหน้าเมนู)
+var zanUiColRx = regexp.MustCompile(`^[0-9a-f]{6}$`)
+
+func (a *app) zanUiTheme(dir, val string) reshadeState {
+	c1, c2, ok := strings.Cut(strings.ToLower(val), ",")
+	if !ok || !zanUiColRx.MatchString(c1) || !zanUiColRx.MatchString(c2) {
+		return reshadeState{Msg: "สีไม่ถูกต้อง"}
+	}
+	if dir == "" || fivemRunningAny() {
+		return reshadeState{Msg: "skip"}
+	}
+	_, plugins, _ := reshadePaths(dir)
+	ini := filepath.Join(plugins, "ReShade.ini")
+	if !fileExists(ini) {
+		return reshadeState{Msg: "skip"}
+	}
+	if u8IniGet(ini, "ZAN", "UiA") != c1 {
+		u8IniSet(ini, "ZAN", "UiA", c1)
+	}
+	if u8IniGet(ini, "ZAN", "UiB") != c2 {
+		u8IniSet(ini, "ZAN", "UiB", c2)
+	}
+	return reshadeState{OK: true, Msg: "uitheme"}
+}
+
 // zanAddonRefresh: โปรแกรมอัปเดตแล้วตัวเสริมเปลี่ยน → เขียนตัวใหม่ทับ (เฉพาะตอนเกมปิด)
 func zanAddonRefresh(plugins string) {
 	f := zanAddonPath(plugins)
