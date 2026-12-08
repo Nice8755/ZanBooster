@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.95",
-    "sha256": "fede19e0619f74549efe628d3d8daa4480f0ffa72a2a2dc831981131467db40e",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/915d38e5ac70ea809d2e31d1d98f6c2891891912/ZanBooster.exe",
-    "notes": "กรอบจดรูปหาท้องฟ้าเต็มจอเจอ"
+    "version": "4.20.97",
+    "sha256": "c425596ff6cc9e7a1acb90ad12c6b04b291292d7b808554792df24f418c89c5e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/dcb2f6010b09d7ebf1d63c338a840e253ae34bc9/ZanBooster.exe",
+    "notes": "ถนนดำสนิท + หลอดสีถนน · เส้นถนนขาวจั๊ว + หลอดสีเส้น · รายการที่ทีมงานจด"
   },
   "vip": {
     "version": "4.20.89",
