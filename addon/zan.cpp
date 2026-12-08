@@ -1063,6 +1063,13 @@ std::unordered_set<uint64_t> g_pkSeen;            // รูปที่เกม
 resource g_pinkRes[2][3] = {};                    // [สี] 2D, cube, 3D · สี 0 ชมพู 1 เขียว (4.20.90 สลับสองสีแล้วเทียบกัน เห็นชัดแม้กลางคืน)
 resource_view g_pinkView[2][5] = {};              // ตาม slot: 0 2D · 1 2D array · 2 cube · 3 cube array · 4 3D
 std::atomic<int> g_pkColor{ 0 };
+// 4.20.96 ภาพเจ้าของ: หาเสร็จแล้วรูปยังค้างเป็นสีเขียว = เกมจำว่าผูกรูปไว้แล้ว ไม่ผูกซ้ำ (ข้ามการผูกที่ไม่เปลี่ยน)
+// → จำช่องที่สลับเป็นชมพู/เขียว (รายการคำสั่ง ช่อง รูปเดิม) แล้วผูกรูปเดิมคืนเองตอนเกมวาดครั้งถัดไปในรายการคำสั่งนั้น
+struct pk_rec { command_list *cmd; shader_stage st; uint64_t layout; uint32_t param, binding, aoff; resource_view orig; };
+std::mutex g_pkRecMtx;
+std::vector<pk_rec> g_pkRec;
+std::atomic<bool> g_pkRecOn{ false }, g_pkRestore{ false };
+uint64_t g_pkRestoreAt = 0;
 
 int pk_slot(resource_view_type t)
 {
@@ -1090,7 +1097,7 @@ int pk_slot(device *dev, resource res, const resource_view_desc &desc)
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0 && !g_pkRecOn.load(std::memory_order_relaxed)) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	thread_local std::vector<resource_view> tmp;
@@ -1142,6 +1149,8 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			tmp[i] = it->second.v;
 		}
 	}
+	thread_local std::vector<char> pkSw; // 4.20.96 ช่องที่สลับเป็นชมพู/เขียวในการผูกครั้งนี้
+	pkSw.assign(u.count, 0);
 	if (const int pk = g_pkOn.load(std::memory_order_relaxed)) { // 4.20.89 กรอบจดรูป
 		std::shared_lock<std::shared_mutex> lp(g_pkMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
@@ -1154,7 +1163,21 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			if (pv.handle == 0) continue;
 			if (!any) { tmp.assign(v, v + u.count); any = true; }
 			tmp[i] = pv;
+			pkSw[i] = 1;
+			g_pkRecOn = true;
 			g_pkBinds.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+	if (g_pkRecOn.load(std::memory_order_relaxed)) { // 4.20.96 จำช่องที่สลับ / ลืมช่องที่เกมผูกรูปอื่นแล้ว
+		std::lock_guard<std::mutex> lr(g_pkRecMtx);
+		for (uint32_t i = 0; i < u.count; ++i) {
+			const uint32_t b = u.binding + i;
+			size_t j = 0;
+			for (; j < g_pkRec.size(); ++j) { const pk_rec &r = g_pkRec[j]; if (r.cmd == cmd && r.st == stages && r.layout == layout.handle && r.param == param && r.binding == b) break; }
+			if (pkSw[i]) {
+				if (j < g_pkRec.size()) g_pkRec[j].orig = v[i];
+				else if (g_pkRec.size() < 4096) g_pkRec.push_back(pk_rec{ cmd, stages, layout.handle, param, b, u.array_offset, v[i] });
+			} else if (j < g_pkRec.size()) { g_pkRec[j] = g_pkRec.back(); g_pkRec.pop_back(); }
 		}
 	}
 	bool known = true, strong = true;
@@ -1260,9 +1283,33 @@ format g_pkStageF = format::unknown;
 
 void pk_flash(std::unordered_set<uint64_t> s)
 {
-	std::unique_lock<std::shared_mutex> lp(g_pkMtx);
-	g_pkFlash = std::move(s);
+	{
+		std::unique_lock<std::shared_mutex> lp(g_pkMtx);
+		g_pkFlash = std::move(s);
+	}
+	if (g_pkRecOn.load()) { g_pkRestoreAt = GetTickCount64(); g_pkRestore = true; }
 }
+
+// ตอนเกมวาด: ช่องที่ยังเป็นรูปชมพู/เขียว แต่รูปนั้นไม่ต้องสลับแล้ว → ผูกรูปเดิมคืน
+void pk_restore(command_list *cmd)
+{
+	if (!g_pkRestore.load(std::memory_order_relaxed) || t_self) return;
+	std::lock_guard<std::mutex> lr(g_pkRecMtx);
+	std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+	for (size_t i = 0; i < g_pkRec.size();) {
+		pk_rec &r = g_pkRec[i];
+		if (r.cmd != cmd) { ++i; continue; }
+		auto it = g_pkView.find(r.orig.handle);
+		if (it != g_pkView.end() && g_pkFlash.count(it->second.res)) { ++i; continue; } // ยังต้องสลับอยู่
+		descriptor_table_update n = {};
+		n.binding = r.binding; n.array_offset = r.aoff; n.count = 1; n.type = descriptor_type::texture_shader_resource_view; n.descriptors = &r.orig;
+		{ self_scope self; cmd->push_descriptors(r.st, pipeline_layout{ r.layout }, r.param, n); }
+		g_pkRec[i] = g_pkRec.back(); g_pkRec.pop_back();
+	}
+	if (g_pkRec.empty()) { g_pkRestore = false; if (g_pkOn.load() == 0) g_pkRecOn = false; }
+}
+bool on_draw(command_list *cmd, uint32_t, uint32_t, uint32_t, uint32_t) { pk_restore(cmd); return false; }
+bool on_draw_indexed(command_list *cmd, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) { pk_restore(cmd); return false; }
 void pk_fail(const char *m)
 {
 	pk_flash({});
@@ -1510,6 +1557,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 		}
 	}
 	pk_tick(queue, sc);
+	if (g_pkRestore.load() && g_pkOn.load() == 0 && GetTickCount64() - g_pkRestoreAt > 5000) { std::lock_guard<std::mutex> lr(g_pkRecMtx); g_pkRec.clear(); g_pkRestore = false; g_pkRecOn = false; } // รายการคำสั่งที่ไม่วาดอีกแล้ว ไม่ต้องรอ
 	auto_mark_tick();
 	diag_tick();
 	collect_save();
@@ -3141,6 +3189,8 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);
 		reshade::register_event<reshade::addon_event::present>(on_present);
 		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
+		reshade::register_event<reshade::addon_event::draw>(on_draw); // 4.20.96 คืนรูปเดิมหลังกรอบจดรูป
+		reshade::register_event<reshade::addon_event::draw_indexed>(on_draw_indexed);
 		reshade::register_event<reshade::addon_event::bind_pipeline>(on_bind_pipeline);
 		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_rts);
 		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
