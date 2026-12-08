@@ -135,10 +135,15 @@ func (a *app) zanDiag(dir string) zanDiagResult {
 		}
 	}
 	marks := 0
+	var markLines []string // 4.20.88 รายการรูปที่จด (รหัสรูป=ชนิด) ไว้ทำรายชื่อในตัว ไม่มีข้อมูลเครื่อง
 	if b, err := os.ReadFile(filepath.Join(plugins, "Zan_Tex.ini")); err == nil {
 		for _, l := range strings.Split(string(b), "\n") {
-			if k, _, ok := strings.Cut(strings.TrimSpace(l), "="); ok && len(k) == 16 {
+			l = strings.TrimSpace(l)
+			if k, _, ok := strings.Cut(l, "="); ok && len(k) == 16 {
 				marks++
+				if len(markLines) < 3000 {
+					markLines = append(markLines, trimRunes(l, 120))
+				}
 			}
 		}
 	}
@@ -165,6 +170,7 @@ func (a *app) zanDiag(dir string) zanDiagResult {
 	fmt.Fprintf(&t, "\n== CitizenFX.ini [Game] ==\n%s\n", iniSection(cfx, "Game"))
 	fmt.Fprintf(&t, "\n== Zan_Log.txt ==\n%s\n", zlog)
 	fmt.Fprintf(&t, "\n== ReShade.log (บรรทัดสำคัญ) ==\n%s\n", zanLogLines(filepath.Join(plugins, "ReShade.log"), 220))
+	fmt.Fprintf(&t, "\n== Zan_Tex.ini ==\n%s\n", strings.Join(markLines, "\n"))
 	text := userPathRx.ReplaceAllString(t.String(), "${1}…")
 
 	payload := map[string]any{
