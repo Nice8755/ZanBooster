@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.87",
-    "sha256": "99f0327258324ec6554a297aaa67f3ce1e6ed6b60fbf00d91c5ba50e74dbb601",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/0ea9cf62f03ba5800682f8b4deecfb7b6a8c697c/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: แก้หน้าต่างในเกมที่เป็นพื้นขาว · เลือกแบบในโปรแกรมจากช่องสีตัวอย่าง · ไฟล์เก็บรูปมีรูปใหญ่ขึ้น"
+    "version": "4.20.88",
+    "sha256": "1a7de4270735eac595a46e3c77e0f2228c66be7dec5e2c333c1526ae32123788",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/bd6583195f4aa744c595f421dc73221b514c764b/ZanBooster.exe",
+    "notes": "ส่งข้อมูลตัวเสริมพร้อมรายการรูปที่จด · หน้าต่างตัวเสริมในเกมแก้พื้นขาว"
   },
   "vip": {
     "version": "4.20.86",
