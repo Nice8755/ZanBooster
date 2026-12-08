@@ -1234,13 +1234,15 @@ void diag_tick()
 }
 
 // ===== 4.20.89 กรอบจดรูป: อ่านภาพจอ + ขั้นตอนหา (เรียกตอนถือ g_mtx) =====
-struct pk_img { std::vector<int16_t> p; uint32_t w = 0, h = 0; }; // ครึ่งความละเอียด · ค่า = ความชมพู (r+b)/2 - g
+struct pk_img { std::vector<int16_t> p; std::vector<uint8_t> l; uint32_t w = 0, h = 0; }; // ครึ่งความละเอียด · p = ความชมพู (r+b)/2 - g · l = ความสว่าง
 struct pk_hit { uint64_t res, hash; float in, out; };
 struct pk_state {
 	int phase = 0; // 0 ปิด · 1 รอจำรูปที่เกมวาด · 2 กำลังหา · 3 ทำเส้นล้อม · 4 เจอแล้ว รอเลือก · 5 กรอบเปิดอยู่
 	int wait = 0, tests = 0, sel = 0;
 	float box[4] = { .36f, .32f, .64f, .68f }; // ซ้าย บน ขวา ล่าง (0-1 ของจอ)
 	pk_img base;
+	std::vector<uint8_t> noisy; // 4.20.90 จุดที่ขยับเองระหว่าง 2 เฟรม (ไม่ได้สลับอะไร) ไม่นับ
+	bool base2 = false;
 	std::vector<std::pair<float, std::vector<uint64_t>>> queue;
 	std::vector<uint64_t> cur;
 	std::vector<pk_hit> hits;
@@ -1317,6 +1319,7 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 	if (!dev->map_texture_region(g_pkStage, 0, nullptr, map_access::read_only, &m) || m.data == nullptr) return false;
 	out.w = d.texture.width / 2; out.h = d.texture.height / 2;
 	out.p.assign(size_t(out.w) * out.h, 0);
+	out.l.assign(size_t(out.w) * out.h, 0);
 	for (uint32_t y = 0; y < out.h; ++y) {
 		const uint32_t *row = reinterpret_cast<const uint32_t *>(static_cast<const uint8_t *>(m.data) + size_t(y * 2) * m.row_pitch);
 		int16_t *o = &out.p[size_t(y) * out.w];
@@ -1325,14 +1328,22 @@ bool pk_grab(command_queue *q, swapchain *sc, pk_img &out)
 			int r, g, b;
 			if (kind == 2) { r = int(c & 1023) >> 2; g = int((c >> 10) & 1023) >> 2; b = int((c >> 20) & 1023) >> 2; }
 			else { r = int(c & 255); g = int((c >> 8) & 255); b = int((c >> 16) & 255); if (kind == 1) std::swap(r, b); }
-			o[x] = int16_t((r + b) / 2 - g);
+				o[x] = int16_t((r + b) / 2 - g);
+			out.l[size_t(y) * out.w + x] = uint8_t((r + g + b) / 3);
+			}
 		}
-	}
 	dev->unmap_texture_region(g_pkStage, 0);
 	return true;
 }
 
-inline bool pk_px(int base, int now) { return now - base > 40 && now > 30; } // จุดนี้กลายเป็นชมพู
+// จุดนี้เปลี่ยนเพราะรูปที่สลับ: กลายเป็นชมพู หรือ (4.20.90) สว่าง/มืดลงชัด ๆ
+// เมฆ/ท้องฟ้า: รูปของเกมเป็นแค่ความหนาเมฆ สลับเป็นชมพูแล้วเมฆขาวขึ้นหรือหายไป ไม่เป็นชมพู · จุดที่ขยับเอง (noisy) ไม่นับ
+inline bool pk_px(const pk_img &b, const pk_img &img, size_t i)
+{
+	if (i < g_pk.noisy.size() && g_pk.noisy[i]) return false;
+	if (img.p[i] - b.p[i] > 40 && img.p[i] > 30) return true;
+	return i < img.l.size() && i < b.l.size() && std::abs(int(img.l[i]) - int(b.l[i])) > 45;
+}
 // นับจุดที่เป็นชมพูในกรอบ / นอกกรอบ (สุ่มทุก 2 จุด) → สัดส่วน 0-1
 bool pk_count(const pk_img &img, float &in, float &out)
 {
@@ -1345,7 +1356,7 @@ bool pk_count(const pk_img &img, float &in, float &out)
 		for (uint32_t x = 0; x < img.w; x += 2) {
 			const size_t i = size_t(y) * img.w + x;
 			const bool inside = int(x) >= x0 && int(x) < x1 && int(y) >= y0 && int(y) < y1;
-			const bool h = pk_px(b.p[i], img.p[i]);
+			const bool h = pk_px(b, img, i);
 			if (inside) g_pk.maxd = std::max(g_pk.maxd, img.p[i] - b.p[i]);
 			if (inside) { ++ni; hi += h; } else { ++no; ho += h; }
 		}
@@ -1375,7 +1386,7 @@ void pk_next()
 	g_pk.cur = std::move(g_pk.queue[bi].second);
 	g_pk.queue.erase(g_pk.queue.begin() + bi);
 	pk_flash(std::unordered_set<uint64_t>(g_pk.cur.begin(), g_pk.cur.end()));
-	g_pk.wait = 1; // เฟรมหน้าเกมวาดเป็นชมพู · อ่านจอเฟรมถัดไป (เผื่อภาพเบลอข้ามเฟรม)
+	g_pk.wait = 2; // เฟรมหน้าเกมวาดเป็นชมพู · อ่านจออีก 2 เฟรม (4.20.90 เมฆบางเกมวาดใหม่ทุก 2 เฟรม)
 }
 
 void pk_start()
@@ -1383,6 +1394,7 @@ void pk_start()
 	pk_flash({});
 	{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
 	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0;
+	g_pk.noisy.clear(); g_pk.base2 = false;
 	g_pk.phase = 1; g_pk.wait = 2;
 	g_pkOn = 2;
 }
@@ -1394,7 +1406,29 @@ void pk_tick(command_queue *q, swapchain *sc)
 	if (!pink_make(sc->get_device())) { pk_fail("เครื่องนี้ใช้กรอบจดรูปไม่ได้"); return; }
 	pk_img img;
 	if (!pk_grab(q, sc, img)) { pk_fail("เครื่องนี้ใช้กรอบจดรูปไม่ได้ (อ่านภาพจอไม่ได้)"); return; }
+	if (g_pk.phase == 1 && !g_pk.base2) { // 4.20.90 เฟรมแรก: จำไว้ แล้วดูเฟรมถัดไปว่าจุดไหนขยับเอง
+		g_pk.base = std::move(img);
+		g_pk.base2 = true;
+		g_pk.wait = 1;
+		return;
+	}
 	if (g_pk.phase == 1) {
+		{
+			const pk_img &a = g_pk.base;
+			if (a.w != img.w || a.h != img.h) { pk_fail("ขนาดจอเปลี่ยนระหว่างหา ลองใหม่"); return; }
+			const size_t n = img.p.size();
+			std::vector<uint8_t> nz(n, 0);
+			for (size_t i = 0; i < n; ++i) nz[i] = std::abs(img.p[i] - a.p[i]) > 20 || std::abs(int(img.l[i]) - int(a.l[i])) > 20;
+			g_pk.noisy.assign(n, 0); // ขยาย 1 จุดรอบ ๆ (ขอบที่สั่นนิด ๆ)
+			for (uint32_t y = 0; y < img.h; ++y)
+				for (uint32_t x = 0; x < img.w; ++x) {
+					if (!nz[size_t(y) * img.w + x]) continue;
+					for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
+						const int xx = int(x) + dx, yy = int(y) + dy;
+						if (xx >= 0 && yy >= 0 && xx < int(img.w) && yy < int(img.h)) g_pk.noisy[size_t(yy) * img.w + xx] = 1;
+					}
+				}
+		}
 		g_pk.base = std::move(img);
 		std::vector<uint64_t> cand;
 		{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); cand.assign(g_pkSeen.begin(), g_pkSeen.end()); g_pkSeen.clear(); }
@@ -1433,7 +1467,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 	for (uint32_t y = 0; y < img.h; ++y)
 		for (uint32_t x = 0; x < img.w; ++x) {
 			const size_t i = size_t(y) * img.w + x;
-			if (pk_px(b.p[i], img.p[i])) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
+			if (pk_px(b, img, i)) ++cnt[size_t(y / 8) * g_pk.mw + x / 8];
 		}
 	for (size_t i = 0; i < cnt.size(); ++i) g_pk.mask[i] = cnt[i] >= 6;
 	g_pk.hits[g_pk.sel].in = in; g_pk.hits[g_pk.sel].out = out;
