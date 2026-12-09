@@ -242,7 +242,7 @@ const style_set LINE[] = {
 	{ "แดง",                   { 1, 1.f, .14f, .12f, 2, 0, 0 } },
 	{ "ม่วง",                  { 1, .65f, .28f, 1.f, 2, 0, 0 } },
 	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 }, 0, true },
-	{ "ขาวจั๊ว",                { 0, 1.f, 1.f, 1.f, 2, 0, -.55f } }, // 4.20.96 เจ้าของ: เส้น/ทางม้าลาย/ลูกศร ขาวสว่างสุด
+	{ "ขาวจั๊ว",                { 0, 1.f, 1.f, 1.f, 2, 0, -.25f } }, // 4.20.96 เจ้าของ: เส้น/ทางม้าลาย/ลูกศร ขาวสว่างสุด
 };
 constexpr int LINE_CUSTOM = 8;
 // 4.20.63 ท้องฟ้า: ลายของ Zan สร้างจากสูตร (zan_sky.hpp) ทำในเธรดเบื้องหลังเหมือนลายถนน
@@ -422,7 +422,7 @@ look look_of(int k)
 	look l = KSTY[k].s[g_style[k]].l;
 	if (k == 1) l.wet = g_wet; else if (k == 22) l.gloss = g_wet; // 4.20.68 ถนนเปียก ใช้ได้กับทุกแบบ (รวมต้นฉบับเกม)
 	if (k == 1 && g_style[k] == ROAD_CLEAN) { float c[3]; road_rgb(c); l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; return l; } // 4.20.97 สีพื้นของลายดำสนิท (ใช้ตอนทำลาย)
-	if ((k == 8 || k == 9) && g_style[k] == LINE_WHITE) { float c[3]; line_rgb(c); l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; l.sat = 1; l.dark = -.55f + .40f * hue_amt(g_lineHue); return l; } // 4.20.97 ขาวจั๊ว / สีจากหลอด
+	if ((k == 8 || k == 9) && g_style[k] == LINE_WHITE) { float c[3]; line_rgb(c); l.tr = c[0]; l.tg = c[1]; l.tb = c[2]; l.sat = 1; l.dark = -.25f + .20f * hue_amt(g_lineHue); return l; } // 4.20.97 ขาวจั๊ว / สีจากหลอด · 4.21.01 สว่างน้อยลง (-.55 → -.25) รอยสึก/ขอบเดิมของเส้นยังเห็น ไม่แบนเหมือนสติกเกอร์
 	if (!is_custom(k, g_style[k])) return l;
 	if (k != 3 && k != 4) { // 4.20.67 ทุกหมวด: สีจากวงล้อ (สีดำสนิทกันหารศูนย์)
 		const float *c = g_color[k];
@@ -593,6 +593,29 @@ void fill_pink(uint8_t *data, uint32_t row_pitch, uint32_t w, uint32_t h, tkind 
 	}
 }
 
+// 4.21.01 ถนนดำสนิทแบบสมจริง: ย้อมรูปเดิมของเกม ไม่วาดแผ่นใหม่ทับ → รอยแตก รอยปะ รอยล้อ เม็ดหิน ยังอยู่ครบ แค่สีเข้มขึ้น
+// ความสว่างแต่ละจุดเทียบกับค่าเฉลี่ยของรูป (ทุกรูปถนนออกมาโทนเดียวกันทั้งเมือง) · คราบเข้ม/ด่างลดลงนิดให้ดูสะอาด
+// จุดที่สว่างกว่าพื้นมาก (สีตีเส้นที่อยู่ในรูปถนนเอง) คงเป็นสีขาวไว้
+void keep_tint(uint32_t W, uint32_t H, std::vector<float> &px, const float base[3], float amt)
+{
+	double sum = 0;
+	const size_t n = size_t(W) * H;
+	for (size_t i = 0; i < n; ++i) sum += .299f * px[i * 4] + .587f * px[i * 4 + 1] + .114f * px[i * 4 + 2];
+	const float mL = std::max(.02f, float(sum / std::max<size_t>(1, n)));
+	for (size_t i = 0; i < n; ++i) {
+		float *p = &px[i * 4];
+		const float L = .299f * p[0] + .587f * p[1] + .114f * p[2];
+		float rel = L / mL;
+		const float paint = std::min(1.f, std::max(0.f, (rel - 2.f) / 1.2f)); // สีตีเส้นในรูปถนน
+		rel = std::min(2.5f, 1 + (rel - 1) * .85f);
+		for (int c = 0; c < 3; ++c) {
+			const float road = base[c] * rel, white = std::min(1.f, L * 1.15f);
+			const float o = road + (white - road) * paint;
+			p[c] += (o - p[c]) * amt;
+		}
+	}
+}
+
 // ทำข้อมูลรูปใหม่ทุกชั้น: k = 0 → สำเนารูปเดิม · k < 0 → ชมพูทั้งรูป · อื่น ๆ → รูปที่แต่งแล้ว
 void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector<std::vector<uint8_t>> &out)
 {
@@ -614,16 +637,19 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 	const int surf = q.surf;
 	const zroad::surf *zs = surf > 0 && surf <= zroad::SURF_N ? &zroad::SURFS[surf - 1] : surf > 100 && surf - 100 <= zroad::WALK_N ? &zroad::WALKS[surf - 101] : nullptr;
 	zroad::surf clean;
-	if (surf == 8) { clean = zroad::SURFS[7]; clean.base[0] = q.l.tr; clean.base[1] = q.l.tg; clean.base[2] = q.l.tb; zs = &clean; } // 4.20.97 สีจากหลอดสีถนน
+	const bool keep = surf == 8; // 4.21.01 ดำสนิท = ย้อมรูปเดิม (keep_tint) ไม่ใช้ลายของ Zan · สีจากหลอดสีถนน (q.l.tr/tg/tb)
+	if (keep) zs = nullptr;
+	(void)clean;
 	const uint32_t W = d.texture.width, H = d.texture.height;
-	if (zs != nullptr || surf > 200 || q.hd > 0) { // พื้นผิวของ Zan / 4.20.63 เมฆ ดาว / 4.20.67 ภาพคม HD: ทำจากชั้นเต็ม แล้วบีบลงทุกชั้น
+	if (keep || zs != nullptr || surf > 200 || q.hd > 0) { // พื้นผิวของ Zan / 4.20.63 เมฆ ดาว / 4.20.67 ภาพคม HD: ทำจากชั้นเต็ม แล้วบีบลงทุกชั้น
 		const zroad::fmt zf = t == tkind::bc1 ? zroad::fmt::bc1 : t == tkind::bc23 ? zroad::fmt::bc23 : t == tkind::rgba ? zroad::fmt::rgba : zroad::fmt::bgra;
 		std::vector<float> px;
 		for (uint32_t a = 0; a < s.layers; ++a) {
 			const size_t base = size_t(a) * s.levels;
 			if (s.p[base] == nullptr) continue;
 			zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
-			if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			if (keep) { const float b3[3] = { q.l.tr, q.l.tg, q.l.tb }; keep_tint(W, H, px, b3, q.amt); }
+			else if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf > 200 && surf < 300) zsky::clouds(W, H, px, surf - 200, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf == 304) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t);
 			else if (surf == 401) zfx::snow(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
@@ -1279,7 +1305,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.00 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.01 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);

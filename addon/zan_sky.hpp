@@ -91,14 +91,14 @@ inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, ui
 			for (int i = 0; i < 2; ++i) {
 				const float v0 = .52f + .10f * std::sin(TAU * u + ph + i * 2.1f + TAU * t) + .04f * std::sin(TAU * 3 * u + ph * 2 + i - TAU * 2 * t) - .07f * i;
 				const float dy = v - v0;
-				const float band = dy > 0 ? std::exp(-dy * dy * 1400.f) : std::exp(dy * 7.f); // ขอบล่างคม ม่านจางขึ้นด้านบน
+				const float band = dy > 0 ? std::exp(-dy * dy * 500.f) : std::exp(dy * 5.f); // ขอบล่างคม ม่านจางขึ้นด้านบน
 				const float r = std::pow(.5f + .5f * std::sin(TAU * (10 + 4 * i) * u + 2 * std::sin(TAU * 3 * u + ph + i + TAU * t) - TAU * 3 * t), 2.f);
 				const float n = fbm(u, v, 8, 3, seed + 31 * i);
-				const float w = band * (.55f + .45f * r) * (.6f + .4f * n) * (i ? .55f : .8f);
+				const float w = band * (.7f + .3f * r) * (.6f + .4f * n) * (i ? .5f : .75f); // 4.21.01 ริ้วนุ่มลง
 				const float top = std::min(1.f, std::max(0.f, -dy * 6.f)); // สูงขึ้น = ฟ้าอมม่วงอ่อน
 				g[0] += w * (.18f + .10f * top); g[1] += w * (.95f - .45f * top); g[2] += w * (.50f + .45f * top);
 			}
-			for (int c = 0; c < 3; ++c) { const float o = 1 - (1 - p[c]) * (1 - std::min(1.f, g[c] * .75f)); p[c] += (o - p[c]) * amt; }
+			for (int c = 0; c < 3; ++c) { const float o = 1 - (1 - p[c]) * (1 - std::min(1.f, g[c] * .38f)); p[c] += (o - p[c]) * amt; } // 4.21.01 จางลงครึ่งนึง = แสงบาง ๆ หลังดาว ไม่ใช่แผ่นสีบนฟ้า
 		}
 }
 
