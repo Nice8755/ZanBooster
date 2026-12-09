@@ -67,6 +67,7 @@ bool g_autoTree = true;                       // 4.20.43 ใบไม้/หญ�
 bool g_autoRoad = true;                       // ถนนทั้งเมือง: เปลี่ยนทุกรูปที่เดาว่าเป็นถนน ไม่ต้องจดเอง
 
 std::unordered_map<uint64_t, int> g_builtin; // 4.20.54 รายชื่อถนนที่ตรวจแล้ว (zan_roads.hpp) ติดมากับตัวเสริม
+size_t g_sharedN = 0; // 4.20.99 จำนวนรายการจากรายการถนนออนไลน์ (Zan_Shared.txt)
 bool g_exact = false; // 4.20.54 แม่นแบบม็อด: ถนน/ทางเดินเปลี่ยนเฉพาะรูปในรายชื่อ (ไม่เดาเอง) · ใบไม้/หญ้ายังหาเองเหมือนเดิม
 
 // ชนิดของรูปนี้ (เรียกตอนถือ g_mtx): จดเอง > รายชื่อ > หาเอง · 0 = ไม่แต่ง
@@ -1273,8 +1274,8 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.98 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
-	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
+	fprintf(f, "Zan 4.20.99 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
 	for (int k = 1; k < KIND_N; ++k) if (ak[k] || live[k] || g_style[k]) fprintf(f, "k%d %s style=%d found=%d loaded=%d changed=%d\n", k, KINDS[k], g_style[k], ak[k], live[k], rep[k]);
@@ -3023,6 +3024,27 @@ void marks_load()
 	fclose(f);
 }
 
+// 4.20.99 รายการถนนออนไลน์ (โปรแกรมดึงมาเขียน Zan_Shared.txt ตอนเกมปิด) = ที่ทีมงาน/ลูกค้าหลายเครื่องจดตรงกัน · ใช้แบบเดียวกับรายชื่อในตัว
+// ไม่นับในแม่นแบบม็อด (เซิร์ฟอื่นที่ยังไม่มีใครจด ถนนต้องยังหาเองได้) · รายชื่อในตัวมาก่อน
+void shared_load()
+{
+	std::wstring p = g_file.substr(0, g_file.size() - 11) + L"Zan_Shared.txt";
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, p.c_str(), L"r") != 0 || f == nullptr) return;
+	char line[128];
+	while (fgets(line, sizeof(line), f)) {
+		unsigned long long h = 0; char kind[32] = {};
+		if (sscanf_s(line, "%llx=%31s", &h, kind, unsigned(sizeof(kind))) != 2 || g_builtin.count(h)) continue;
+		if (strcmp(kind, "None") == 0) { g_builtin[h] = 0; ++g_sharedN; continue; }
+		for (int k = 1; k < KIND_N; ++k) {
+			std::string n = KINDS[k];
+			n.erase(std::remove(n.begin(), n.end(), ' '), n.end());
+			if (n == kind) { if (!car_kind(k)) { g_builtin[h] = k; ++g_sharedN; } break; }
+		}
+	}
+	fclose(f);
+}
+
 std::string marks_text()
 {
 	std::string s = "[Zan textures]\n";
@@ -3242,6 +3264,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N) g_builtin[b.h] = b.k;
 		{ size_t nr = 0; for (auto &b : g_builtin) if (b.second == 1) ++nr; g_exact = nr >= 30; } // 4.20.71 นับเฉพาะรูปถนน (รายชื่อมีหมวดอื่นด้วย) · ถนนมากพอ = ใช้แบบม็อดเป็นค่าเริ่ม
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Exact", v, &n)) g_exact = v[0] == '1'; }
+		shared_load(); // 4.20.99 หลังคิดแม่นแบบม็อด (รายการออนไลน์ไม่เปิดแม่นแบบม็อด)
 		// 4.20.86 สีหน้า Zan ตามธีมของโปรแกรม (โปรแกรมเขียน UiA/UiB = rrggbb ตอนเกมปิด) · ไม่มี = พระอาทิตย์ตก
 		for (int i = 0; i < 2; ++i) {
 			char v[16] = {}; size_t n = sizeof(v); unsigned int c = 0;
