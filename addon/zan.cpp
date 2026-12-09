@@ -1273,7 +1273,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.97 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.20.98 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size());
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1452,7 +1452,7 @@ void pk_mask_start()
 }
 void pk_next()
 {
-	if (g_pk.queue.empty() || g_pk.tests >= 120 || g_pk.hits.size() >= 6) {
+	if (g_pk.queue.empty() || g_pk.tests >= 200 || g_pk.hits.size() >= 6) { // 4.20.98 120 → 200
 		pk_flash({});
 		auto &h = g_pk.hits;
 		// ทั้งจอเปลี่ยน = รูปของเอฟเฟกต์ภาพ ไม่ใช่ของในเกม · 4.20.93 เดิมตัดที่ครึ่งจอ → ท้องฟ้า/เมฆ (กินพื้นที่ครึ่งจอขึ้นไป) โดนตัดทิ้งหมด หาไม่เจอ
@@ -1496,6 +1496,8 @@ void pk_tick(command_queue *q, swapchain *sc)
 		g_pk.base = std::move(img);
 		std::vector<uint64_t> cand;
 		{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); cand.assign(g_pkSeen.begin(), g_pkSeen.end()); g_pkSeen.clear(); }
+		// 4.20.98 ภาพเจ้าของ (กลางคืน): ลองครบ 120 ครั้งแต่ "ไม่มีรหัส 22" = เสียเวลาไปกับรูปเงา/แสง/จอที่เกมวาดเอง (ไม่ใช่รูปพื้นผิว จดไม่ได้) → เหลือแค่รูปที่มีรหัส
+		{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); cand.erase(std::remove_if(cand.begin(), cand.end(), [](uint64_t r) { return g_resHash.count(r) == 0; }), cand.end()); }
 		g_pkOn = 1;
 		if (cand.empty()) { pk_fail("ยังไม่เห็นเกมวาดรูปไหนเลย ลองกดหาอีกครั้ง"); return; }
 		std::sort(cand.begin(), cand.end());
