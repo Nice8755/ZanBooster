@@ -110,7 +110,8 @@ for k in (1, 22):
 for k in (1, 2):
     if diff(res['dark1'][k], res['dark0'][k]) <= 1: bad.append(f'dark: {kinds[k]} no change')
 for k in range(1, N):
-    if k not in CAR and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
+    # 4.20.97 เส้นถนน/ลูกศรล็อกเป็นขาวจั๊ว (สีจากหลอดสีเส้น ไม่ใช่วงล้อ) → ไม่ตรวจสีเลือกเอง
+    if k not in CAR and k not in (8, 9) and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
 for k in range(1, N):
     t = table.get(k, [])
     print(f'KIND {k} {kinds[k]}: {sum(1 for x in t if x[2])}/{len(t)} styles changed')
