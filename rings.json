@@ -9,9 +9,9 @@
     "notes": "ทางเดินสะอาดแบบสมจริง"
   },
   "vip": {
-    "version": "4.21.02",
-    "sha256": "019a5c746ce4909e81ec8315849902030d9a996155101e4f393c05910028d8c8",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/768bd826bf4e84b0252e8c8c7271994f20167419/ZanBooster.exe",
-    "notes": "ถนนดำสนิทสมจริงขึ้น (ใช้ผิวถนนเดิมของเกม) เส้นขาวเห็นรอยจริง ออโรร่าไหลช้า ๆ และรายชื่อถนนเพิ่มเป็น 1,209 รายการ"
+    "version": "4.21.03",
+    "sha256": "93d2f75bb27541f4a6e9ff7c4132d6ac72412de0f698d0a0c47a714795d5505a",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5c87c8d93774875c3f928f6d3a7e02ee0b944d0d/ZanBooster.exe",
+    "notes": "ทางเดินสะอาดแบบสมจริง ใช้ผิวเดิมของเกม"
   }
 }
