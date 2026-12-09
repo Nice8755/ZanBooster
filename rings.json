@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.00",
-    "sha256": "1632e49f467dddab088f818aded2cf4fcdfc85760d22b9f3df70cbb3374f8bf8",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/12265f301c78ccd4fc1ccb2b4c07185d26891b08/ZanBooster.exe",
-    "notes": "ออโรร่าบนฟ้ากลางคืนไหลช้า ๆ และเนียนขึ้น"
+    "version": "4.21.01",
+    "sha256": "fd7b619ae57d95233db403b79e95d404dc921c87dd193c7c3b93cba10f6b2408",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/892a7aabb9aeeeb82197b1ce9af5a7ff20f5ebdb/ZanBooster.exe",
+    "notes": "ถนนดำสนิทสมจริงขึ้น เส้นขาวเห็นรอยจริง ออโรร่านุ่มลง"
   },
   "vip": {
     "version": "4.20.99",
