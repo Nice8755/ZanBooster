@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.99",
-    "sha256": "cc8f18443d8a4071ebb313656bf4d3a85785f10bca9588d3467b58b2e4228271",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a42c35a09d50a79d6ba10b440891a6c8776ac7d6/ZanBooster.exe",
-    "notes": "รายการถนนออนไลน์ ถนนที่หลายคนจดตรงกันจะเปลี่ยนให้ทุกคนเอง"
+    "version": "4.21.00",
+    "sha256": "1632e49f467dddab088f818aded2cf4fcdfc85760d22b9f3df70cbb3374f8bf8",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/12265f301c78ccd4fc1ccb2b4c07185d26891b08/ZanBooster.exe",
+    "notes": "ออโรร่าบนฟ้ากลางคืนไหลช้า ๆ และเนียนขึ้น"
   },
   "vip": {
     "version": "4.20.99",
