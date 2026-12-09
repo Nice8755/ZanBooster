@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.20.98",
-    "sha256": "2bab77b5b3e63823bc77b3d959506de3a9446d224093841d0389f0e8110e4982",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/19c397acb1649092900c907c09a36456f735ce16/ZanBooster.exe",
-    "notes": "กรอบจดรูปหาเจอง่ายขึ้น"
+    "version": "4.20.99",
+    "sha256": "cc8f18443d8a4071ebb313656bf4d3a85785f10bca9588d3467b58b2e4228271",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a42c35a09d50a79d6ba10b440891a6c8776ac7d6/ZanBooster.exe",
+    "notes": "รายการถนนออนไลน์ ถนนที่หลายคนจดตรงกันจะเปลี่ยนให้ทุกคนเอง"
   },
   "vip": {
     "version": "4.20.98",
