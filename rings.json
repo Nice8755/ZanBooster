@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.01",
-    "sha256": "fd7b619ae57d95233db403b79e95d404dc921c87dd193c7c3b93cba10f6b2408",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/892a7aabb9aeeeb82197b1ce9af5a7ff20f5ebdb/ZanBooster.exe",
-    "notes": "ถนนดำสนิทสมจริงขึ้น เส้นขาวเห็นรอยจริง ออโรร่านุ่มลง"
+    "version": "4.21.02",
+    "sha256": "019a5c746ce4909e81ec8315849902030d9a996155101e4f393c05910028d8c8",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/768bd826bf4e84b0252e8c8c7271994f20167419/ZanBooster.exe",
+    "notes": "รายชื่อถนนในตัวเพิ่มเป็น 1,209 รายการ"
   },
   "vip": {
     "version": "4.20.99",
