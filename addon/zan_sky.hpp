@@ -79,7 +79,8 @@ inline void stars(uint32_t W, uint32_t H, std::vector<float> &px, int mode, floa
 
 // 4.20.64 ออโรร่าในรูปท้องฟ้ากลางคืนของเกม (อยู่บนฟ้าจริง หลังเมฆ/ตึก ไม่ใช่วาดทับจอ)
 // ม่านแสงเขียวล่าง ฟ้าบน เป็นริ้วแนวตั้ง · คลื่นตามแนวนอนใช้ความถี่เต็มรอบ รูปต่อกันไร้รอย
-inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, uint32_t seed)
+// 4.21.00 t = จังหวะ 0..1 (วนครบรอบ ต่อกันไม่สะดุด) ให้ม่านแสงไหลช้า ๆ · ริ้วน้อยลง กว้างขึ้น (เดิม 48-64 ริ้ว ยืดบนฟ้าแล้วเป็นเส้นถี่เฉียง)
+inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, uint32_t seed, float t = 0)
 {
 	const float TAU = 6.2831853f, ph = (seed % 1000) * .001f * TAU;
 	for (uint32_t y = 0; y < H; ++y)
@@ -88,12 +89,12 @@ inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, ui
 			const float u = (x + .5f) / W, v = (y + .5f) / H;
 			float g[3] = { 0, 0, 0 };
 			for (int i = 0; i < 2; ++i) {
-				const float v0 = .52f + .10f * std::sin(TAU * u + ph + i * 2.1f) + .04f * std::sin(TAU * 3 * u + ph * 2 + i) - .07f * i;
+				const float v0 = .52f + .10f * std::sin(TAU * u + ph + i * 2.1f + TAU * t) + .04f * std::sin(TAU * 3 * u + ph * 2 + i - TAU * 2 * t) - .07f * i;
 				const float dy = v - v0;
 				const float band = dy > 0 ? std::exp(-dy * dy * 1400.f) : std::exp(dy * 7.f); // ขอบล่างคม ม่านจางขึ้นด้านบน
-				const float r = std::pow(.5f + .5f * std::sin(TAU * (48 + 16 * i) * u + 3 * std::sin(TAU * 5 * u + ph + i)), 3.f);
+				const float r = std::pow(.5f + .5f * std::sin(TAU * (10 + 4 * i) * u + 2 * std::sin(TAU * 3 * u + ph + i + TAU * t) - TAU * 3 * t), 2.f);
 				const float n = fbm(u, v, 8, 3, seed + 31 * i);
-				const float w = band * (.35f + .65f * r) * (.55f + .45f * n) * (i ? .55f : .8f);
+				const float w = band * (.55f + .45f * r) * (.6f + .4f * n) * (i ? .55f : .8f);
 				const float top = std::min(1.f, std::max(0.f, -dy * 6.f)); // สูงขึ้น = ฟ้าอมม่วงอ่อน
 				g[0] += w * (.18f + .10f * top); g[1] += w * (.95f - .45f * top); g[2] += w * (.50f + .45f * top);
 			}

@@ -551,7 +551,7 @@ struct src_set { // ชี้ไปที่ข้อมูลรูปเดิ
 	std::vector<uint32_t> rp;
 };
 
-struct style_req { int k = 0; look l{}; float amt = 1, extra = 0; int surf = 0; float hd = 0; std::vector<uint16_t> lut; };
+struct style_req { int k = 0; look l{}; float amt = 1, extra = 0; int surf = 0; float hd = 0; std::vector<uint16_t> lut; float t = 0; }; // 4.21.00 t = จังหวะออโรร่า
 
 // 4.20.67 ภาพคมแบบ HD: เพิ่มรายละเอียดลายเดิม (unsharp mask 3x3 วนขอบ ลายต่อกันไม่มีรอย) · ไม่ใช่รูปใหม่ ไม่ได้ใช้ไฟล์ม็อดคนอื่น
 inline bool hd_kind(int k) { return k == 1 || k == 2 || k == 3 || k == 4 || k == 5 || k == 6; } // 4.20.68 + ใบไม้ หญ้า
@@ -625,10 +625,10 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 			zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
 			if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf > 200 && surf < 300) zsky::clouds(W, H, px, surf - 200, q.amt, uint32_t(hash) ^ (a * 977));
-			else if (surf == 304) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
+			else if (surf == 304) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t);
 			else if (surf == 401) zfx::snow(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf == 402) zfx::leaves(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
-			else if (surf > 300 && surf < 400) { zsky::stars(W, H, px, surf == 305 ? 1 : surf - 300, q.amt, uint32_t(hash) ^ (a * 977)); if (surf == 305) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977)); }
+			else if (surf > 300 && surf < 400) { zsky::stars(W, H, px, surf == 305 ? 1 : surf - 300, q.amt, uint32_t(hash) ^ (a * 977)); if (surf == 305) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t); }
 			else { // แบบสี + HD: ทำสีทีละจุด (ค่าเดียวกับ LUT) แล้วค่อยเพิ่มความคม
 				for (size_t i = 0; i < px.size(); i += 4) look_apply(q.l, q.amt, q.extra, px[i], px[i + 1], px[i + 2]);
 			}
@@ -653,6 +653,10 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 	}
 }
 
+// 4.21.00 ออโรร่าไหลช้า ๆ: แบ่งรอบเป็น AUR_N จังหวะ สลับทุก AUR_MS (ภาพแต่ละจังหวะเก็บใน g_cache ครบรอบแล้วไม่ต้องทำใหม่)
+constexpr uint32_t AUR_N = 32, AUR_MS = 450;
+uint32_t g_auroraPh = 0;
+inline bool aurora_style(int k, int st) { return k == 11 && st > 0 && st < KSTY[k].n && (KSTY[k].s[st].surf == 304 || KSTY[k].s[st].surf == 305); }
 uint64_t g_flash = 0; // 4.20.41 รหัสรูปที่ชี้อยู่ในหน้าหารูป → โชว์เป็นสีชมพูในเกม (0 = ไม่มี)
 constexpr uint64_t FLASH_SIG = 0xF1A5F1A5F1A50001ull;
 
@@ -678,6 +682,7 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 		col = uint64_t(lroundf(g_color[k][0] * 31)) << 10 | uint64_t(lroundf(g_color[k][1] * 31)) << 5 | uint64_t(lroundf(g_color[k][2] * 31));
 	else if (k == 1 || k == 22) col = uint64_t(lroundf(g_wet * 100)) | (k == 1 ? uint64_t(lroundf(g_roadHue * 100)) << 7 : 0); // 4.20.68 ถนนเปียก (ถนน/ความเงาไม่มีสีวงล้อ ใช้ช่องนี้แทน) · 4.20.97 + สีถนน
 	else if (k == 8 || k == 9) col = uint64_t(lroundf(g_lineHue * 1000)); // 4.20.97 สีเส้น
+	else if (styled && aurora_style(k, g_style[k])) { col = g_auroraPh + 1; if (q) q->t = float(g_auroraPh) / AUR_N; } // 4.21.00 จังหวะออโรร่า
 	return 1 | col << 1 | uint64_t(k) << 56 | uint64_t(styled ? g_style[k] : 0) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(hd * 100)) << 24 | uint64_t(lroundf(extra * 100) + 100) << 16;
 }
 
@@ -1274,7 +1279,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.20.99 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.00 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1587,6 +1592,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	diag_tick();
 	collect_save();
 	{ static uint64_t lastSave = 0; const uint64_t nowS = GetTickCount64(); if (g_marksDirty && nowS - lastSave > 5000) { lastSave = nowS; g_marksDirty = false; marks_save(); } }
+	{ static uint64_t aurAt = 0; const uint64_t nw = GetTickCount64(); if (g_world && aurora_style(11, g_style[11]) && nw - aurAt >= AUR_MS) { aurAt = nw; g_auroraPh = (g_auroraPh + 1) % AUR_N; ++g_gen; } } // 4.21.00 ออโรร่าไหลช้า ๆ
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
