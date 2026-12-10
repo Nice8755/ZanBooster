@@ -38,7 +38,7 @@ foreach ($c in $cases) {
 }
 
 # screenshots -> base64 jpg lines in the log (artifacts are not reachable from the cloud session)
-python -m pip install -q pillow 2>$null
+cmd /c "python -m pip install -q --disable-pip-version-check pillow >nul 2>&1"
 foreach ($c in $cases) { $f = Join-Path (Join-Path $work $c.name) 'shot.bmp'; if (Test-Path $f) { python -c "import sys,io,base64; from PIL import Image; b=io.BytesIO(); Image.open(sys.argv[1]).save(b,'JPEG',quality=88); s=base64.b64encode(b.getvalue()).decode(); [print('IMG',sys.argv[2],i,s[i:i+3000]) for i in range(0,len(s),3000)]" $f $c.name } }
 # pass/fail: last frame of each run
 $last = @{}
