@@ -1619,6 +1619,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 	g_pk.phase = 4;
 }
 
+void changed();
 void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
 	std::lock_guard<std::mutex> lock(g_mtx);
@@ -1649,6 +1650,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 			g_pkTest = 2;
 		}
 	}
+	{ static int dt = -1, fr = 0; if (dt < 0) { char e[8]; dt = GetEnvironmentVariableA("ZAN_DARKTEST", e, sizeof(e)) > 0; } if (dt == 1 && ++fr == 500) { g_roadDark = .6f; changed(); } }
 	pk_tick(queue, sc);
 	if (g_pkRestore.load() && g_pkOn.load() == 0 && GetTickCount64() - g_pkRestoreAt > 5000) { std::lock_guard<std::mutex> lr(g_pkRecMtx); g_pkRec.clear(); g_pkRestore = false; g_pkRecOn = false; } // รายการคำสั่งที่ไม่วาดอีกแล้ว ไม่ต้องรอ
 	auto_mark_tick();

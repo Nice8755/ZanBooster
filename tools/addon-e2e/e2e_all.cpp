@@ -75,6 +75,12 @@ int main(int argc, char **argv)
 		if (FAILED(dev->CreateTexture2D(&td, init[k].data(), &t))) { printf("E2E tex %d failed\n", k); return 2; }
 		dev->CreateShaderResourceView(t, nullptr, &srv[k]);
 	}
+	if (GetEnvironmentVariableA("ZAN_TWIN", nullptr, 0) > 0) { // 4.21.07 ช่อง 0 = รูปถนนเดียวกับช่อง 1 แต่ขนาดครึ่งเดียว (เกมโหลดรูปไกล/ใกล้คนละขนาด รหัสรูปเท่ากัน)
+		D3D11_TEXTURE2D_DESC td = {}; td.Width = td.Height = W / 2; td.MipLevels = LV - 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC1_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		ID3D11Texture2D *t = nullptr;
+		if (FAILED(dev->CreateTexture2D(&td, init[1].data() + 1, &t))) { printf("E2E twin failed\n"); return 2; }
+		dev->CreateShaderResourceView(t, nullptr, &srv[0]);
+	}
 	std::string src = "SamplerState s : register(s0);\n";
 	for (int k = 0; k < N; ++k) src += "Texture2D t" + std::to_string(k) + " : register(t" + std::to_string(k) + ");\n";
 	src += "void vs(uint id : SV_VertexID, out float4 p : SV_Position) { float2 uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n";
