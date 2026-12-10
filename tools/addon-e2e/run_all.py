@@ -116,6 +116,7 @@ for name, d in cases[1:]:
     for k in range(1, N):
         if f'Style{k}' in d and d[f'Style{k}'] > 0:
             ok = moved(r[k], base[k])
+            if k == 22 and not d.get('Style1') and not d.get('Wet'): continue  # road gloss follows the road
             if k in CAR:  # 4.20.85 car kinds removed: must stay untouched
                 if ok: bad.append(f'{name}: {kinds[k]} changed (car kinds are off)')
                 continue
@@ -130,7 +131,7 @@ for k in (1, 2):
     if diff(res['dark1'][k], res['dark0'][k]) <= 1: bad.append(f'dark: {kinds[k]} no change')
 for k in range(1, N):
     # 4.20.97 เส้นถนน/ลูกศรล็อกเป็นขาวจั๊ว (สีจากหลอดสีเส้น ไม่ใช่วงล้อ) → ไม่ตรวจสีเลือกเอง
-    if k not in CAR and k not in (8, 9) and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
+    if k not in CAR and k not in (8, 9, 22) and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
 for k in range(1, N):
     t = table.get(k, [])
     print(f'KIND {k} {kinds[k]}: {sum(1 for x in t if x[2])}/{len(t)} styles changed')

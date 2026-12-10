@@ -793,7 +793,7 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 				else zpave::lay(surf, W, H, px, q.k == 1 ? rb : zpave::base_of(surf), q.amt, uint32_t(hash) ^ (a * 977));
 			}
 			else if (surf == 601) { road_maps(px, zpave::look_at(W, H, px), q.l, q.amt); flat = true; }
-			else if (surf >= 611 && surf <= 614) { const zpave::stat st = zpave::look_at(W, H, px); if (st.normal || st.data) continue; wall_tint(W, H, px, st, surf, q.l, q.amt, hash); }
+			else if (surf >= 611 && surf <= 614) { const zpave::stat st = zpave::look_at(W, H, px); if (st.normal || (st.data && !q.force)) continue; wall_tint(W, H, px, st, surf, q.l, q.amt, hash); }
 			else if (zs != nullptr) zroad::make_surface(*zs, W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf > 200 && surf < 300) zsky::clouds(W, H, px, surf - 200, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf == 304) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t);

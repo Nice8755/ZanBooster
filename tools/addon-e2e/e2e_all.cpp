@@ -45,7 +45,7 @@ int main(int argc, char **argv)
 		float a[3], b[3];
 		hsv(std::fmod(k * 0.137f, 1.f), .35f, .62f, a); hsv(std::fmod(k * 0.137f, 1.f), .40f, .40f, b);
 		if (k == 0) { hsv(.80f, .70f, .70f, a); hsv(.80f, .75f, .50f, b); } // ช่องที่ไม่ได้จด: ม่วงสด ไม่เข้าหมวดไหน (ตัวเสริมไม่ควรเดาว่าเป็นอะไร)
-		if (k == 0 && GetEnvironmentVariableA("ZAN_WALLDRAW", nullptr, 0) > 0) { a[0] = .62f; a[1] = .56f; a[2] = .47f; b[0] = .54f; b[1] = .48f; b[2] = .40f; } // ช่อง 0 = ผนังสีครีม
+		if (k == 0 && GetEnvironmentVariableA("ZAN_WALLDRAW", nullptr, 0) > 0) { a[0] = .74f; a[1] = .68f; a[2] = .59f; b[0] = .66f; b[1] = .60f; b[2] = .52f; } // ช่อง 0 = ผนังสีครีม
 		if (k == 11) { hsv(.62f, .40f, .10f, a); hsv(.62f, .40f, .04f, b); } // ดาว: ฟ้ากลางคืนมืดแบบรูปจริง
 		uint16_t hi = c565(a[0], a[1], a[2]), lo = c565(b[0], b[1], b[2]);
 		if (hi <= lo) std::swap(hi, lo);

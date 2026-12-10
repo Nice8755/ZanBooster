@@ -1,6 +1,6 @@
 {
 "ใบไม้": "Leaves",
-"เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home) เปลี่ยนถนน ทางเดิน ใบไม้ ทั้งเมือง วาดลงพื้นผิวของเกม ไม่มีภาพซ้อนจอ · ตั้งจากตรงนี้ตอนปิดเกม หรือปรับละเอียดในเกมก็ได้": "Adds a Zan tab to the ReShade menu (press Home in game). Restyles roads, sidewalks and leaves across the city, drawn onto the game's own surfaces with no screen overlay · set it here while the game is closed, or fine-tune in game",
+"เพิ่มแท็บ Zan ในเมนู ReShade (ในเกมกด Home) เปลี่ยนถนน ทางเดิน ใบไม้ ผนังตึก ทั้งเมือง วาดลงพื้นผิวของเกม ไม่มีภาพซ้อนจอ · ตั้งจากตรงนี้ตอนปิดเกม หรือปรับละเอียดในเกมก็ได้": "Adds a Zan tab to the ReShade menu (press Home in game). Restyles roads, sidewalks, leaves and buildings across the city, drawn onto the game's own surfaces with no screen overlay · set it here while the game is closed, or fine-tune in game",
 "เลือกตอนปิดเกม · ถนนหรือทางเดินตรงไหนยังไม่เปลี่ยน จดเพิ่มได้ในเกม (แท็บ จดรูป)": "Change these with the game closed · if a road or sidewalk has not changed, mark it in game (Mark tab)",
 "ดำสนิท เรียบเนียน": "Deep black, smooth",
 "ยางมะตอยเม็ดหยาบ": "Coarse asphalt",
