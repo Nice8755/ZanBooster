@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.06",
-    "sha256": "e32fc41fcf7aa82a58c86082e9b71689d9e2631d91a804f5c9fa4fc0643eee4b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/36716ac98edb37772747830e62f0e94d6fc25b93/ZanBooster.exe",
-    "notes": "หน้าเปิดโปรแกรมฉากดวลดาบ 10 วินาที และโลโก้ใหม่"
+    "version": "4.21.07",
+    "sha256": "7549a52dc3173a2ec4534993331d175093fa4faf4f8bd49b9353a2831b1f7fa5",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/25fb2322d6d2464bbdca9533d16fb4c8d98506bf/ZanBooster.exe",
+    "notes": "เปลี่ยนสีผนังตึกและบ้านได้ 12 แบบ ถนนเปียกเงาทำใหม่ ความเข้มถนนมีผลจริง และแก้ถนนเด้งกลับเป็นของเดิม"
   },
   "vip": {
     "version": "4.21.03",
