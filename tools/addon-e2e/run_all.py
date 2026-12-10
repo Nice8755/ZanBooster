@@ -81,10 +81,29 @@ for name, box, k in (('pick5', '0.86,0.03,0.98,0.22', 5), ('pick14', '0.37,0.53,
     print('PICK', name, txt)
     pick[name] = (k, qh, txt)
 
+# 4.21.07 same road texture in two sizes, darkness moved while playing: both must end up equally dark (one used to fall back to the game's own road)
+twin = {}
+for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetch', {'ZAN_NOHOLD': '1'}), ('walloff', {'ZAN_WALLDRAW': '1'}), ('wallauto', {'ZAN_WALLDRAW': '1'}), ('wallfetch', {'ZAN_WALLDRAW': '1', 'ZAN_NOHOLD': '1'})):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle1=14\r\n' + ('Style6=5\r\n' if name in ('wallauto', 'wallfetch') else ''))
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1500'], cwd=dd, capture_output=True, text=True, timeout=240, env=dict(os.environ, **({} if name.startswith('wall') else {'ZAN_TWIN': '1'}), **env2)).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    twin[name] = [tuple(map(float, c.split(','))) for c in line.split()[2:]]
+    lg = os.path.join(dd, 'Zan_Log.txt')
+    if os.path.exists(lg): print(''.join('LOG ' + l for l in open(lg) if 'pair' in l or 'slots' in l or 'jobs' in l))
+    print('TWIN', name, 'small', twin[name][0] if twin[name] else out[-200:], 'full', twin[name][1] if twin[name] else '')
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
-CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 8, 9, 22))  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
+CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 6, 8, 9, 22))  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
 print('MIGRATE', mig.get('style1', ''))
 if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')
@@ -123,6 +142,15 @@ for name, (k, qh, txt) in pick.items():
     x0, y0, x1, y1 = map(int, m['box'].split(','))
     if x0 < cx - 16 or y0 < cy - 16 or x1 > cx + 144 or y1 > cy + 144 or int(m['cells']) < 30: bad.append(f'{name}: outline wrong ({txt})')
     else: print(f'{name}: mark box PASS ({txt})')
+for name, t in twin.items():
+    if len(t) != N: bad.append(f'{name}: no result'); continue
+    if name.startswith('wall'): # walls found from how the game draws them (nothing marked)
+        if name == 'walloff' and max(t[0][:3]) < 110: bad.append(f'walloff: wall changed without a style: {t[0][:3]}')
+        if name != 'walloff' and max(t[0][:3]) > 60: bad.append(f'{name}: wall not restyled: {t[0][:3]}')
+        continue
+    if diff(t[0], t[1]) > 4: bad.append(f'{name}: same road in two sizes is not equally dark: {t[0][:3]} vs {t[1][:3]}')
+    if max(t[0][:3]) > 45: bad.append(f'{name}: road is not black: {t[0][:3]}')
+if len(twin.get('twindark', [])) == N and len(twin.get('twin', [])) == N and max(twin['twindark'][1][:3]) >= max(twin['twin'][1][:3]): bad.append('darkness moved while playing did nothing')
 if bad:
     print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)
 print('E2E ALL PASS: every kind, every style, HD, wet, darkness and custom colours change; unmarked texture untouched')

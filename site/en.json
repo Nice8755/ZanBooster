@@ -126,15 +126,15 @@
 "Zan Booster ตัวทดลอง": "Zan Booster demo",
 "เวอร์ชันล่าสุด": "Latest version",
 "ตัวเสริม": "Add-on",
-"เปลี่ยนเมืองในเกมจากเมนู ReShade (กด Home → แท็บ Zan) วาดลงพื้นผิวของเกมตรง ๆ ไม่มีภาพซ้อนบนจอ ไม่แตะไฟล์เกม": "Restyle the city from the ReShade menu (press Home → Zan tab). Draws straight onto the game's own surfaces: no screen overlay, no game files touched",
+"เปลี่ยนถนน ทางเดิน และใบไม้ทั้งเมืองจากเมนู ReShade (กด Home → แท็บ Zan) วาดลงพื้นผิวของเกมตรง ๆ ไม่มีภาพซ้อนบนจอ ไม่แตะไฟล์เกม": "Restyle roads, sidewalks and leaves across the city from the ReShade menu (press Home → Zan tab). Draws straight onto the game's own surfaces: no screen overlay, no game files touched",
 "ถนนทั้งเมือง": "Roads across the city",
-"ถนนไทย ญี่ปุ่น ยุโรป อเมริกา · ถนนเปียกเงาทั้งเส้น (ไม่มีแอ่ง) · หิมะ": "Thai, Japanese, European and US roads · full wet-look shine (no puddles) · snow",
-"ต้นไม้ หญ้า ใบไม้ร่วง": "Trees, grass and fallen leaves",
-"เลือกสีใบไม้/หญ้าเองด้วยวงล้อสี · ใบไม้ร่วงบนทางเดิน · ลายคมขึ้นด้วยโหมด HD": "Pick leaf and grass colors with a color wheel · fallen leaves on sidewalks · sharper detail with HD mode",
-"ท้องฟ้าและเมือง": "Sky and city",
-"เมฆ ดาว ออโรร่า ไฟหน้าต่างตึก · ชุดบรรยากาศ หน้าหนาว / ใบไม้ร่วง / ไซเบอร์ กดเดียวเปลี่ยนทั้งเมือง": "Clouds, stars, aurora, window lights · moods like Winter / Autumn / Cyber change the whole city in one click",
+"ผิวเรียบเนียน 7 แบบ ตั้งแต่ดำสนิทถึงหินแกรนิต · ปรับสี ความเข้ม และถนนเปียกเงาได้": "7 smooth surfaces, from jet black to granite · adjust colour, darkness and wet shine",
+"ใบไม้": "Leaves",
+"เขียวสด ส้ม ทอง ซากุระ เมเปิล ขาว หรือหมุนวงล้อเลือกสีเอง": "Green, orange, gold, sakura, maple, white, or pick your own on the colour wheel",
+"ทางเดิน": "Sidewalks",
+"ปูลายใหม่ 10 แบบ อิฐแดง อิฐหกเหลี่ยม หินธรรมชาติ กระเบื้อง แผ่นคอนกรีต": "10 paving patterns: red brick, hexagon, natural stone, tile, concrete slabs",
 "เปิด ZAN WORLD แล้วเลือกชุดสำเร็จ": "Turn on ZAN WORLD and pick a ready-made pack",
 "แท็บถนน: แบบถนน + ถนนเปียกเงา": "Roads tab: road style + wet shine",
 "แท็บต้นไม้: เลือกสีใบไม้ / หญ้า": "Trees tab: leaf and grass colors",
-"ภาพเมนูตัวเสริม (ภาพจำลอง) · บางเซิร์ฟไม่อนุญาตตัวเสริม ReShade เช็กกฎเซิร์ฟก่อนใช้": "Add-on menu (mock-up) · Some servers don't allow ReShade add-ons, check the server rules first"
+"ภาพจำลองของแต่ละลาย ไม่ใช่ภาพจากในเกม · บางเซิร์ฟไม่อนุญาตตัวเสริม ReShade เช็กกฎเซิร์ฟก่อนใช้": "Simulated previews of each pattern, not in-game shots · Some servers don't allow ReShade add-ons, check the server rules first"
 }

@@ -45,6 +45,7 @@ int main(int argc, char **argv)
 		float a[3], b[3];
 		hsv(std::fmod(k * 0.137f, 1.f), .35f, .62f, a); hsv(std::fmod(k * 0.137f, 1.f), .40f, .40f, b);
 		if (k == 0) { hsv(.80f, .70f, .70f, a); hsv(.80f, .75f, .50f, b); } // ช่องที่ไม่ได้จด: ม่วงสด ไม่เข้าหมวดไหน (ตัวเสริมไม่ควรเดาว่าเป็นอะไร)
+		if (k == 0 && GetEnvironmentVariableA("ZAN_WALLDRAW", nullptr, 0) > 0) { a[0] = .62f; a[1] = .56f; a[2] = .47f; b[0] = .54f; b[1] = .48f; b[2] = .40f; } // ช่อง 0 = ผนังสีครีม
 		if (k == 11) { hsv(.62f, .40f, .10f, a); hsv(.62f, .40f, .04f, b); } // ดาว: ฟ้ากลางคืนมืดแบบรูปจริง
 		uint16_t hi = c565(a[0], a[1], a[2]), lo = c565(b[0], b[1], b[2]);
 		if (hi <= lo) std::swap(hi, lo);
@@ -75,6 +76,12 @@ int main(int argc, char **argv)
 		if (FAILED(dev->CreateTexture2D(&td, init[k].data(), &t))) { printf("E2E tex %d failed\n", k); return 2; }
 		dev->CreateShaderResourceView(t, nullptr, &srv[k]);
 	}
+	if (GetEnvironmentVariableA("ZAN_TWIN", nullptr, 0) > 0) { // 4.21.07 ช่อง 0 = รูปถนนเดียวกับช่อง 1 แต่ขนาดครึ่งเดียว (เกมโหลดรูปไกล/ใกล้คนละขนาด รหัสรูปเท่ากัน)
+		D3D11_TEXTURE2D_DESC td = {}; td.Width = td.Height = W / 2; td.MipLevels = LV - 1; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC1_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		ID3D11Texture2D *t = nullptr;
+		if (FAILED(dev->CreateTexture2D(&td, init[1].data() + 1, &t))) { printf("E2E twin failed\n"); return 2; }
+		dev->CreateShaderResourceView(t, nullptr, &srv[0]);
+	}
 	std::string src = "SamplerState s : register(s0);\n";
 	for (int k = 0; k < N; ++k) src += "Texture2D t" + std::to_string(k) + " : register(t" + std::to_string(k) + ");\n";
 	src += "void vs(uint id : SV_VertexID, out float4 p : SV_Position) { float2 uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n";
@@ -101,6 +108,8 @@ int main(int argc, char **argv)
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetSamplers(0, 1, &ss);
+		static const bool wallDraw = GetEnvironmentVariableA("ZAN_WALLDRAW", nullptr, 0) > 0;
+		if (wallDraw) { ctx->PSSetShaderResources(0, 1, srv); ctx->Draw(3, 0); } // วาดผนังแบบเกม: ผูกรูปสีรูปเดียวแล้ววาด
 		ctx->PSSetShaderResources(0, N, srv);
 		ctx->Draw(3, 0);
 		if (f + 1 == frames) {
