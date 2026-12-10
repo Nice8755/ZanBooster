@@ -162,6 +162,15 @@ inline void bc_encode_color(const float in[16][4], uint8_t *b)
 	float a[3], z[3];
 	for (int c = 0; c < 3; ++c) { const float d = (in[hi][c] - in[lo][c]) / 16; a[c] = in[hi][c] - d; z[c] = in[lo][c] + d; }
 	uint16_t c0 = to565(a), c1 = to565(z);
+	// 4.21.04 ถนนดำเนียน: สีเทาเข้มปัดลง 565 แล้วอมเขียว/เป็นจ้ำ (ขั้นสีห่าง) → ปลายสองข้างเป็นเทาแท้คร่อมค่าจริง แล้วให้ 4 ระดับในบล็อกไล่แทน
+	if (l1 < .20f && l1 - l0 < .10f) {
+		float sp = 0; for (int i = 0; i < 16; ++i) sp = std::max(sp, std::max({ in[i][0], in[i][1], in[i][2] }) - std::min({ in[i][0], in[i][1], in[i][2] }));
+		if (sp < .025f) {
+			const uint32_t g0 = uint32_t(std::max(0.f, l0 * 31)), g1 = std::max(g0 + 1, uint32_t(std::ceil(l1 * 31 - .15f)));
+			auto gray = [](uint32_t n) { return uint16_t(n << 11 | (n * 63 + 15) / 31 << 5 | n); };
+			c0 = gray(g1); c1 = gray(g0);
+		}
+	}
 	if (c0 < c1) std::swap(c0, c1);
 	uint32_t idx = 0;
 	if (c0 != c1) {
