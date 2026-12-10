@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.05",
-    "sha256": "a131aec5a684d2014e2e3951a4660d761a70c54f9b71d94cfd1b22f3c92492a2",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/6e965ee4d7da9abe265b4659390af2a758dc54e0/ZanBooster.exe",
-    "notes": "หน้าเปิดโปรแกรมและโลโก้ใหม่"
+    "version": "4.21.06",
+    "sha256": "e32fc41fcf7aa82a58c86082e9b71689d9e2631d91a804f5c9fa4fc0643eee4b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/36716ac98edb37772747830e62f0e94d6fc25b93/ZanBooster.exe",
+    "notes": "หน้าเปิดโปรแกรมฉากดวลดาบ 10 วินาที และโลโก้ใหม่"
   },
   "vip": {
     "version": "4.21.03",
