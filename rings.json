@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.03",
-    "sha256": "93d2f75bb27541f4a6e9ff7c4132d6ac72412de0f698d0a0c47a714795d5505a",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5c87c8d93774875c3f928f6d3a7e02ee0b944d0d/ZanBooster.exe",
-    "notes": "ทางเดินสะอาดแบบสมจริง"
+    "version": "4.21.04",
+    "sha256": "c3c9116ebe711ee08745e43a6cdefdfbcb89be958d4564f1f6dbb227f885a19f",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4439127caf43d11279ed0cfe54ab41f2117427b7/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: ถนนเรียบเนียนทั้งเส้น 7 แบบ ทางเดินลายใหม่ 9 แบบ เหลือแค่ ถนน ทางเดิน ใบไม้ ให้เลือกง่าย"
   },
   "vip": {
     "version": "4.21.03",
