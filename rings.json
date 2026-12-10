@@ -9,9 +9,9 @@
     "notes": "เปลี่ยนสีผนังตึกและบ้านได้ 12 แบบ ถนนเปียกเงาทำใหม่ ความเข้มถนนมีผลจริง และแก้ถนนเด้งกลับเป็นของเดิม"
   },
   "vip": {
-    "version": "4.21.03",
-    "sha256": "93d2f75bb27541f4a6e9ff7c4132d6ac72412de0f698d0a0c47a714795d5505a",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/5c87c8d93774875c3f928f6d3a7e02ee0b944d0d/ZanBooster.exe",
-    "notes": "ทางเดินสะอาดแบบสมจริง ใช้ผิวเดิมของเกม"
+    "version": "4.21.07",
+    "sha256": "7549a52dc3173a2ec4534993331d175093fa4faf4f8bd49b9353a2831b1f7fa5",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/25fb2322d6d2464bbdca9533d16fb4c8d98506bf/ZanBooster.exe",
+    "notes": "เปลี่ยนสีผนังตึกและบ้านได้ 12 แบบ ถนนเปียกเงาทำใหม่ ความเข้มถนนมีผลจริง และแก้ถนนเด้งกลับเป็นของเดิม"
   }
 }
