@@ -1,0 +1,13 @@
+name: Pave preview
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['addon/zan_pave.hpp', 'tools/pave-preview.cpp', '.github/workflows/pave-preview.yml']
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -O2 -std=c++17 -Wall tools/pave-preview.cpp -o pv && ./pv
+      - uses: actions/upload-artifact@v4
+        with: { name: pave, path: '*.bmp' }
