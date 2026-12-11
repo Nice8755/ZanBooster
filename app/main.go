@@ -127,7 +127,7 @@ func main() {
 	}
 
 	// ลดทรัพยากรของ WebView2: process เดียวสำหรับหน้าจอ ปิดฟีเจอร์เบื้องหลังที่ไม่ใช้
-	os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--renderer-process-limit=1 --disable-extensions --disable-background-networking --disable-component-update --disable-sync --disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI,SpareRendererForSitePerProcess,AutofillServerCommunication --js-flags=--max-old-space-size=64")
+	os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--renderer-process-limit=1 --autoplay-policy=no-user-gesture-required --disable-extensions --disable-background-networking --disable-component-update --disable-sync --disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI,SpareRendererForSitePerProcess,AutofillServerCommunication --js-flags=--max-old-space-size=64")
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:     false,
 		AutoFocus: true,
