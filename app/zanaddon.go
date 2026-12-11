@@ -122,6 +122,7 @@ func zanAddonRefresh(plugins string) {
 		return
 	}
 	zanCollectTick(plugins) // 4.20.79 เครื่องเจ้าของ: เปิดเก็บรูป + ทำ zip บน Desktop
+	zanShareSync(plugins)   // 4.20.99 รายการถนนออนไลน์: ส่งที่จด + ดึงรายการรวม
 	if nb := zanAddonBytes(); len(nb) > 0 {
 		if ob, err := os.ReadFile(f); err == nil && !bytes.Equal(ob, nb) {
 			_ = os.WriteFile(f, nb, 0o644)

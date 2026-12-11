@@ -25,7 +25,7 @@ if (-not $hook) { 'REPORT_WEBHOOK secret is not set: the report button will say 
 $ld = "-H windowsgui -X main.appVersion=$Version"
 if ($hook) { $ld += " -X main.reportWebhook=$hook" }
 
-# เลขเวอร์ชันในคุณสมบัติไฟล์ (Windows > Properties): สร้าง resource ใหม่จากตัวเดิม (ไอคอน + manifest แอดมินเหมือนเดิม)
+# เลขเวอร์ชันในคุณสมบัติไฟล์ (Windows > Properties): สร้าง resource ใหม่จากตัวเดิม (manifest แอดมินเหมือนเดิม ไอคอนจาก icon.ico)
 $syso = Join-Path $app 'rsrc_windows_amd64.syso'
 $keep = "$syso.orig"; Copy-Item $syso $keep -Force
 $wr = Join-Path $env:TEMP "zb-winres-$PID"
@@ -39,6 +39,10 @@ try {
   Push-Location $wr
   & $gw extract --dir winres $tmpExe
   if ($LASTEXITCODE) { throw 'extract failed' }
+  # ไอคอนโปรแกรม = icon.ico ที่รากของที่เก็บ (เลข resource กับ manifest คงเดิม)
+  $ico = @(Get-ChildItem (Join-Path $wr 'winres') -Filter *.ico)
+  if (-not $ico.Count) { throw 'no icon extracted' }
+  $ico | ForEach-Object { Copy-Item (Join-Path $root 'icon.ico') $_.FullName -Force; "icon replaced: $($_.Name)" }
   & $gw make --in winres\winres.json --out rsrc --arch amd64 --file-version "$Version.0" --product-version "$Version.0"
   if ($LASTEXITCODE) { throw 'make failed' }
   Pop-Location
