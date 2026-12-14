@@ -9,9 +9,9 @@
     "notes": "แถบรับพรีเมียมเบต้าไม่ขึ้นซ้ำกับเครื่องที่ได้เบต้าแล้ว หรือกดเปิดดิสคอร์ดไปแล้ว"
   },
   "vip": {
-    "version": "4.21.10",
-    "sha256": "1f066773b19b374bd96b323af8f42910c45745bff8320a0123a21ad7f58d7a68",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d8a309daa64917b80a674b97f604bb6239a0721c/ZanBooster.exe",
-    "notes": "พรีเซ็ต Zan ใหม่ Urban Grey (เทาเย็น คมชัด) · ตัวเสริม: เสาไฟเปลี่ยนสีได้ (จดเสาก่อน) · หญ้ากลับมาเปลี่ยนสีได้"
+    "version": "4.21.12",
+    "sha256": "9b9a26d9f7c6d549eeefc15aa0865f88301424a3ae4b67e06ff1a4ae0cca3f4c",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/85ecdfcbb36a84457229e4775cf4847b68e9bf85/ZanBooster.exe",
+    "notes": "เพิ่มเสาไฟ หญ้า และโทน Urban Grey ในตัวเสริม/พรีเซ็ต + เครื่องที่ยังไม่มีพรีเมียมกดรับพรีเมียมเบต้าฟรี 30 วันได้จากหน้าหลัก (มีจำนวนจำกัด)"
   }
 }
