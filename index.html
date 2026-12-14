@@ -148,7 +148,7 @@ footer{border-top:1px solid var(--line);padding:30px 0;color:var(--mut);font-siz
 </div></section>
 
 <section id="reshade" style="padding-top:20px"><div class="wrap">
-  <h2>พรีเซ็ต ReShade <span class="gt">8 โทน</span> <span class="tag">PRO</span></h2><p class="sub">ปรับแค่สี ไม่เปิดเอฟเฟกต์หนัก กิน FPS น้อยมาก · กดปุ่ม "พร้อมใช้พรีเซ็ต" ปุ่มเดียวก่อนเข้าเกม</p>
+  <h2>พรีเซ็ต ReShade <span class="gt">9 โทน</span> <span class="tag">PRO</span></h2><p class="sub">ปรับแค่สี ไม่เปิดเอฟเฟกต์หนัก กิน FPS น้อยมาก · กดปุ่ม "พร้อมใช้พรีเซ็ต" ปุ่มเดียวก่อนเข้าเกม</p>
   <div class="rs" id="rs"></div>
   <div class="rshint">ภาพจำลองจากสูตรสีของพรีเซ็ต · ชี้หรือแตะเพื่อดูกลางคืน</div>
 </div></section>
@@ -293,7 +293,7 @@ window.WL = (() => { let l = null; try { l = localStorage.getItem('zbWebLang'); 
   })();
 
   /* ---------- พรีเซ็ต ReShade ---------- */
-  const RS = [['z1', 'Night Tungsten', 'เมืองกลางคืนโทนฟ้า ไฟส้มอุ่น'], ['z2', 'Portra Warm', 'อุ่นนวลแบบฟิล์มถ่ายคน ผิวสวย'], ['z3', 'Clear Day', 'ธรรมชาติใส ฟ้าน้ำสด เห็นไกล'], ['z4', 'Eterna Calm', 'สีหม่นเย็น สบายตา เล่นนาน'], ['z5', 'Vision Cinema', 'หนังโรง คอนทราสต์ลึก ส้ม-ฟ้าบาง ๆ'], ['z6', 'Hollywood', 'คมแบบหนังฮอลลีวูด เงาฟ้าอมเขียว ไฮไลต์ส้ม'], ['z7', 'Vivid HDR', 'สดคม ฟ้าน้ำเข้ม เมฆชัด'], ['z8', 'City Night', 'เมืองกลางคืนคม ไฟนีออนเด่น']];
+  const RS = [['z1', 'Night Tungsten', 'เมืองกลางคืนโทนฟ้า ไฟส้มอุ่น'], ['z2', 'Portra Warm', 'อุ่นนวลแบบฟิล์มถ่ายคน ผิวสวย'], ['z3', 'Clear Day', 'ธรรมชาติใส ฟ้าน้ำสด เห็นไกล'], ['z4', 'Eterna Calm', 'สีหม่นเย็น สบายตา เล่นนาน'], ['z5', 'Vision Cinema', 'หนังโรง คอนทราสต์ลึก ส้ม-ฟ้าบาง ๆ'], ['z6', 'Hollywood', 'คมแบบหนังฮอลลีวูด เงาฟ้าอมเขียว ไฮไลต์ส้ม'], ['z7', 'Vivid HDR', 'สดคม ฟ้าน้ำเข้ม เมฆชัด'], ['z8', 'City Night', 'เมืองกลางคืนคม ไฟนีออนเด่น'], ['z9', 'Urban Grey', 'เทาเย็นสะอาดตา ถนนดำ เส้นขาวเด่น']];
   $('#rs').innerHTML = RS.map(([k, n, d]) => `<div class="card rp rv"><div class="im"><img src="site/zp/${k}-0.jpg" alt="${n} กลางวัน" loading="lazy"><img src="site/zp/${k}-1.jpg" alt="${n} กลางคืน" loading="lazy"></div><div class="t"><b>${n}</b><span>${d}</span></div></div>`).join('');
   document.querySelectorAll('.rp').forEach(c => c.onclick = () => c.classList.toggle('n'));
 

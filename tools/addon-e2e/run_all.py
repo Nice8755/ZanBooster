@@ -63,7 +63,7 @@ for name, d in cases:
 
 # 4.20.89 mark box: box over cell 5 (top row, last column of a 6x4 grid) -> must find texture 5 and outline only that cell
 pick = {}
-for name, box, k in (('pick5', '0.86,0.03,0.98,0.22', 5), ('pick14', '0.37,0.53,0.47,0.72', 14)):
+for name, box, k in (('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,0.47,0.57', 14)):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -103,7 +103,7 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
-CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 6, 8, 9, 22))  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
+CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 4, 6, 8, 9, 22, 24))  # 4.21.10 grass back + pole  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
 print('MIGRATE', mig.get('style1', ''))
 if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')

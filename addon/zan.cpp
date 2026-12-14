@@ -54,8 +54,8 @@ struct tex_info {
 // ชื่อในไฟล์ Zan_Tex.ini (ห้ามแปล ไฟล์เดิมของลูกค้าใช้ชื่อนี้) · ชื่อที่โชว์อยู่ใน KINDS_TH
 // 4.20.46 ต่อท้าย: เส้นเลน (8) ลูกศรแยกเลน (9) · ห้ามแทรกกลาง (ini เก็บเป็นเลข)
 // 4.20.63 ต่อท้าย: เมฆ (10) ดาว (11) ดวงจันทร์ (12) รถ (13) · 4.20.64 สายฟ้า (14) · เปลี่ยนเฉพาะรูปที่จด (ไม่หาเอง)
-const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sun flare", "Smoke", "Car lights", "Blood", "Sign", "Road gloss", "Windows" };
-const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นถนน / ทางม้าลาย", "ลูกศร / ตัวหนังสือบนถนน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ", "สายฟ้า", "น้ำ", "ไฟถนน / โคมไฟ", "แสงดวงอาทิตย์ / แสงเลนส์", "ควันล้อ / ฝุ่น", "ไฟหน้า / ไฟท้ายรถ", "เลือด", "ป้ายถนน", "ความเงาถนน", "ไฟหน้าต่างตึก" };
+const char *const KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Tree bark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sun flare", "Smoke", "Car lights", "Blood", "Sign", "Road gloss", "Windows", "Pole" };
+const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใบไม้", "หญ้า", "เปลือกไม้", "กำแพง", "อื่น ๆ", "เส้นถนน / ทางม้าลาย", "ลูกศร / ตัวหนังสือบนถนน", "เมฆ", "ดาวกลางคืน", "ดวงจันทร์", "รถ", "สายฟ้า", "น้ำ", "ไฟถนน / โคมไฟ", "แสงดวงอาทิตย์ / แสงเลนส์", "ควันล้อ / ฝุ่น", "ไฟหน้า / ไฟท้ายรถ", "เลือด", "ป้ายถนน", "ความเงาถนน", "ไฟหน้าต่างตึก", "เสาไฟ / เสาเหล็ก" };
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
@@ -75,7 +75,8 @@ bool g_exact = false; // 4.20.54 แม่นแบบม็อด: ถนน/�
 // 4.20.85 เจ้าของสั่งเอาส่วนรถออก: รถ (13) ควันล้อ (18) ไฟรถ (19) ไม่เปลี่ยนแล้ว (เลขหมวดยังอยู่ เพราะ ini เก็บเป็นเลข)
 // 4.21.04 เจ้าของสั่งเหลือแค่ ถนน (1 + เส้น 8 ลูกศร 9 ความเงา 22) ทางเดิน (2) ใบไม้ (3) · หมวดอื่นไม่เปลี่ยนแล้ว เป็นของเกมเหมือนเดิม
 // 4.21.07 เจ้าของสั่งเพิ่มผนังตึก/บ้าน (6)
-inline bool car_kind(int k) { return k > 0 && !(k == 1 || k == 2 || k == 3 || k == 6 || k == 8 || k == 9 || k == 22); }
+// 4.21.10 เจ้าของ (คลิปเมืองเทา): หญ้า (4) กลับมาเปลี่ยนได้ + เสาไฟ (24 จดรูปก่อน)
+inline bool car_kind(int k) { return k > 0 && !(k == 1 || k == 2 || k == 3 || k == 4 || k == 6 || k == 8 || k == 9 || k == 22 || k == 24); }
 int kind_raw(uint64_t hash);
 std::unordered_map<uint64_t, int> g_pair; // 4.21.07 รู้จากการวาดจริง: 22 = รูปความเงา/ความนูนของถนน · 6 = ผนัง · 0 = ไม่ใช่รูปสี (pr_tick)
 int kind_of(uint64_t hash) { const int k = kind_raw(hash); return car_kind(k) ? 0 : k; }
@@ -243,6 +244,7 @@ const style_set LEAF[] = {
 	{ "สีที่เลือกเอง (วงล้อสี)", { 1.05f, .5f, .5f, .5f, .80f, 0, 0 }, 0, true }, // 4.20.43 สีมาจาก g_color
 	{ "Zan หิมะเกาะ",           { 1, 0, 0, 0, 0, 0, 0 }, 401 }, // 4.20.68 หญ้า/ใบไม้มีหิมะเกาะเป็นหย่อม
 	{ "Zan ใบไม้ร่วงบนพื้น",     { 1, 0, 0, 0, 0, 0, 0 }, 402 },
+	{ "เขียวสด ธรรมชาติ",       { 1.30f, .30f, .62f, .18f, .30f, 0, -.04f } }, // 4.21.10 หญ้า/ใบไม้สดแต่ยังเป็นสีเดิมของเกม (ย้อมน้อย)
 };
 constexpr int LEAF_CUSTOM = 8;
 const style_set PLAIN[] = {
@@ -395,10 +397,20 @@ const style_set WINDOW[] = {
 	{ "ไซเบอร์ ชมพู/ฟ้า",        { 1, .85f, .45f, 1.f, 2, 0, 0 } },
 	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 }, 0, true },
 };
+// 4.21.10 เสาไฟ / เสาเหล็ก (จดรูปก่อน) · mix 2 = ทาสีใหม่ x ความสว่างเดิม (รอยสนิม ร่อง ยังอยู่)
+const style_set POLE[] = {
+	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
+	{ "ดำด้าน",                { .20f, 0, 0, 0, 0, 0, .50f } },
+	{ "ขาวสะอาด",              { .15f, 0, 0, 0, 0, 0, -.30f } },
+	{ "เทาเงิน",               { .10f, 0, 0, 0, 0, .05f, -.08f } },
+	{ "ทอง",                   { 1, 1.f, .78f, .36f, 2, 0, -.05f } },
+	{ "เขียวเข้มคลาสสิก",        { 1, .16f, .30f, .20f, 2, 0, 0 } },
+	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 }, 0, true },
+};
 struct kind_styles { const style_set *s; int n; };
 template <int N> constexpr kind_styles ks(const style_set (&a)[N]) { return { a, N }; }
-// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow, Clouds, Stars, Moon, Car, Lightning, Water, Lights, Sun flare, Smoke, Car lights, Blood, Sign, Road gloss, Windows
-const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(WALLS), ks(PLAIN), ks(LINE), ks(LINE), ks(CLOUD), ks(STAR), ks(MOON), ks(CAR), ks(BOLT), ks(WATER), ks(LAMP), ks(SUNFX), ks(SMOKE), ks(CLIGHT), ks(BLOOD), ks(PLAIN), ks(PLAIN), ks(WINDOW) };
+// ตามลำดับ KINDS: -, Road, Sidewalk, Leaves, Grass, Tree bark, Wall, Other, Line, Arrow, Clouds, Stars, Moon, Car, Lightning, Water, Lights, Sun flare, Smoke, Car lights, Blood, Sign, Road gloss, Windows, Pole
+const kind_styles KSTY[] = { ks(PLAIN), ks(ROAD), ks(WALK), ks(LEAF), ks(LEAF), ks(PLAIN), ks(WALLS), ks(PLAIN), ks(LINE), ks(LINE), ks(CLOUD), ks(STAR), ks(MOON), ks(CAR), ks(BOLT), ks(WATER), ks(LAMP), ks(SUNFX), ks(SMOKE), ks(CLIGHT), ks(BLOOD), ks(PLAIN), ks(PLAIN), ks(WINDOW), ks(POLE) };
 static_assert(sizeof(KSTY) / sizeof(KSTY[0]) == KIND_N, "KSTY ต้องเท่ากับ KINDS");
 inline bool is_custom(int k, int style) { return style > 0 && style < KSTY[k].n && KSTY[k].s[style].cust; }
 // ลำดับของแบบ "สีที่เลือกเอง" ของหมวดนี้ (0 = ไม่มี)
@@ -425,8 +437,8 @@ constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
 bool g_world = false;
 int g_style[KIND_N] = {};
-float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
-static_assert(KIND_N == 24, "g_amount / g_color ต้องครบทุกหมวด");
+float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
+static_assert(KIND_N == 25, "g_amount / g_color ต้องครบทุกหมวด");
 float g_wet = 0; // 4.20.68 ถนนเปียกเงาทั้งเมือง 0-1 (ถนน k1 + รูปความเงา k22)
 float g_hd = 0; // 4.20.67 ภาพคมแบบ HD (ถนน ทางเดิน กำแพง เปลือกไม้) 0-1
 float g_roadDark = 0;
@@ -453,7 +465,7 @@ inline void lock_styles()
 }
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
 float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, { .45f, .32f, .20f }, { .80f, .75f, .70f }, { .80f, .80f, .80f }, { .10f, .75f, 1.f }, { 1.f, .28f, .78f },
-	{}, {}, { .95f, .85f, .60f }, { .80f, .10f, .10f }, { .60f, .80f, 1.f }, { .20f, .70f, .90f }, { 1.f, .62f, .25f }, { 1.f, .80f, .50f }, { 1.f, .45f, .80f }, { .60f, .80f, 1.f }, { .45f, .02f, .02f }, { .20f, .50f, .90f }, { .80f, .80f, .80f }, { 1.f, .78f, .45f } }; // สีที่หมุนวงล้อเลือก (ทุกหมวดที่มี "สีที่เลือกเอง")
+	{}, {}, { .95f, .85f, .60f }, { .80f, .10f, .10f }, { .60f, .80f, 1.f }, { .20f, .70f, .90f }, { 1.f, .62f, .25f }, { 1.f, .80f, .50f }, { 1.f, .45f, .80f }, { .60f, .80f, 1.f }, { .45f, .02f, .02f }, { .20f, .50f, .90f }, { .80f, .80f, .80f }, { 1.f, .78f, .45f }, { .14f, .14f, .15f } }; // สีที่หมุนวงล้อเลือก (ทุกหมวดที่มี "สีที่เลือกเอง")
 uint64_t g_colorDirty = 0; // เวลาที่หมุนวงล้อสีล่าสุด (0 = ไม่ได้หมุน)
 uint64_t g_changeAt = 0;   // 4.20.45 เวลาที่กดเปลี่ยนล่าสุด (โชว์หลอดโหลด)
 
@@ -1623,7 +1635,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.07 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.10 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -2892,7 +2904,7 @@ bool pick_panel()
 		if (mk != g_marks.end()) ImGui::TextColored(v4(GREEN), "จดไว้แล้ว: %s", mk->second > 0 && mk->second < KIND_N ? KINDS_TH[mk->second] : "ไม่ต้องเปลี่ยน");
 		ImGui::Spacing();
 		ImGui::TextColored(v4(CREAM), "นี่คืออะไร?");
-		static const int KP[] = { 1, 2, 3, 6, 8, 9 };
+		static const int KP[] = { 1, 2, 3, 4, 6, 8, 9, 24 };
 		const float bw = 122.f;
 		int col = 0;
 		for (int k : KP) {
@@ -3048,7 +3060,7 @@ bool draw_world()
 	// ===== เมนูด้านซ้าย (4.20.86 แทนแท็บด้านบน) =====
 	static int tab = 1; // 1 ถนน · 2 ใบไม้ · 5 จดรูป (4.21.04 เอาชุดสำเร็จ ท้องฟ้า เมือง ออก)
 	if (g_pk.phase == 0) {
-		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้", 2 }, { "ผนังตึก", 6 }, { "จดรูป", 5 } };
+		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้ หญ้า", 2 }, { "ผนังตึก", 6 }, { "จดรูป", 5 } };
 		ImDrawList *dl = ImGui::GetWindowDrawList();
 		ImGui::BeginGroup();
 		for (int i = 0; i < int(sizeof(NAV) / sizeof(NAV[0])); ++i) {
@@ -3084,6 +3096,7 @@ bool draw_world()
 			card_begin("เส้นถนน ทางม้าลาย ลูกศร", IM_COL32(245, 245, 245, 255), g_kindCnt[8] + g_kindCnt[9] == 0 ? "จดเส้นในกรอบจดรูปก่อน" : g_lineHue > 0 ? "สีจากหลอด" : "ขาวจั๊ว", g_kindCnt[8] + g_kindCnt[9] == 0 ? AMBER : GOLD);
 			hue_row("สีเส้น", g_lineHue, false);
 			card_end();
+			ch |= kind_card("เสาไฟ / เสาเหล็ก", 24, IM_COL32(200, 205, 215, 255), true); // 4.21.10 จดเสาในกรอบจดรูปก่อน
 			card_begin("ภาพคม HD", CYAN, g_hd > 0 ? "เปิด" : "ปิด", g_hd > 0 ? CYAN : GREY);
 			pct_row("ความคม", "##hd", g_hd, 0, 1, "ปิด", "ลายถนน ทางเดิน ใบไม้ หญ้า กำแพง เปลือกไม้ คมขึ้น (ทำจากลายเดิมของเกม) · กำแพงกับเปลือกไม้ต้องจดรูปก่อน");
 			card_end();
@@ -3098,8 +3111,9 @@ bool draw_world()
 		}
 		// ----- ใบไม้ -----
 		if (tab == 2) {
-			tab_hint("หาใบไม้ให้เองทั้งเมือง · กดวงกลมสีเลือกสีสำเร็จ หรือวงรุ้งหมุนเลือกสีเอง");
+			tab_hint("หาใบไม้และหญ้าให้เองทั้งเมือง · กดวงกลมสีเลือกสีสำเร็จ หรือวงรุ้งหมุนเลือกสีเอง");
 			ch |= kind_card("ใบไม้", 3, GREEN, true);
+			ch |= kind_card("หญ้า", 4, IM_COL32(120, 200, 90, 255), true); // 4.21.10
 		}
 		// ----- ผนังตึก (4.21.07) -----
 		if (tab == 6) {

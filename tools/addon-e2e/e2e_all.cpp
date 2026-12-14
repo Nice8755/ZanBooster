@@ -1,5 +1,5 @@
-// ทดสอบตัวเสริม Zan ทุกหมวด: รูป BC1 24 รูป (ช่องละหมวด, ช่อง 0 = รูปที่ไม่ได้จด ต้องไม่เปลี่ยน)
-// เขียน Zan_Tex.ini (จดรูปแต่ละรูปเป็นหมวดนั้น) ก่อนสร้างการ์ดจอ แล้ววาดเป็นตาราง 6x4 และอ่านสีเฉลี่ยของแต่ละช่อง
+// ทดสอบตัวเสริม Zan ทุกหมวด: รูป BC1 25 รูป (ช่องละหมวด, ช่อง 0 = รูปที่ไม่ได้จด ต้องไม่เปลี่ยน)
+// เขียน Zan_Tex.ini (จดรูปแต่ละรูปเป็นหมวดนั้น) ก่อนสร้างการ์ดจอ แล้ววาดเป็นตาราง 6x5 และอ่านสีเฉลี่ยของแต่ละช่อง
 // ใช้: e2e_all.exe <frames> [nomark]
 #define NOMINMAX
 #include <windows.h>
@@ -13,8 +13,8 @@
 #include <vector>
 #include <random>
 
-static const char *KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Treebark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sunflare", "Smoke", "Carlights", "Blood", "Sign", "Roadgloss", "Windows" };
-constexpr int N = 24, W = 512, LV = 10, CW = 128;
+static const char *KINDS[] = { "-", "Road", "Sidewalk", "Leaves", "Grass", "Treebark", "Wall", "Other", "Line", "Arrow", "Clouds", "Stars", "Moon", "Car", "Lightning", "Water", "Lights", "Sunflare", "Smoke", "Carlights", "Blood", "Sign", "Roadgloss", "Windows", "Pole" };
+constexpr int N = 25, W = 512, LV = 10, CW = 128;
 
 static uint16_t c565(float r, float g, float b) { auto q = [](float v, int m) { v = v < 0 ? 0 : v > 1 ? 1 : v; return int(v * m + .5f); }; return uint16_t((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)); }
 static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n) { for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; } return h; }
@@ -63,9 +63,9 @@ int main(int argc, char **argv)
 
 	WNDCLASSW wc = {}; wc.lpfnWndProc = wp; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"zanall";
 	RegisterClassW(&wc);
-	HWND hwnd = CreateWindowW(L"zanall", L"Zan add-on all kinds", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 800, 560, nullptr, nullptr, wc.hInstance, nullptr);
+	HWND hwnd = CreateWindowW(L"zanall", L"Zan add-on all kinds", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 800, 680, nullptr, nullptr, wc.hInstance, nullptr);
 	DXGI_SWAP_CHAIN_DESC sd = {};
-	sd.BufferCount = 1; sd.BufferDesc.Width = CW * 6; sd.BufferDesc.Height = CW * 4; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	sd.BufferCount = 1; sd.BufferDesc.Width = CW * 6; sd.BufferDesc.Height = CW * 5; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.OutputWindow = hwnd; sd.SampleDesc.Count = 1; sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 	ID3D11Device *dev = nullptr; ID3D11DeviceContext *ctx = nullptr; IDXGISwapChain *sc = nullptr;
 	if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &sd, &sc, &dev, nullptr, &ctx))) { printf("E2E device failed\n"); return 2; }
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
 	{ D3D11_TEXTURE2D_DESC g2 = bd; g2.BindFlags = D3D11_BIND_RENDER_TARGET; ID3D11Texture2D *t = nullptr; dev->CreateTexture2D(&g2, nullptr, &t); dev->CreateRenderTargetView(t, nullptr, &rtv[1]); }
 	bd.Usage = D3D11_USAGE_STAGING; bd.BindFlags = 0; bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; bd.MiscFlags = 0;
 	ID3D11Texture2D *st = nullptr; dev->CreateTexture2D(&bd, nullptr, &st);
-	D3D11_VIEWPORT vp = { 0, 0, float(CW * 6), float(CW * 4), 0, 1 };
+	D3D11_VIEWPORT vp = { 0, 0, float(CW * 6), float(CW * 5), 0, 1 };
 	for (int f = 0; f < frames; ++f) {
 		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
@@ -126,7 +126,7 @@ int main(int argc, char **argv)
 				printf("\n");
 				FILE *bf = fopen("shot.bmp", "wb");
 				if (bf) {
-					const uint32_t BW = CW * 6, BH = CW * 4, rs = BW * 3, sz = 54 + rs * BH; uint8_t h[54] = { 'B', 'M' };
+					const uint32_t BW = CW * 6, BH = CW * 5, rs = BW * 3, sz = 54 + rs * BH; uint8_t h[54] = { 'B', 'M' };
 					memcpy(h + 2, &sz, 4); h[10] = 54; h[14] = 40; memcpy(h + 18, &BW, 4); memcpy(h + 22, &BH, 4); h[26] = 1; h[28] = 24; fwrite(h, 1, 54, bf);
 					std::vector<uint8_t> row(rs);
 					for (int y = BH - 1; y >= 0; --y) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch; for (uint32_t x = 0; x < BW; ++x) { row[x * 3] = p[x * 4 + 2]; row[x * 3 + 1] = p[x * 4 + 1]; row[x * 3 + 2] = p[x * 4]; } fwrite(row.data(), 1, rs, bf); }
