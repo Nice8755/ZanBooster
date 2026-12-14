@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.11",
-    "sha256": "9744e3d05f14d9133fb6182c5deeafaec7b0dea9fae93ae23b7a5c9b3a7a6bfd",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/273a4c32e6e860b469ea63d4c3e13dedd32fcab3/ZanBooster.exe",
-    "notes": "เครื่องที่ยังไม่มีพรีเมียม: แถบรับพรีเมียมเบต้าฟรี 30 วันในหน้าหลัก กดแล้วบอกวิธีรับในดิสคอร์ด"
+    "version": "4.21.12",
+    "sha256": "9b9a26d9f7c6d549eeefc15aa0865f88301424a3ae4b67e06ff1a4ae0cca3f4c",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/85ecdfcbb36a84457229e4775cf4847b68e9bf85/ZanBooster.exe",
+    "notes": "แถบรับพรีเมียมเบต้าไม่ขึ้นซ้ำกับเครื่องที่ได้เบต้าแล้ว หรือกดเปิดดิสคอร์ดไปแล้ว"
   },
   "vip": {
     "version": "4.21.10",
