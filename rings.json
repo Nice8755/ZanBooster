@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.09",
-    "sha256": "d08a7648a0f6cbb7c784d73b1ef75d0e36ed3298c3f8338bdf3f9da126b0f7a2",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/be33171ea19dc7376e01d24b10d62d7c991bc03d/ZanBooster.exe",
-    "notes": "ฉากเปิดโปรแกรมมีเสียงประกอบตามธีมแล้ว ปิดได้ที่ปุ่มจานสี → เสียงตามธีม"
+    "version": "4.21.10",
+    "sha256": "1f066773b19b374bd96b323af8f42910c45745bff8320a0123a21ad7f58d7a68",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/d8a309daa64917b80a674b97f604bb6239a0721c/ZanBooster.exe",
+    "notes": "พรีเซ็ต Zan ใหม่ Urban Grey (เทาเย็น คมชัด) · ตัวเสริม: เสาไฟเปลี่ยนสีได้ (จดเสาก่อน) · หญ้ากลับมาเปลี่ยนสีได้"
   },
   "vip": {
     "version": "4.21.09",
