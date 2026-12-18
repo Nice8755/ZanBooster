@@ -859,10 +859,11 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 	const float hd = hd_kind(k) && (k != 6 || g_style[6] > 0) ? g_hd : 0; // 4.21.07 ผนังเดิมของเกม = ไม่แตะ
 	if (!styled && hd <= 0) return 0;
 	const float extra = !styled ? 0 : k == 1 ? g_roadDark : k == 2 ? g_walkDark : 0;
+	auto mi = g_marks.count(hash) ? g_markInfo.find(hash) : g_markInfo.end(); // 4.21.04 จดเอง (ไม่ใช่จดอัตโนมัติ) หรืออยู่ในรายชื่อถนน = ปูได้เลย ไม่ต้องตรวจหน้าตารูป
+	const bool force = g_marks.count(hash) ? (mi == g_markInfo.end() || mi->second.rfind("auto", 0) != 0) : (k == 1 && g_builtin.count(hash) != 0);
 	if (q) {
 		q->k = k; q->l = styled ? look_of(k) : KSTY[k].s[0].l; q->amt = g_amount[k]; q->extra = extra; q->surf = styled ? KSTY[k].s[g_style[k]].surf : 0; q->hd = hd;
-		auto mi = g_marks.count(hash) ? g_markInfo.find(hash) : g_markInfo.end(); // 4.21.04 จดเอง (ไม่ใช่จดอัตโนมัติ) หรืออยู่ในรายชื่อถนน = ปูได้เลย ไม่ต้องตรวจหน้าตารูป
-		q->force = g_marks.count(hash) ? (mi == g_markInfo.end() || mi->second.rfind("auto", 0) != 0) : (k == 1 && g_builtin.count(hash) != 0);
+		q->force = force;
 		if (k == 22) q->surf = 601; // 4.21.07 road_maps
 		if (q->surf == 0 && styled) q->lut = g_lut[k];
 	}
@@ -873,7 +874,7 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 	else if (k == 1) col = uint64_t(lroundf(g_wet * 100)) | (k == 1 ? uint64_t(lroundf(g_roadHue * 100)) << 7 : 0); // 4.20.68 ถนนเปียก (ถนน/ความเงาไม่มีสีวงล้อ ใช้ช่องนี้แทน) · 4.20.97 + สีถนน
 	else if (k == 8 || k == 9) col = uint64_t(lroundf(g_lineHue * 1000)); // 4.20.97 สีเส้น
 	else if (styled && aurora_style(k, g_style[k])) { col = g_auroraPh + 1; if (q) q->t = float(g_auroraPh) / AUR_N; } // 4.21.00 จังหวะออโรร่า
-	return 1 | col << 1 | uint64_t(k) << 56 | uint64_t(styled ? g_style[k] : 0) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(hd * 100)) << 24 | uint64_t(lroundf(extra * 100) + 100) << 16;
+	return 1 | col << 1 | uint64_t(force) << 62 | uint64_t(k) << 56 | uint64_t(styled ? g_style[k] : 0) << 48 | uint64_t(lroundf(g_amount[k] * 100)) << 32 | uint64_t(lroundf(hd * 100)) << 24 | uint64_t(lroundf(extra * 100) + 100) << 16;
 }
 
 // 4.20.47 ภาพตัวอย่างของลาย Zan: เปลี่ยนสีพื้นเป็นสีของประเทศทันที (ทำเร็ว) ระหว่างเธรดเบื้องหลังทำลายจริง · เรียกตอนถือ g_mtx
@@ -943,7 +944,7 @@ std::unordered_map<uint64_t, rep_ent> g_viewRep;
 // แบบสี (LUT) / สีชมพู / รูปเดิม เร็วอยู่แล้ว ทำทันทีเหมือนเดิม
 using sub_bufs = std::vector<std::vector<uint8_t>>;
 struct cache_ent { std::shared_ptr<const sub_bufs> d; size_t bytes = 0; };
-struct job { uint64_t key = 0, styleGen = 0; std::shared_ptr<orig_tex> o; style_req q; };
+struct job { uint64_t key = 0, styleGen = 0; std::shared_ptr<orig_tex> o; style_req q; bool save = false; }; // save = ช้า (ลาย Zan / HD) เก็บลงเครื่อง
 constexpr uint64_t PV_TAG = 0x5EED5EED00000000ull; // 4.20.47 ลายเซ็น ^ PV_TAG = ภาพตัวอย่าง (สีของประเทศ ทำเร็ว) ระหว่างรอลายจริง
 size_t g_cacheCap = size_t(384) << 20; // 4.20.47 ตามแรม (แรม/12, 384 MB - 1 GB) สลับประเทศกลับไปมาได้ทันที
 std::mutex g_cacheMtx;
@@ -967,15 +968,144 @@ uint64_t cache_key(uint64_t hash, uint64_t sig, const resource_desc &d)
 	return hash ^ (sig * 0x9E3779B97F4A7C15ull) ^ (sig >> 29) ^ ((dim + 1) * 0xD6E8FEB86659FD93ull);
 }
 
-std::shared_ptr<const sub_bufs> cache_get(uint64_t key)
+// ===== 4.21.14 เก็บลายที่ทำเสร็จลงเครื่อง (plugins\Zan_Cache) =====
+// เดิมลายอยู่แค่ในแรม เข้าเกมใหม่ทุกครั้งต้องรอทำใหม่หมด → เก็บลงไฟล์ ครั้งต่อไปเกมโหลดรูปเป็นลายใหม่ทันที
+// ชื่อไฟล์ขึ้นต้นด้วยรหัสรุ่นของตัวเสริม (ZC_TAG) รุ่นใหม่วิธีทำลายอาจเปลี่ยน → ไฟล์ของรุ่นเก่าลบทิ้ง · เต็ม 2 GB ลบไฟล์เก่าสุด
+uint32_t zc_tag()
 {
+	uint32_t h = 2166136261u;
+	for (const char *c = __DATE__ " " __TIME__; *c; ++c) { h ^= uint8_t(*c); h *= 16777619u; }
+	return h;
+}
+const uint32_t ZC_TAG = zc_tag();
+constexpr uint64_t ZC_CAP = uint64_t(2048) << 20;
+std::once_flag g_zcOnce;
+std::wstring g_zcDir;
+std::unordered_set<uint64_t> g_zcKeys; // มีไฟล์ในเครื่อง (ใต้ g_cacheMtx)
+uint64_t g_zcBytes = 0;
+std::atomic<int> g_zcHit{ 0 }, g_zcSaved{ 0 };
+
+std::wstring zc_path(uint64_t key)
+{
+	wchar_t n[48];
+	swprintf_s(n, L"%08X_%016llX.zc", ZC_TAG, (unsigned long long)key);
+	return g_zcDir + n;
+}
+
+void zc_init()
+{
+	std::call_once(g_zcOnce, [] {
+		if (g_file.empty()) return;
+		const std::wstring dir = g_file.substr(0, g_file.size() - 11) + L"Zan_Cache\\";
+		CreateDirectoryW(dir.c_str(), nullptr);
+		wchar_t pre[16];
+		swprintf_s(pre, L"%08X_", ZC_TAG);
+		struct fe { std::wstring n; uint64_t sz; uint64_t t; };
+		std::vector<fe> mine;
+		WIN32_FIND_DATAW fd;
+		HANDLE h = FindFirstFileW((dir + L"*.zc").c_str(), &fd);
+		if (h != INVALID_HANDLE_VALUE) {
+			do {
+				const std::wstring n = fd.cFileName;
+				const uint64_t sz = uint64_t(fd.nFileSizeHigh) << 32 | fd.nFileSizeLow;
+				if (n.size() != 29 || n.compare(0, 9, pre) != 0) { DeleteFileW((dir + n).c_str()); continue; } // ไฟล์ของรุ่นเก่า
+				mine.push_back({ n, sz, uint64_t(fd.ftLastWriteTime.dwHighDateTime) << 32 | fd.ftLastWriteTime.dwLowDateTime });
+			} while (FindNextFileW(h, &fd));
+			FindClose(h);
+		}
+		uint64_t total = 0;
+		for (auto &f : mine) total += f.sz;
+		if (total > ZC_CAP) { // เก่าสุดก่อน
+			std::sort(mine.begin(), mine.end(), [](const fe &a, const fe &b) { return a.t < b.t; });
+			size_t i = 0;
+			while (total > ZC_CAP * 3 / 4 && i < mine.size()) { DeleteFileW((dir + mine[i].n).c_str()); total -= mine[i].sz; mine[i].n.clear(); ++i; }
+		}
+		std::lock_guard<std::mutex> lock(g_cacheMtx);
+		g_zcDir = dir;
+		g_zcBytes = total;
+		for (auto &f : mine) if (!f.n.empty()) g_zcKeys.insert(std::wcstoull(f.n.c_str() + 9, nullptr, 16));
+	});
+}
+
+// ไฟล์: "ZC1\0" u32 tag, u32 จำนวนชิ้น, ต่อชิ้น u32 ขนาด + ข้อมูล
+std::shared_ptr<sub_bufs> zc_read(uint64_t key)
+{
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, zc_path(key).c_str(), L"rb") != 0 || f == nullptr) return nullptr;
+	auto out = std::make_shared<sub_bufs>();
+	char mg[4]; uint32_t tag = 0, n = 0;
+	bool ok = fread(mg, 1, 4, f) == 4 && memcmp(mg, "ZC1", 4) == 0 && fread(&tag, 4, 1, f) == 1 && tag == ZC_TAG && fread(&n, 4, 1, f) == 1 && n > 0 && n <= 4096;
+	if (ok) {
+		out->resize(n);
+		for (uint32_t i = 0; ok && i < n; ++i) {
+			uint32_t sz = 0;
+			ok = fread(&sz, 4, 1, f) == 1 && sz <= (256u << 20);
+			if (ok && sz) { (*out)[i].resize(sz); ok = fread((*out)[i].data(), 1, sz, f) == sz; }
+		}
+	}
+	fclose(f);
+	return ok ? out : nullptr;
+}
+
+void zc_write(uint64_t key, const sub_bufs &d) // เธรดเบื้องหลังเท่านั้น
+{
+	if (g_zcDir.empty()) return;
+	uint64_t b = 12;
+	for (auto &v : d) b += 4 + v.size();
+	{
+		std::lock_guard<std::mutex> lock(g_cacheMtx);
+		if (g_zcKeys.count(key) || g_zcBytes + b > ZC_CAP) return; // เต็ม = ไม่เก็บเพิ่ม (รอบหน้าเข้าเกม zc_init ลบของเก่าให้)
+	}
+	const std::wstring p = zc_path(key), tmp = p + L".tmp";
+	FILE *f = nullptr;
+	if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || f == nullptr) return;
+	const uint32_t n = uint32_t(d.size());
+	bool ok = fwrite("ZC1", 1, 4, f) == 4 && fwrite(&ZC_TAG, 4, 1, f) == 1 && fwrite(&n, 4, 1, f) == 1;
+	for (auto &v : d) { const uint32_t sz = uint32_t(v.size()); ok = ok && fwrite(&sz, 4, 1, f) == 1 && (sz == 0 || fwrite(v.data(), 1, sz, f) == sz); }
+	ok = fclose(f) == 0 && ok;
+	if (!ok || !MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) { DeleteFileW(tmp.c_str()); return; }
 	std::lock_guard<std::mutex> lock(g_cacheMtx);
-	auto it = g_cache.find(key);
-	return it == g_cache.end() ? nullptr : it->second.d;
+	if (g_zcKeys.insert(key).second) g_zcBytes += b;
+	++g_zcSaved;
+}
+
+void cache_put_locked(uint64_t key, const std::shared_ptr<const sub_bufs> &d)
+{
+	if (g_cache.count(key)) return;
+	size_t b = 0;
+	for (auto &v : *d) b += v.size();
+	g_cache[key] = { d, b };
+	g_cacheOrder.push_back(key);
+	g_cacheBytes += b;
+	while (g_cacheBytes > g_cacheCap && !g_cacheOrder.empty()) { // ลืมของเก่าสุด
+		auto it = g_cache.find(g_cacheOrder.front());
+		g_cacheOrder.pop_front();
+		if (it == g_cache.end()) continue;
+		g_cacheBytes -= std::min(g_cacheBytes, it->second.bytes);
+		g_cache.erase(it);
+	}
+}
+
+// disk = อ่านไฟล์ในเครื่องได้ (ตอนเกมโหลดรูป ไม่ใช่ตอนวาดเฟรม)
+std::shared_ptr<const sub_bufs> cache_get(uint64_t key, bool disk = false)
+{
+	{
+		std::lock_guard<std::mutex> lock(g_cacheMtx);
+		auto it = g_cache.find(key);
+		if (it != g_cache.end()) return it->second.d;
+		if (!disk || !g_zcKeys.count(key)) return nullptr;
+	}
+	std::shared_ptr<const sub_bufs> d = zc_read(key);
+	std::lock_guard<std::mutex> lock(g_cacheMtx);
+	if (!d) { g_zcKeys.erase(key); return nullptr; }
+	++g_zcHit;
+	cache_put_locked(key, d);
+	return d;
 }
 
 void worker_main()
 {
+	zc_init();
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); // ไม่แย่ง CPU เกม (4.20.46 ต่ำสุด เห็น CPU 100% ตอนเปลี่ยน)
 	for (;;) {
 		job j;
@@ -989,28 +1119,21 @@ void worker_main()
 		}
 		std::shared_ptr<sub_bufs> out;
 		if (j.styleGen == g_styleGen.load()) { // แบบยังเป็นแบบนี้อยู่ไหม (กดสลับประเทศเร็ว ๆ ไม่ต้องทำของเก่า)
-			out = std::make_shared<sub_bufs>();
-			style_subs(j.o->src(), j.q, j.o->hash, *out);
+			bool onDisk;
+			{ std::lock_guard<std::mutex> lock(g_cacheMtx); onDisk = g_zcKeys.count(j.key) != 0; }
+			if (onDisk && (out = zc_read(j.key)) != nullptr) ++g_zcHit; // 4.21.14 เคยทำไว้แล้ว อ่านจากเครื่อง ไม่ต้องทำใหม่
+			else {
+				out = std::make_shared<sub_bufs>();
+				style_subs(j.o->src(), j.q, j.o->hash, *out);
+				if (j.save && !out->empty()) zc_write(j.key, *out);
+			}
 		}
 		std::lock_guard<std::mutex> lock(g_cacheMtx);
 		g_jobKeys.erase(j.key);
 		--g_jobsBusy; ++g_jobsDone;
 		g_jobsLeft = int(g_jobs.size());
 		if (!out) continue;
-		size_t b = 0;
-		for (auto &v : *out) b += v.size();
-		if (g_cache.count(j.key) == 0) {
-			g_cache[j.key] = { out, b };
-			g_cacheOrder.push_back(j.key);
-			g_cacheBytes += b;
-		}
-		while (g_cacheBytes > g_cacheCap && !g_cacheOrder.empty()) { // ลืมของเก่าสุด
-			auto it = g_cache.find(g_cacheOrder.front());
-			g_cacheOrder.pop_front();
-			if (it == g_cache.end()) continue;
-			g_cacheBytes -= std::min(g_cacheBytes, it->second.bytes);
-			g_cache.erase(it);
-		}
+		cache_put_locked(j.key, out);
 	}
 }
 
@@ -1020,7 +1143,8 @@ void job_add(uint64_t key, const std::shared_ptr<orig_tex> &o, const style_req &
 	if (g_stop || g_jobKeys.count(key) || g_cache.count(key)) return;
 	if (g_workers.empty()) { const unsigned hc = std::thread::hardware_concurrency(); const unsigned n = std::max(2u, std::min(4u, hc / 3)); /* 4.20.47 ความสำคัญต่ำสุด เกมแย่งได้เสมอ → ใช้หลายตัวได้ ถนนขึ้นไว */ for (unsigned i = 0; i < n; ++i) g_workers.emplace_back(worker_main); }
 	g_jobKeys.insert(key);
-	if (front) g_jobs.push_front({ key, g_styleGen.load(), o, q }); else g_jobs.push_back({ key, g_styleGen.load(), o, q }); // ภาพตัวอย่างทำก่อน
+	const bool save = !front && (q.surf != 0 || q.hd > 0); // ภาพตัวอย่าง/แบบสีทำเร็วอยู่แล้ว ไม่ต้องเก็บ
+	if (front) g_jobs.push_front({ key, g_styleGen.load(), o, q, save }); else g_jobs.push_back({ key, g_styleGen.load(), o, q, save }); // ภาพตัวอย่างทำก่อน
 	++g_jobsTotal;
 	g_jobsLeft = int(g_jobs.size());
 	g_cv.notify_one();
@@ -1635,8 +1759,9 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.10 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.14 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
+	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
 	{ int p22 = 0, p6 = 0, p0 = 0; for (auto &e : g_pair) (e.second == 22 ? p22 : e.second == 6 ? p6 : p0)++; fprintf(f, "pair on=%d slot=%d sure=%d roadmaps=%d walls=%d not=%d fetched=%d\n", int(g_prOn.load()), g_prSlot.load(), int(g_prSure.load()), p22, p6, p0, g_fetchN);
@@ -2090,7 +2215,8 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		// ยังไม่มี = เกมใช้รูปเดิมไปก่อน แล้วเธรดเบื้องหลังทำให้ สลับให้ทีหลัง (ไม่กี่วินาที)
 		std::shared_ptr<const sub_bufs> ready;
 		sub_bufs out;
-		ready = cache_get(cache_key(hash, sig, d));
+		zc_init();
+		ready = cache_get(cache_key(hash, sig, d), true); // 4.21.14 เคยทำไว้ = มีในเครื่อง ใส่ลายจริงตอนโหลดเลย
 		if (!ready && q.surf == 0 && q.hd <= 0) { style_subs(s, q, hash, out); } // แบบสี: เร็ว ทำตอนโหลดได้ (HD ช้า ทำเบื้องหลัง)
 		else if (!ready) { // 4.20.47 ลาย Zan ยังไม่มี → ใส่ภาพตัวอย่าง (สีของประเทศ) ตอนโหลดเลย ไม่เห็นถนนเดิมโผล่ แล้วค่อยสลับเป็นลายจริง
 			style_req pv; bool okp;

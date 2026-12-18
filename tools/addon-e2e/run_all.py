@@ -100,6 +100,26 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
     if os.path.exists(lg): print(''.join('LOG ' + l for l in open(lg) if 'pair' in l or 'slots' in l or 'jobs' in l))
     print('TWIN', name, 'small', twin[name][0] if twin[name] else out[-200:], 'full', twin[name][1] if twin[name] else '')
 
+# 4.21.14 patterns saved to disk: same folder twice, the second run is short and must show the Zan pattern straight away
+disk = {}
+dd = os.path.join(work, 'disk')
+shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle1=14\r\nStyle2=15\r\n')
+for run, frames in (('first', '1200'), ('second', '60')):
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), frames], cwd=dd, capture_output=True, text=True, timeout=240).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    lg = os.path.join(dd, 'Zan_Log.txt')
+    log = open(lg).read() if os.path.exists(lg) else ''
+    dl = next((l for l in log.splitlines() if l.startswith('disk ')), 'no disk line')
+    disk[run] = ([tuple(map(float, c.split(','))) for c in line.split()[2:]], dl)
+    print('DISK', run, dl, 'files', len([f for f in os.listdir(os.path.join(dd, 'Zan_Cache'))]) if os.path.isdir(os.path.join(dd, 'Zan_Cache')) else 'no Zan_Cache')
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
@@ -108,6 +128,12 @@ print('MIGRATE', mig.get('style1', ''))
 if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')
 if not base or len(base) != N: print('E2E FAIL: no baseline'); sys.exit(1)
+for k in (1, 2):
+    a, b = disk.get('first', ([], ''))[0], disk.get('second', ([], ''))[0]
+    if len(a) != N or len(b) != N: bad.append('disk: no result'); break
+    if not moved(a[k], base[k]): bad.append(f'disk: {kinds[k]} first run did not change')
+    if diff(a[k], b[k]) > 2: bad.append(f'disk: {kinds[k]} second run not the Zan pattern straight away ({a[k]} vs {b[k]})')
+if not re.search(r'disk hit=[1-9]', disk.get('second', ([], ''))[1]): bad.append('disk: second run did not read saved patterns: ' + disk.get('second', ([], ''))[1])
 table = {}
 for name, d in cases[1:]:
     r = res.get(name)
