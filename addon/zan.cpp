@@ -1008,7 +1008,7 @@ void zc_init()
 			do {
 				const std::wstring n = fd.cFileName;
 				const uint64_t sz = uint64_t(fd.nFileSizeHigh) << 32 | fd.nFileSizeLow;
-				if (n.size() != 29 || n.compare(0, 9, pre) != 0) { DeleteFileW((dir + n).c_str()); continue; } // ไฟล์ของรุ่นเก่า
+				if (n.size() != 28 || n.compare(0, 9, pre) != 0) { DeleteFileW((dir + n).c_str()); continue; } // ไฟล์ของรุ่นเก่า
 				mine.push_back({ n, sz, uint64_t(fd.ftLastWriteTime.dwHighDateTime) << 32 | fd.ftLastWriteTime.dwLowDateTime });
 			} while (FindNextFileW(h, &fd));
 			FindClose(h);
@@ -2042,6 +2042,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 void changed();
 void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
+	zc_init();
 	std::lock_guard<std::mutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) {
 		if (g_flash != 0) { g_flash = 0; ++g_gen; }
@@ -2149,6 +2150,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	t_pre.ok = false; t_orig.reset();
 	// 4.20.61 ปิดอยู่ก็เก็บต้นฉบับถนน/ต้นไม้ที่หาเจอ (ไม่แต่ง) ไม่งั้นเปิดทีหลังระหว่างเล่น รูปที่โหลดไปแล้วเปลี่ยนไม่ได้ = ถนนไม่ติด
 	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	zc_init(); // 4.21.14 รู้ก่อนว่าลายไหนมีในเครื่อง
 	const uint64_t hash = tex_qhash(d, init), oldHash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
 	if (g_collect) collect_add(d, init, hash, cat); // 4.20.79 เก็บรูปให้ทีมงาน
