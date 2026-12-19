@@ -104,6 +104,16 @@ int main(int argc, char **argv)
 	bd.Usage = D3D11_USAGE_STAGING; bd.BindFlags = 0; bd.CPUAccessFlags = D3D11_CPU_ACCESS_READ; bd.MiscFlags = 0;
 	ID3D11Texture2D *st = nullptr; dev->CreateTexture2D(&bd, nullptr, &st);
 	D3D11_VIEWPORT vp = { 0, 0, float(CW * 6), float(CW * 5), 0, 1 };
+	// 4.21.20 เปลี่ยนทั้งท้องฟ้า: ฉากแบบ GTA = G-buffer 2 แผ่น + ระยะลึกกลับด้าน (ฟ้า = 0) + เมทริกซ์กล้อง 256 ไบต์ → วาดลงจอ → HUD
+	char skyv[16] = {}; const bool skyT = GetEnvironmentVariableA("ZAN_SKYTEST", skyv, 16) > 0; const float yaw = float(atof(skyv)) * 3.14159265f / 180.f;
+	ID3D11RenderTargetView *grt[2] = {}; ID3D11DepthStencilView *dsv = nullptr; ID3D11DepthStencilState *dss = nullptr; ID3D11Buffer *cb = nullptr;
+	if (skyT) {
+		D3D11_TEXTURE2D_DESC g = {}; g.Width = CW * 6; g.Height = CW * 5; g.MipLevels = g.ArraySize = 1; g.Format = DXGI_FORMAT_R8G8B8A8_UNORM; g.SampleDesc.Count = 1; g.BindFlags = D3D11_BIND_RENDER_TARGET;
+		for (auto &r : grt) { ID3D11Texture2D *t = nullptr; dev->CreateTexture2D(&g, nullptr, &t); dev->CreateRenderTargetView(t, nullptr, &r); }
+		g.Format = DXGI_FORMAT_D32_FLOAT; g.BindFlags = D3D11_BIND_DEPTH_STENCIL; ID3D11Texture2D *t = nullptr; dev->CreateTexture2D(&g, nullptr, &t); dev->CreateDepthStencilView(t, nullptr, &dsv);
+		D3D11_DEPTH_STENCIL_DESC dd = {}; dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL; dev->CreateDepthStencilState(&dd, &dss);
+		D3D11_BUFFER_DESC b = {}; b.ByteWidth = 256; b.Usage = D3D11_USAGE_DYNAMIC; b.BindFlags = D3D11_BIND_CONSTANT_BUFFER; b.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; dev->CreateBuffer(&b, nullptr, &cb);
+	}
 	for (int f = 0; f < frames; ++f) {
 		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
@@ -112,6 +122,27 @@ int main(int argc, char **argv)
 		static const bool wallDraw = GetEnvironmentVariableA("ZAN_WALLDRAW", nullptr, 0) > 0;
 		if (wallDraw) { ctx->PSSetShaderResources(0, 1, srv); ctx->Draw(3, 0); } // วาดผนังแบบเกม: ผูกรูปสีรูปเดียวแล้ววาด
 		ctx->PSSetShaderResources(0, N, srv);
+		if (skyT) {
+			const float zero[4] = {}; ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.f, 0);
+			ctx->OMSetDepthStencilState(dss, 0); ctx->OMSetRenderTargets(2, grt, dsv);
+			const float cp = std::cos(.35f), sp = std::sin(.35f), F[3] = { std::sin(yaw) * cp, std::cos(yaw) * cp, sp }, R[3] = { std::cos(yaw), -std::sin(yaw), 0 };
+			const float U[3] = { R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0] }, pos[3] = { 120.f, -340.f, 30.f };
+			const float ty = .47f, tx = ty * 6.f / 5.f;
+			float m[4][4][4] = {};
+			for (int i = 0; i < 4; ++i) m[0][i][i] = 1.f;
+			for (int i = 0; i < 3; ++i) { m[1][i][0] = R[i]; m[1][i][1] = U[i]; m[1][i][2] = -F[i]; m[3][0][i] = R[i]; m[3][1][i] = U[i]; m[3][2][i] = -F[i]; m[3][3][i] = pos[i]; m[1][3][0] -= pos[i] * R[i]; m[1][3][1] -= pos[i] * U[i]; m[1][3][2] += pos[i] * F[i]; }
+			m[1][3][3] = m[3][3][3] = 1.f;
+			for (int i = 0; i < 4; ++i) { m[2][i][0] = m[1][i][0] / tx; m[2][i][1] = m[1][i][1] / ty; m[2][i][3] = -m[1][i][2]; }
+			m[2][3][2] = .1f;
+			D3D11_MAPPED_SUBRESOURCE mp; if (SUCCEEDED(ctx->Map(cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) { memcpy(mp.pData, m, 256); ctx->Unmap(cb, 0); }
+			ctx->VSSetConstantBuffers(1, 1, &cb);
+			const D3D11_VIEWPORT ground = { 0, float(CW * 2), float(CW * 6), float(CW * 3), .01f, .01f };
+			ctx->RSSetViewports(1, &vp); { D3D11_VIEWPORT far0 = vp; far0.MaxDepth = 0; ctx->RSSetViewports(1, &far0); ctx->Draw(3, 0); }
+			ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0);
+			ctx->OMSetRenderTargets(1, rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->Draw(3, 0);
+			const D3D11_VIEWPORT hud = { 150, 40, 60, 60, 0, 1 }; // HUD บนฟ้า (ช่อง 1 ได้สีของช่อง 5)
+			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
+		} else
 		ctx->Draw(3, 0);
 		// 4.21.19 เกมโหลด/ทิ้งรูปตลอดเวลาแบบขับรถ: รูปถูกปล่อยทั้งที่ยังผูกอยู่และการ์ดจอยังวาดไม่เสร็จ → D3D11 ลบทีหลังในคำสั่งของตัวเสริมเอง (ตัวเก่าเกมล้ม)
 		static const bool churn = GetEnvironmentVariableA("ZAN_CHURN", nullptr, 0) > 0;
