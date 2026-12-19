@@ -64,14 +64,19 @@ inline void stars(uint32_t W, uint32_t H, std::vector<float> &px, int mode, floa
 			const float dust = fbm(u, v, 8, 5, seed) , lane = fbm(u, v, 24, 4, seed + 77);
 			float g[3] = { 0, 0, 0 };
 			if (band > 0) {
-				const float b = band * (.35f + .65f * sstep(.3f, .72f, dust)) * (1 - .6f * sstep(.55f, .75f, lane));
-				if (mode == 1) { g[0] = b * .34f; g[1] = b * .31f; g[2] = b * .29f; }
-				else { g[0] = b * .22f; g[1] = b * .22f; g[2] = b * .36f; }
+				// 4.21.20 สมจริงขึ้น: เดิมเป็นก้อนฟุ้งสีน้ำตาลมีรูดำ (ดูเหมือนเมฆสกปรก) → แสงจาง ๆ เนียน สีขาวอมฟ้า แกนกลางอุ่นนิด
+				// ริ้วฝุ่นมืดเป็นแนวยาวตามแถบ (ไม่ใช่จุดด่าง) และดาวเม็ดเล็กหนาแน่นในแถบ
+				const float c = v - .5f - .22f * std::sin(u * 6.2831853f);
+				const float rift = std::exp(-(c + .012f * (lane - .5f) * 4) * (c + .012f * (lane - .5f) * 4) / .0012f) * (mode == 1 ? .55f : .25f);
+				const float b = band * (.55f + .45f * dust) * (1 - rift);
+				const float core = std::exp(-c * c / .004f);
+				if (mode == 1) { g[0] = b * (.11f + .04f * core); g[1] = b * (.115f + .025f * core); g[2] = b * .14f; }
+				else { g[0] = b * .12f; g[1] = b * .12f; g[2] = b * .20f; }
 			}
-			const float r = rnd(x, y, seed + 9), dd = dens * (1 + 5 * band);
+			const float r = rnd(x, y, seed + 9), dd = dens * (1 + 12 * band);
 			if (r < dd) {
-				const float s = std::pow(1 - r / dd, 3.f) * .9f + .1f, t = rnd(x, y, seed + 21);
-				g[0] += s * (t < .3f ? .80f : 1.f); g[1] += s * .95f; g[2] += s * (t > .7f ? .85f : 1.f);
+				const float s = std::pow(1 - r / dd, 3.f) * .9f + .1f, t = rnd(x, y, seed + 21), f = r < dens ? 1.f : .45f; // ดาวในแถบส่วนใหญ่เป็นเม็ดจาง
+				g[0] += f * s * (t < .3f ? .80f : 1.f); g[1] += f * s * .95f; g[2] += f * s * (t > .7f ? .85f : 1.f);
 			}
 			for (int c = 0; c < 3; ++c) p[c] += (std::max(p[c], std::min(1.f, g[c])) - p[c]) * amt;
 		}
@@ -82,23 +87,40 @@ inline void stars(uint32_t W, uint32_t H, std::vector<float> &px, int mode, floa
 // 4.21.00 t = จังหวะ 0..1 (วนครบรอบ ต่อกันไม่สะดุด) ให้ม่านแสงไหลช้า ๆ · ริ้วน้อยลง กว้างขึ้น (เดิม 48-64 ริ้ว ยืดบนฟ้าแล้วเป็นเส้นถี่เฉียง)
 inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, uint32_t seed, float t = 0)
 {
+	// 4.21.20 ม่านแสงแบบจริง (เดิมเป็นแถบหนาฟุ้งเป็นก้อน สีฟ้าอมเขียวทั้งแถบ): ม่านบางพับไปมา ขอบล่างคมสว่าง
+	// มีริ้วแสงละเอียดตั้งฉากกับม่าน (ไม่ใช่ลายเมฆ) ล่างเขียว บนจางเป็นม่วงแดงอ่อน ๆ และไม่ได้สว่างเท่ากันทั้งเส้น
 	const float TAU = 6.2831853f, ph = (seed % 1000) * .001f * TAU;
+	// ลายเส้นเดียวแบบวนรอบ (ต่อกันไร้รอยที่ขอบรูป)
+	auto n1 = [](float x, int per, uint32_t s) {
+		const float fl = std::floor(x); const int i = int(fl); const float f = x - fl, e = f * f * (3 - 2 * f);
+		const int a = ((i % per) + per) % per, b = (a + 1) % per;
+		return rnd(uint32_t(a), 7, s) + (rnd(uint32_t(b), 7, s) - rnd(uint32_t(a), 7, s)) * e; };
+	const float drift = t * TAU;
 	for (uint32_t y = 0; y < H; ++y)
 		for (uint32_t x = 0; x < W; ++x) {
 			float *p = &px[(size_t(y) * W + x) * 4];
 			const float u = (x + .5f) / W, v = (y + .5f) / H;
 			float g[3] = { 0, 0, 0 };
 			for (int i = 0; i < 2; ++i) {
-				const float v0 = .52f + .10f * std::sin(TAU * u + ph + i * 2.1f + TAU * t) + .04f * std::sin(TAU * 3 * u + ph * 2 + i - TAU * 2 * t) - .07f * i;
-				const float dy = v - v0;
-				const float band = dy > 0 ? std::exp(-dy * dy * 500.f) : std::exp(dy * 5.f); // ขอบล่างคม ม่านจางขึ้นด้านบน
-				const float r = std::pow(.5f + .5f * std::sin(TAU * (10 + 4 * i) * u + 2 * std::sin(TAU * 3 * u + ph + i + TAU * t) - TAU * 3 * t), 2.f);
-				const float n = fbm(u, v, 8, 3, seed + 31 * i);
-				const float w = band * (.7f + .3f * r) * (.6f + .4f * n) * (i ? .5f : .75f); // 4.21.01 ริ้วนุ่มลง
-				const float top = std::min(1.f, std::max(0.f, -dy * 6.f)); // สูงขึ้น = ฟ้าอมม่วงอ่อน
-				g[0] += w * (.18f + .10f * top); g[1] += w * (.95f - .45f * top); g[2] += w * (.50f + .45f * top);
+				// แนวม่าน: คลื่นใหญ่ช้า + พับเล็ก ๆ
+				const float v0 = .56f - .09f * i + .07f * std::sin(TAU * u + ph + i * 2.4f + drift) + .025f * std::sin(TAU * 4 * u + ph * 3 + i * 1.3f - drift * 2)
+					+ .012f * (n1(u * 24 + i * 5, 24, seed + 3 + i) - .5f);
+				const float dy = v0 - v; // บวก = สูงกว่าขอบล่าง
+				const float h = .16f + .10f * n1(u * 6 + t * 6, 6, seed + 11 + i); // ความสูงม่านไม่เท่ากัน
+				const float body = dy < 0 ? std::exp(-dy * dy * 2600.f) : std::exp(-dy / h) * (1 - .55f * std::exp(-dy * 90.f)) + .55f * std::exp(-dy * 90.f);
+				// ริ้วแสง: สองชั้น ละเอียด + กลาง (ขยับช้า ๆ ตามจังหวะ)
+				// ริ้วอยู่กับที่ (เลื่อนทีละจังหวะแล้วกระตุก) ม่านกับความแรงตามแนวยาวไหลแทน · เลื่อนครบรอบพอดี = วนต่อกันไม่สะดุด
+				const float sh = t;
+				const float r1 = n1(u * 96, 96, seed + 21 + i), r2 = n1(u * 34 + sh * 2, 34, seed + 41 + i);
+				const float rays = .35f + .65f * std::pow(r1 * .55f + r2 * .45f, 2.2f) * 1.6f;
+				// ความแรงตามแนวยาว: มีช่วงจาง/ขาด ไม่ใช่สว่างทั้งเส้น
+				const float along = sstep(.25f, .75f, n1(u * 5 + i * 2 + sh * 5, 5, seed + 61 + i));
+				const float w = body * rays * (.15f + .85f * along) * (i ? .55f : 1.f);
+				const float top = sstep(.02f, .20f, dy); // สูงขึ้น = เขียวจางลง ม่วงแดงอ่อน
+				const float edge = std::exp(-std::fabs(dy) * 140.f); // ขอบล่างขาวอมเขียว
+				g[0] += w * (.20f + .45f * top + .25f * edge); g[1] += w * (1.f - .80f * top + .10f * edge); g[2] += w * (.42f + .05f * top + .20f * edge);
 			}
-			for (int c = 0; c < 3; ++c) { const float o = 1 - (1 - p[c]) * (1 - std::min(1.f, g[c] * .38f)); p[c] += (o - p[c]) * amt; } // 4.21.01 จางลงครึ่งนึง = แสงบาง ๆ หลังดาว ไม่ใช่แผ่นสีบนฟ้า
+			for (int c = 0; c < 3; ++c) { const float o = 1 - (1 - p[c]) * (1 - std::min(1.f, g[c] * .36f)); p[c] += (o - p[c]) * amt; }
 		}
 }
 
