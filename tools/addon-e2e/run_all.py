@@ -120,10 +120,48 @@ for run, frames in (('first', '1200'), ('second', '60')):
     disk[run] = ([tuple(map(float, c.split(','))) for c in line.split()[2:]], dl)
     print('DISK', run, dl, 'files', len([f for f in os.listdir(os.path.join(dd, 'Zan_Cache'))]) if os.path.isdir(os.path.join(dd, 'Zan_Cache')) else 'no Zan_Cache')
 
+# 4.21.15 falling petals on screen (ReShade effect the add-on writes itself) + PrintScreen saves a picture and copies it
+import ctypes
+petal = {}
+for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    shots = os.path.join(dd, 'shots')
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=' + str(pv) + '\r\nShotClip=1\r\n')
+    u = ctypes.windll.user32
+    if u.OpenClipboard(None): u.EmptyClipboard(); u.CloseClipboard()
+    env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY='1')
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1500'], cwd=dd, env=env, capture_output=True, text=True, timeout=240).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    import time; time.sleep(1)
+    clip = bool(u.IsClipboardFormatAvailable(8))
+    fx = os.path.exists(os.path.join(dd, 'reshade-shaders', 'Shaders', 'Zan', 'ZanPetals.fx'))
+    jp = [f for f in os.listdir(shots)] if os.path.isdir(shots) else []
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    pl = next((l for l in log.splitlines() if l.startswith('petal=')), 'no petal line')
+    rl = os.path.join(dd, 'ReShade.log'); rlog = open(rl, encoding='utf-8', errors='replace').read() if os.path.exists(rl) else ''
+    errs = [l for l in rlog.splitlines() if 'ZanPetals' in l and ('rror' in l or 'ailed' in l)]
+    px = None
+    try:
+        from PIL import Image
+        px = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
+        im = px.resize((384, 320)); b = io.BytesIO(); im.save(b, 'JPEG', quality=85)
+        s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e)
+    petal[name] = (px, clip, fx, jp, pl, errs)
+    print('PETAL', name, 'fx', fx, 'shots', jp, 'clipboard', clip, pl, 'errors', errs[:3])
+    if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l)[:4000])
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
-CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 4, 6, 8, 9, 22, 24))  # 4.21.10 grass back + pole  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
+CAR = tuple(k for k in range(1, N) if k not in (1, 2, 3, 4, 6, 8, 9, 10, 11, 15, 16, 22, 24))  # 4.21.15 clouds, stars, water, street lights back  # 4.21.10 grass back + pole  # 4.21.04 only road, lines, sidewalk, leaves are left: the rest must stay untouched
 print('MIGRATE', mig.get('style1', ''))
 if mig.get('style1', '') != f'E2E migrate {N - 1}/{N - 1} old 0': bad.append('old texture codes not moved to the new quality-independent code: ' + mig.get('style1', 'none'))
 base = res.get('base')
@@ -178,6 +216,23 @@ for name, t in twin.items():
     if diff(t[0], t[1]) > 4: bad.append(f'{name}: same road in two sizes is not equally dark: {t[0][:3]} vs {t[1][:3]}')
     if max(t[0][:3]) > 45: bad.append(f'{name}: road is not black: {t[0][:3]}')
 if len(twin.get('twindark', [])) == N and len(twin.get('twin', [])) == N and max(twin['twindark'][1][:3]) >= max(twin['twin'][1][:3]): bad.append('darkness moved while playing did nothing')
+def pxdiff(a, b):
+    if a is None or b is None or a.size != b.size: return -1
+    from PIL import ImageChops
+    d = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v > 24 else 0)
+    return sum(1 for v in d.getdata() if v) / (a.size[0] * a.size[1])
+p0 = petal.get('petal0', (None,) * 6)
+for name in ('petal1', 'petal3'):
+    px, clip, fx, jp, pl, errs = petal.get(name, (None, False, False, [], '', ['no run']))
+    frac = pxdiff(px, p0[0])
+    print(f'PETAL {name}: {frac * 100:.2f}% of the screen covered')
+    if not fx: bad.append(f'{name}: ZanPetals.fx not written')
+    if errs: bad.append(f'{name}: ZanPetals.fx compile error {errs[:2]}')
+    if 'found=1' not in pl: bad.append(f'{name}: technique not found ({pl})')
+    if not (0.005 < frac < 0.25): bad.append(f'{name}: petals cover {frac * 100:.2f}% of the screen (want 0.5-25%)')
+    if not any(f.lower().endswith('.jpg') for f in jp): bad.append(f'{name}: PrintScreen saved no jpg ({jp})')
+    if not clip: bad.append(f'{name}: picture not copied to the clipboard ({pl})')
+if p0[0] is not None and 'found=1' not in p0[4]: bad.append(f'petal0: technique not found ({p0[4]})')
 if bad:
     print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)
-print('E2E ALL PASS: every kind, every style, HD, wet, darkness and custom colours change; unmarked texture untouched')
+print('E2E ALL PASS: every kind, every style, HD, wet, darkness and custom colours change; unmarked texture untouched; petals + screenshot copy work')

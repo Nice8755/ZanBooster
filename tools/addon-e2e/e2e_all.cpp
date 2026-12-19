@@ -112,6 +112,10 @@ int main(int argc, char **argv)
 		if (wallDraw) { ctx->PSSetShaderResources(0, 1, srv); ctx->Draw(3, 0); } // วาดผนังแบบเกม: ผูกรูปสีรูปเดียวแล้ววาด
 		ctx->PSSetShaderResources(0, N, srv);
 		ctx->Draw(3, 0);
+		static const bool post = GetEnvironmentVariableA("ZAN_POST", nullptr, 0) > 0; // 4.21.15 อ่านภาพหลัง ReShade วาดเอฟเฟกต์ (ของร่วงบนจอ)
+		if (post && f + 1 == frames) { sc->Present(0, 0); Sleep(8); }
+		static const bool shotKey = GetEnvironmentVariableA("ZAN_SHOTKEY", nullptr, 0) > 0; // 4.21.15 กด PrintScreen ให้ ReShade ถ่ายรูป
+		if (shotKey && f == frames / 3) { PostMessageW(hwnd, WM_KEYDOWN, VK_SNAPSHOT, 0x01370001); PostMessageW(hwnd, WM_KEYUP, VK_SNAPSHOT, 0xC1370001); }
 		if (f + 1 == frames) {
 			ctx->CopyResource(st, bb);
 			D3D11_MAPPED_SUBRESOURCE m;

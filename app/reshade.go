@@ -337,6 +337,8 @@ func (a *app) reshadeRemove(dir string) reshadeState {
 	}
 	zanThaiFontUndo(plugins) // คืนฟอนต์เดิมของ ReShade
 	zanThemeUndo(plugins)    // คืนธีมเดิมของ ReShade
+	zanShotUndo(plugins)     // 4.21.15 คืนที่เก็บรูปเดิม
+	os.Remove(zanFxPath(plugins, "ZanPetals.fx"))
 	os.Remove(filepath.Join(plugins, "ReShade.zanver"))
 	os.Remove(filepath.Join(plugins, "ReShade.zankind"))
 	os.Remove(zanAddonPath(plugins)) // ถอด ReShade = ถอดตัวเสริม Zan ด้วย
@@ -958,6 +960,7 @@ func (a *app) zanWatch(dir string) {
 					if !run && zanInstalled(plugins) {
 						zanThaiFont(plugins)
 						zanTheme(plugins) // 4.20.70 หน้าตา ReShade เข้ากับตัวเสริม Zan
+						zanShot(plugins)  // 4.21.15 ถ่ายรูปติดรีเชด เก็บใน รูปภาพ\Zan Booster\FiveM
 					}
 				}
 				rsMu.Unlock()

@@ -36,6 +36,10 @@
 #include "zan_fx.hpp"
 #include "zan_pave.hpp"
 #include "zan_roads.hpp"
+#include "zan_petals.hpp"
+#include <wincodec.h>
+#pragma comment(lib, "windowscodecs.lib")
+#pragma comment(lib, "ole32.lib")
 
 using namespace reshade::api;
 
@@ -76,7 +80,8 @@ bool g_exact = false; // 4.20.54 แม่นแบบม็อด: ถนน/�
 // 4.21.04 เจ้าของสั่งเหลือแค่ ถนน (1 + เส้น 8 ลูกศร 9 ความเงา 22) ทางเดิน (2) ใบไม้ (3) · หมวดอื่นไม่เปลี่ยนแล้ว เป็นของเกมเหมือนเดิม
 // 4.21.07 เจ้าของสั่งเพิ่มผนังตึก/บ้าน (6)
 // 4.21.10 เจ้าของ (คลิปเมืองเทา): หญ้า (4) กลับมาเปลี่ยนได้ + เสาไฟ (24 จดรูปก่อน)
-inline bool car_kind(int k) { return k > 0 && !(k == 1 || k == 2 || k == 3 || k == 4 || k == 6 || k == 8 || k == 9 || k == 22 || k == 24); }
+// 4.21.15 เจ้าของ (คลิป DIMx): เมฆ (10) ดาว/ออโรร่า (11) น้ำ (15) ไฟถนน (16) กลับมาเปลี่ยนได้ (ต้องจดรูปก่อน ทีมงานจดให้)
+inline bool car_kind(int k) { return k > 0 && !(k == 1 || k == 2 || k == 3 || k == 4 || k == 6 || k == 8 || k == 9 || k == 10 || k == 11 || k == 15 || k == 16 || k == 22 || k == 24); }
 int kind_raw(uint64_t hash);
 std::unordered_map<uint64_t, int> g_pair; // 4.21.07 รู้จากการวาดจริง: 22 = รูปความเงา/ความนูนของถนน · 6 = ผนัง · 0 = ไม่ใช่รูปสี (pr_tick)
 int kind_of(uint64_t hash) { const int k = kind_raw(hash); return car_kind(k) ? 0 : k; }
@@ -295,6 +300,7 @@ const style_set CLOUD[] = {
 	{ "Zan ชมพูส้มยามเย็น",     { 1, 0, 0, 0, 0, 0, 0 }, 205 }, // 4.20.68
 	{ "Zan ขาวฟู",              { 1, 0, 0, 0, 0, 0, 0 }, 206 },
 	{ "Zan เงินแสงจันทร์",       { 1, 0, 0, 0, 0, 0, 0 }, 207 },
+	{ "สีที่เลือกเอง (วงล้อสี)", { 1, .5f, .5f, .5f, 2, 0, 0 }, 0, true }, // 4.21.15 สีเมฆตามวงล้อ (แบบในคลิป) · ทาสีใหม่ x ความสว่างเดิม
 };
 const style_set STAR[] = {
 	{ "ต้นฉบับเกม",            { 1, 0, 0, 0, 0, 0, 0 } },
@@ -465,7 +471,7 @@ inline void lock_styles()
 }
 std::vector<uint16_t> g_lut[KIND_N]; // สี 565 เดิม -> สีใหม่ (ว่าง = ไม่แต่งชนิดนี้)
 float g_color[KIND_N][3] = { {}, {}, {}, { .30f, .62f, .16f }, { .36f, .60f, .20f }, { .45f, .32f, .20f }, { .80f, .75f, .70f }, { .80f, .80f, .80f }, { .10f, .75f, 1.f }, { 1.f, .28f, .78f },
-	{}, {}, { .95f, .85f, .60f }, { .80f, .10f, .10f }, { .60f, .80f, 1.f }, { .20f, .70f, .90f }, { 1.f, .62f, .25f }, { 1.f, .80f, .50f }, { 1.f, .45f, .80f }, { .60f, .80f, 1.f }, { .45f, .02f, .02f }, { .20f, .50f, .90f }, { .80f, .80f, .80f }, { 1.f, .78f, .45f }, { .14f, .14f, .15f } }; // สีที่หมุนวงล้อเลือก (ทุกหมวดที่มี "สีที่เลือกเอง")
+	{ 1.f, .72f, .82f }, {}, { .95f, .85f, .60f }, { .80f, .10f, .10f }, { .60f, .80f, 1.f }, { .20f, .70f, .90f }, { 1.f, .62f, .25f }, { 1.f, .80f, .50f }, { 1.f, .45f, .80f }, { .60f, .80f, 1.f }, { .45f, .02f, .02f }, { .20f, .50f, .90f }, { .80f, .80f, .80f }, { 1.f, .78f, .45f }, { .14f, .14f, .15f } }; // สีที่หมุนวงล้อเลือก (ทุกหมวดที่มี "สีที่เลือกเอง")
 uint64_t g_colorDirty = 0; // เวลาที่หมุนวงล้อสีล่าสุด (0 = ไม่ได้หมุน)
 uint64_t g_changeAt = 0;   // 4.20.45 เวลาที่กดเปลี่ยนล่าสุด (โชว์หลอดโหลด)
 
@@ -1748,6 +1754,15 @@ void auto_mark_tick()
 }
 
 std::wstring g_logFile;
+// 4.21.15 ของร่วงบนจอ / Upscale / ถ่ายรูปติดรีเชด (ฟังก์ชันอยู่ก่อน draw_world)
+int g_petal = 0; // 0 ปิด · 1 ซากุระ · 2 ใบไม้แดง · 3 หิมะ ([ZAN] Petal)
+int g_petalFound = -1; // -1 ยังไม่ได้ลอง · 0 ไม่เจอเอฟเฟกต์ · 1 เจอ
+effect_runtime *g_rt = nullptr;
+std::string g_upCur, g_upReq; // [ZAN] UpCur (โปรแกรมเขียน) / UpReq (ตัวเสริมเขียน โปรแกรมตั้งให้ตอนปิดเกม)
+bool g_shotClip = true; // [ZAN] ShotClip · ถ่ายรูปแล้วคัดลอกไว้ด้วย
+std::atomic<int> g_shotState{ 0 }; // 0 ยังไม่ถ่าย · 1 กำลังคัดลอก · 2 คัดลอกแล้ว · 3 คัดลอกไม่ได้
+std::atomic<bool> g_shotBusy{ false };
+
 void diag_tick()
 {
 	static uint64_t last = 0;
@@ -1759,9 +1774,10 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.14 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.15 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
+	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
 	{ int p22 = 0, p6 = 0, p0 = 0; for (auto &e : g_pair) (e.second == 22 ? p22 : e.second == 6 ? p6 : p0)++; fprintf(f, "pair on=%d slot=%d sure=%d roadmaps=%d walls=%d not=%d fetched=%d\n", int(g_prOn.load()), g_prSlot.load(), int(g_prSure.load()), p22, p6, p0, g_fetchN);
@@ -3032,7 +3048,7 @@ bool pick_panel()
 		if (mk != g_marks.end()) ImGui::TextColored(v4(GREEN), "จดไว้แล้ว: %s", mk->second > 0 && mk->second < KIND_N ? KINDS_TH[mk->second] : "ไม่ต้องเปลี่ยน");
 		ImGui::Spacing();
 		ImGui::TextColored(v4(CREAM), "นี่คืออะไร?");
-		static const int KP[] = { 1, 2, 3, 4, 6, 8, 9, 24 };
+		static const int KP[] = { 1, 2, 3, 4, 6, 8, 9, 24, 10, 11, 15, 16 }; // 4.21.15 + เมฆ ดาว น้ำ ไฟถนน
 		const float bw = 122.f;
 		int col = 0;
 		for (int k : KP) {
@@ -3069,6 +3085,95 @@ bool pick_panel()
 	}
 	card_end();
 	return ch;
+}
+
+// ===== 4.21.15 ของร่วงบนจอ / Upscale / ถ่ายรูปติดรีเชด =====
+
+// เขียน ZanPetals.fx ไว้ข้าง ZanGrade (plugins\reshade-shaders\Shaders\Zan) ตอนตัวเสริมโหลด ก่อน ReShade โหลดเอฟเฟกต์
+void petal_write(const std::wstring &plugins)
+{
+	std::wstring d = plugins + L"reshade-shaders";
+	CreateDirectoryW(d.c_str(), nullptr); d += L"\\Shaders"; CreateDirectoryW(d.c_str(), nullptr); d += L"\\Zan"; CreateDirectoryW(d.c_str(), nullptr);
+	const std::wstring f = d + L"\\ZanPetals.fx";
+	const std::string src = zpetal::SRC;
+	if (FILE *r = _wfopen(f.c_str(), L"rb")) {
+		std::string cur(src.size() + 1, '\0');
+		const size_t n = fread(&cur[0], 1, cur.size(), r);
+		fclose(r);
+		if (n == src.size() && cur.compare(0, n, src) == 0) return;
+	}
+	if (FILE *w = _wfopen(f.c_str(), L"wb")) { fwrite(src.data(), 1, src.size(), w); fclose(w); }
+}
+
+// เปิดเฉพาะแบบที่เลือก ปิดที่เหลือ (ReShade โหลดเอฟเฟกต์ใหม่ / เปลี่ยนในเมนู)
+void petal_apply(effect_runtime *rt)
+{
+	if (rt == nullptr) return;
+	int found = 0;
+	for (int i = 0; i < 3; ++i) {
+		const effect_technique t = rt->find_technique(zpetal::FILE_NAME, zpetal::TECH[i]);
+		if (t.handle == 0) continue;
+		++found;
+		const bool want = g_petal == i + 1;
+		if (rt->get_technique_state(t) != want) rt->set_technique_state(t, want);
+	}
+	g_petalFound = found > 0 ? 1 : 0;
+}
+void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; petal_apply(rt); }
+
+// ReShade บันทึกรูปแล้ว → อ่านไฟล์ (WIC) ใส่คลิปบอร์ด ให้วางใน X / Discord ได้เลย (ทำในเธรดแยก ไม่หน่วงเกม)
+void shot_to_clip(std::wstring path)
+{
+	g_shotState = 1;
+	bool ok = false;
+	const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	IWICImagingFactory *fac = nullptr; IWICBitmapDecoder *dec = nullptr; IWICBitmapFrameDecode *fr = nullptr; IWICFormatConverter *cv = nullptr;
+	for (int tryN = 0; tryN < 20 && dec == nullptr; ++tryN) { // ReShade เขียนไฟล์ในเธรดของมัน รอให้เปิดได้
+		if (fac == nullptr && FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac)))) break;
+		if (FAILED(fac->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec))) { dec = nullptr; Sleep(150); }
+	}
+	UINT w = 0, h = 0;
+	if (dec != nullptr && SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(fac->CreateFormatConverter(&cv)) &&
+	    SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
+	    SUCCEEDED(cv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+		const size_t stride = size_t(w) * 4, bytes = stride * h;
+		if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + bytes)) {
+			uint8_t *m = static_cast<uint8_t *>(GlobalLock(g));
+			BITMAPINFOHEADER bi = {}; bi.biSize = sizeof(bi); bi.biWidth = LONG(w); bi.biHeight = LONG(h); bi.biPlanes = 1; bi.biBitCount = 32; bi.biCompression = BI_RGB; bi.biSizeImage = DWORD(bytes);
+			memcpy(m, &bi, sizeof(bi));
+			std::vector<uint8_t> px(bytes);
+			bool got = SUCCEEDED(cv->CopyPixels(nullptr, UINT(stride), UINT(bytes), px.data()));
+			if (got) for (UINT y = 0; y < h; ++y) memcpy(m + sizeof(bi) + size_t(h - 1 - y) * stride, px.data() + size_t(y) * stride, stride); // DIB เก็บจากล่างขึ้นบน
+			GlobalUnlock(g);
+			bool set = false;
+			for (int i = 0; got && i < 10 && !set; ++i) {
+				if (OpenClipboard(nullptr)) { EmptyClipboard(); set = SetClipboardData(CF_DIB, g) != nullptr; CloseClipboard(); }
+				if (!set) Sleep(100);
+			}
+			if (set) ok = true; else GlobalFree(g);
+		}
+	}
+	if (cv) cv->Release(); if (fr) fr->Release(); if (dec) dec->Release(); if (fac) fac->Release();
+	if (SUCCEEDED(co)) CoUninitialize();
+	g_shotState = ok ? 2 : 3;
+	g_shotBusy = false;
+}
+void on_screenshot(effect_runtime *, const char *path)
+{
+	if (!g_shotClip || path == nullptr || g_shotBusy.exchange(true)) return;
+	const int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
+	std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+	if (n > 1) MultiByteToWideChar(CP_UTF8, 0, path, -1, &w[0], n);
+	std::thread(shot_to_clip, w).detach();
+}
+
+void extra_load()
+{
+	char v[32] = {}; size_t n = sizeof(v);
+	if (reshade::get_config_value(nullptr, "ZAN", "Petal", v, &n)) g_petal = std::max(0, std::min(atoi(v), 3));
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
 }
 
 bool draw_world()
@@ -3186,9 +3291,9 @@ bool draw_world()
 	ImGui::Spacing();
 	if (g_pk.phase > 0) ch |= pick_panel(); // 4.20.89 กรอบจดรูป: หน้าต่างเล็ก เหลือแค่ส่วนกรอบ
 	// ===== เมนูด้านซ้าย (4.20.86 แทนแท็บด้านบน) =====
-	static int tab = 1; // 1 ถนน · 2 ใบไม้ · 5 จดรูป (4.21.04 เอาชุดสำเร็จ ท้องฟ้า เมือง ออก)
+	static int tab = 1; // 1 ถนน · 2 ใบไม้ · 5 จดรูป · 7 ท้องฟ้า น้ำ ไฟ · 8 เอฟเฟกต์ ถ่ายรูป (4.21.15) (4.21.04 เอาชุดสำเร็จ ท้องฟ้า เมือง ออก)
 	if (g_pk.phase == 0) {
-		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้ หญ้า", 2 }, { "ผนังตึก", 6 }, { "จดรูป", 5 } };
+		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้ หญ้า", 2 }, { "ผนังตึก", 6 }, { "ท้องฟ้า น้ำ", 7 }, { "เอฟเฟกต์", 8 }, { "จดรูป", 5 } };
 		ImDrawList *dl = ImGui::GetWindowDrawList();
 		ImGui::BeginGroup();
 		for (int i = 0; i < int(sizeof(NAV) / sizeof(NAV[0])); ++i) {
@@ -3249,6 +3354,73 @@ bool draw_world()
 			card_begin("ผนังตึก / บ้าน", IM_COL32(230, 180, 140, 255), g_style[6] > 0 ? KSTY[6].s[g_style[6]].name : "ต้นฉบับเกม", g_style[6] > 0 ? GOLD : GREY);
 			ch |= style_tiles(6);
 			if (is_custom(6, g_style[6])) ch |= color_row("สี", 6);
+			card_end();
+		}
+		// ----- ท้องฟ้า น้ำ ไฟถนน (4.21.15) -----
+		if (tab == 7) {
+			tab_hint("เปลี่ยนรูปของเกมโดยตรง ไม่ซ้อนจอ · ต้องจดรูปก่อน (เมนูซ้าย จดรูป → เปิดกรอบจดรูป ลากคลุมเมฆ ดาว น้ำ หรือโคมไฟ) · ทีมงานจดแล้วทุกคนได้เอง");
+			ch |= kind_card("เมฆ", 10, IM_COL32(235, 240, 250, 255), true);
+			ch |= kind_card("ดาวกลางคืน / ออโรร่า", 11, IM_COL32(150, 120, 255, 255), false);
+			ch |= kind_card("น้ำ ทะเล สระ", 15, IM_COL32(80, 180, 240, 255), true);
+			ch |= kind_card("ไฟถนน / โคมไฟ", 16, IM_COL32(255, 170, 70, 255), true);
+		}
+		// ----- เอฟเฟกต์ ถ่ายรูป (4.21.15) -----
+		if (tab == 8) {
+			tab_hint("ของพวกนี้ไม่แตะเกม ปิดได้ทุกเมื่อ");
+			card_begin("ของร่วงบนจอ", IM_COL32(255, 170, 200, 255), g_petal == 0 ? "ปิด" : g_petal == 1 ? "ซากุระ" : g_petal == 2 ? "ใบไม้แดง" : "หิมะ", g_petal > 0 ? SUN2 : GREY);
+			{
+				static const char *const PN[] = { "ปิด", "กลีบซากุระ", "ใบไม้แดง", "หิมะ" };
+				for (int i = 0; i < 4; ++i) {
+					if (i % 2 != 0) ImGui::SameLine(0, 6);
+					ImGui::PushID(700 + i);
+					if (tile(PN[i], g_petal == i, 150, SUN2, 32) && g_petal != i) {
+						g_petal = i;
+						char v[4]; snprintf(v, sizeof(v), "%d", i);
+						reshade::set_config_value(nullptr, "ZAN", "Petal", v);
+						petal_apply(g_rt);
+					}
+					ImGui::PopID();
+				}
+				ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+				ImGui::TextDisabled("วาดทับจอแบบเอฟเฟกต์ ReShade · กลางจอจางลงไม่บังเป้า · สีตามแสงในฉาก กลางคืนไม่เรืองแสง");
+				if (g_petal > 0 && g_petalFound == 0) ImGui::TextColored(v4(AMBER), "ยังไม่เจอเอฟเฟกต์ ZanPetals · ออกเกมแล้วเข้าใหม่ (ReShade โหลดเอฟเฟกต์ตอนเปิดเกม)");
+				ImGui::PopTextWrapPos();
+			}
+			card_end();
+			card_begin("Zan Upscale", CYAN, g_upReq.empty() ? (g_upCur == "perf" ? "ลื่น" : g_upCur == "quality" ? "สวย" : g_upCur == "ultra" ? "สวยสุด" : "ปิด") : "รอเข้าเกมรอบหน้า", g_upReq.empty() ? (g_upCur.empty() || g_upCur == "off" ? GREY : CYAN) : AMBER);
+			{
+				static const char *const UK[] = { "off", "perf", "quality", "ultra" };
+				static const char *const UN[] = { "ปิด", "ลื่น x0.75", "สวย x1.5", "สวยสุด x2" };
+				const std::string &cur = g_upReq.empty() ? g_upCur : g_upReq;
+				for (int i = 0; i < 4; ++i) {
+					if (i % 2 != 0) ImGui::SameLine(0, 6);
+					ImGui::PushID(720 + i);
+					const bool on = cur == UK[i] || (i == 0 && cur.empty());
+					if (tile(UN[i], on, 150, CYAN, 32) && !on) {
+						g_upReq = (g_upCur == UK[i] || (i == 0 && g_upCur.empty())) ? std::string() : std::string(UK[i]);
+						reshade::set_config_value(nullptr, "ZAN", "UpReq", g_upReq.c_str());
+					}
+					ImGui::PopID();
+				}
+				ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+				ImGui::TextDisabled("ความละเอียดที่เกมวาด + Zan Sharp ลับภาพ · ลื่น = FPS เพิ่ม · สวย/สวยสุด = ภาพเนียนขึ้น กินการ์ดจอ");
+				ImGui::TextDisabled("เกมอ่านค่านี้ตอนเปิด โปรแกรม Zan Booster ตั้งให้ตอนปิดเกม แล้วเห็นผลรอบหน้า (ตั้งในเมนูกราฟิกของเกมได้ทันทีที่ Frame Scaling)");
+				ImGui::PopTextWrapPos();
+			}
+			card_end();
+			card_begin("ถ่ายรูปติดรีเชด", GOLD, g_shotState == 2 ? "คัดลอกแล้ว" : nullptr, GREEN);
+			{
+				ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+				ImGui::TextUnformatted("กด PrintScreen ในเกม รูปมีเอฟเฟกต์ครบ ไม่ติดเมนู");
+				ImGui::TextDisabled("เก็บที่ รูปภาพ\\Zan Booster\\FiveM (โปรแกรมตั้งให้)");
+				ImGui::PopTextWrapPos();
+				row_label("คัดลอกรูป");
+				if (toggle("##shotclip", &g_shotClip)) reshade::set_config_value(nullptr, "ZAN", "ShotClip", g_shotClip ? "1" : "0");
+				ImGui::SameLine(0, 10);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextDisabled(g_shotClip ? "ถ่ายแล้วเปิด X / Discord กด Ctrl+V ได้เลย" : "ไม่คัดลอก");
+				if (g_shotState == 3) ImGui::TextColored(v4(AMBER), "รูปล่าสุดคัดลอกไม่ได้ เปิดจากโฟลเดอร์แทน");
+			}
 			card_end();
 		}
 		// ----- จดรูป / ขั้นสูง -----
@@ -3609,6 +3781,7 @@ void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();
+	if (g_rt != rt) { g_rt = rt; if (g_petalFound != 1) petal_apply(rt); }
 	std::lock_guard<std::mutex> lock(g_mtx);
 	{ self_scope self; for (resource_view v : g_dead) dev->destroy_resource_view(v); }
 	g_dead.clear();
@@ -3761,6 +3934,10 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::bind_pipeline>(on_bind_pipeline);
 		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_rts);
 		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
+		extra_load();
+		petal_write(g_file.substr(0, g_file.size() - 11)); // 4.21.15 ของร่วงบนจอ
+		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(on_reloaded_effects);
+		reshade::register_event<reshade::addon_event::reshade_screenshot>(on_screenshot);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
 	}
