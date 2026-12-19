@@ -82,7 +82,7 @@ float4 ZpPetals(float4 pos, float2 uv, int kind)
 	amb *= 0.25;
 	float lum = dot(amb, float3(0.299, 0.587, 0.114));
 	float lit = 0.30 + 0.85 * sqrt(saturate(lum * 1.4));
-	float3 tint = lerp(float3(1.0, 1.0, 1.0), amb / max(lum, 0.02), 0.25); // สีแสงของฉาก (แดดเย็นส้ม ไฟเมืองเหลือง)
+	float3 tint = lerp(float3(1.0, 1.0, 1.0), amb / max(lum, 0.02), 0.15); // สีแสงของฉาก (แดดเย็นส้ม ไฟเมืองเหลือง)
 	// กลางจอจาง (ไม่บังเป้า)
 	float2 cd = (uv - 0.5) * float2(asp, 1.0);
 	float mid = lerp(0.25, 1.0, smoothstep(0.12, 0.42, length(cd)));
@@ -93,10 +93,10 @@ float4 ZpPetals(float4 pos, float2 uv, int kind)
 		float k = float(i);
 		float cells = 2.6 + k * 2.6;
 		float4 l = ZpLayer(uv, asp, cells, speed * (1.0 - k * 0.15), dens, 0.10 + (3.0 - k) * 0.08, t, k + 1.0, kind);
-		float a = l.a * mid * (0.95 - k * 0.14);
+		float a = l.a * mid * (0.95 - k * 0.10);
 		float3 c = l.rgb * lit * saturate(tint);
-		c = lerp(c, amb, k * 0.10);                              // ชิ้นที่ไกลกลืนกับฉาก (มีอากาศคั่น)
-		if (kind != 1) c = lerp(c, c * (0.75 + 0.6 * scene), 0.22); // กลีบบาง แสงด้านหลังทะลุนิด ๆ
+		c = lerp(c, amb, k * 0.05);                              // ชิ้นที่ไกลกลืนกับฉาก (มีอากาศคั่น)
+		if (kind != 1) c = lerp(c, c * (0.80 + 0.5 * scene), 0.12); // กลีบบาง แสงด้านหลังทะลุนิด ๆ
 		outc = lerp(outc, c, a);
 	}
 	return float4(outc, 1.0);
