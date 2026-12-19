@@ -1577,7 +1577,7 @@ int pk_slot(device *dev, resource res, const resource_view_desc &desc)
 // ===== 4.21.07 จับคู่รูปจากการวาดจริง =====
 // เดิมรูปความเงา/ความนูนของถนนเดาจากลำดับที่เกมโหลด → ผิดบ่อย (ไปโดนผนัง ป้าย) ถนนเปียกเลยไม่เห็นผล
 // ตอนนี้ดูว่าเกมผูกรูปไหนพร้อมกับรูปถนนในการวาดครั้งเดียวกัน = รูปของถนนจริง · ผนังตึกก็ดูจากการวาด (พื้นดิน/ภูเขาใช้รูปความนูนหลายรูปพร้อมกัน ผนังใช้รูปเดียว)
-struct pr_t { uint64_t hash = 0; std::atomic<uint8_t> cls{ 4 }; std::atomic<uint32_t> on{ 0 }, off{ 0 }, pair{ 0 }, non{ 0 }, one{ 0 }, terr{ 0 }; }; // cls 1 ถนน 2 ความนูน 3 ใบไม้ 4 อื่น ๆ 5 อาจเป็นผนัง
+struct pr_t { uint64_t hash = 0; std::atomic<uint8_t> cls{ 4 }; std::atomic<uint32_t> on{ 0 }, off{ 0 }, pair{ 0 }, non{ 0 }, one{ 0 }, terr{ 0 }, ref[8]{}; std::atomic<uint64_t> ps{ 0 }; }; // cls 1 ถนน 2 ความนูน 3 ใบไม้ 4 อื่น ๆ 5 อาจเป็นผนัง
 hshared g_prMtx; // สามรายการข้างล่าง
 std::unordered_map<uint64_t, std::unique_ptr<pr_t>> g_prHash;
 std::unordered_map<uint64_t, pr_t *> g_prRes, g_prView;
@@ -1585,6 +1585,12 @@ std::atomic<bool> g_prOn{ false };
 std::atomic<int> g_prSlot{ 0 };     // ช่องที่เกมผูกรูปสี
 std::atomic<bool> g_prSure{ false }; // รู้ช่องรูปสีแน่แล้ว (ดูจากใบไม้ + ถนน)
 std::atomic<uint32_t> g_prLeaf[16] = {}, g_prRoad[16] = {};
+// 4.21.20 ป้ายที่เกมติดไว้ตอนวาด (stencil: ต้นไม้ พื้นดิน คน รถ ฯลฯ) + ตัววาด · เก็บสถิติก่อน ใช้แยกว่ารูปไหนเป็นของอะไรโดยไม่ต้องเดาจากหน้าตา
+thread_local command_list *t_refCmd = nullptr; thread_local uint32_t t_ref = 0;
+void on_bind_states(command_list *cmd, uint32_t count, const dynamic_state *st, const uint32_t *v)
+{
+	for (uint32_t i = 0; i < count; ++i) if (st[i] == dynamic_state::front_stencil_reference_value) { t_refCmd = cmd; t_ref = v[i]; }
+}
 struct pr_group { command_list *cmd = nullptr; int n = 0; pr_t *e[8] = {}; uint8_t slot[8] = {}; };
 thread_local pr_group t_pr;
 
@@ -1613,14 +1619,34 @@ void pr_draw(command_list *cmd)
 		if (p.cls.load(std::memory_order_relaxed) == 2) ++norms;
 	}
 	if (d == nullptr) return;
+	if (t_rtCmd == cmd && t_rtN >= 2) { if (t_refCmd == cmd) d->ref[t_ref & 7].fetch_add(1, std::memory_order_relaxed); if (t_psCmd == cmd) d->ps.store(t_ps, std::memory_order_relaxed); }
 	const uint8_t dc = d->cls.load(std::memory_order_relaxed);
 	if (dc == 5) (norms <= 1 && n <= 4 ? d->one : d->terr).fetch_add(1, std::memory_order_relaxed);
 	const bool road = dc == 1 && norms <= 1 && n <= 5;
 	for (int i = 0; i < n; ++i) if (t_pr.e[i] != d) (road ? t_pr.e[i]->pair : t_pr.e[i]->non).fetch_add(1, std::memory_order_relaxed);
 }
 // ทุก 1 วิ (เรียกตอนถือ g_mtx): สรุปว่ารูปไหนเป็นของถนน / ผนัง
+std::wstring g_refFile;
+void pr_dump() // เก็บให้ทีมงานดู (เฉพาะ Collect=1): รหัสรูป หน้าตา ช่องสี ป้าย 0-7 ตัววาด
+{
+	static uint64_t last = 0; const uint64_t now = GetTickCount64();
+	if (!g_collect || g_refFile.empty() || now - last < 60000) return;
+	last = now;
+	std::string out; char b[256];
+	{
+		std::shared_lock<hshared> l(g_prMtx);
+		for (auto &e : g_prHash) {
+			const pr_t &p = *e.second; uint32_t s = 0; for (auto &r : p.ref) s += r.load();
+			if (s < 4) continue;
+			snprintf(b, sizeof(b), "%016llX %d %u %u %u,%u,%u,%u,%u,%u,%u,%u %llX\n", (unsigned long long)p.hash, int(p.cls.load()), p.on.load(), p.off.load(), p.ref[0].load(), p.ref[1].load(), p.ref[2].load(), p.ref[3].load(), p.ref[4].load(), p.ref[5].load(), p.ref[6].load(), p.ref[7].load(), (unsigned long long)p.ps.load());
+			out += b;
+		}
+	}
+	if (FILE *f = _wfopen(g_refFile.c_str(), L"wb")) { fwrite(out.data(), 1, out.size(), f); fclose(f); }
+}
 void pr_tick()
 {
+	pr_dump();
 	g_prOn = g_world && (g_wet > 0 || g_style[1] > 0 || g_style[6] > 0);
 	static uint64_t last = 0; const uint64_t now = GetTickCount64();
 	if (!g_prOn || now - last < 1000) return;
@@ -4337,6 +4363,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		g_file = p;
 		g_file = g_file.substr(0, g_file.find_last_of(L"\\/") + 1) + L"Zan_Tex.ini";
 		g_logFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Log.txt";
+		g_refFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Ref.txt";
 		g_colFile = g_file.substr(0, g_file.size() - 11) + L"Zan_Collect.bin";
 		marks_load();
 		for (const auto &b : ZAN_ROADS) if (b.k >= 0 && b.k < KIND_N && b.k != 22) g_builtin[b.h] = b.k;
@@ -4368,6 +4395,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::push_descriptors>(safe_cb<on_push_descriptors>::call);
 		reshade::register_event<reshade::addon_event::draw>(safe_cb<on_draw>::call); // 4.20.96 คืนรูปเดิมหลังกรอบจดรูป
 		reshade::register_event<reshade::addon_event::draw_indexed>(safe_cb<on_draw_indexed>::call);
+		reshade::register_event<reshade::addon_event::bind_pipeline_states>(safe_cb<on_bind_states>::call); // 4.21.20
 		reshade::register_event<reshade::addon_event::bind_pipeline>(safe_cb<on_bind_pipeline>::call);
 		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(safe_cb<on_bind_rts>::call);
 		reshade::register_event<reshade::addon_event::destroy_device>(safe_cb<on_destroy_device>::call);
