@@ -339,6 +339,8 @@ func (a *app) reshadeRemove(dir string) reshadeState {
 	zanThemeUndo(plugins)    // คืนธีมเดิมของ ReShade
 	zanShotUndo(plugins)     // 4.21.15 คืนที่เก็บรูปเดิม
 	os.Remove(zanFxPath(plugins, "ZanPetals.fx"))
+	os.Remove(zanFxPath(plugins, "ZanSky.fx"))
+	os.Remove(zanFxPath(plugins, "ZanLight.fx"))
 	os.Remove(filepath.Join(plugins, "ReShade.zanver"))
 	os.Remove(filepath.Join(plugins, "ReShade.zankind"))
 	os.Remove(zanAddonPath(plugins)) // ถอด ReShade = ถอดตัวเสริม Zan ด้วย

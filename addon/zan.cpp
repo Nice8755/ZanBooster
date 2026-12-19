@@ -39,6 +39,7 @@
 #include "zan_clean.hpp"
 #include "zan_petals.hpp"
 #include "zan_fullsky.hpp"
+#include "zan_light.hpp"
 #include <wincodec.h>
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -508,6 +509,8 @@ const mood_set MOODS[] = {
 constexpr int MOOD_N = int(sizeof(MOODS) / sizeof(MOODS[0]));
 constexpr int PACK_N = int(sizeof(PACKS) / sizeof(PACKS[0]));
 
+float g_lampAmt = 1.f;  // 4.21.27 [ZAN] LampLight 0-1 แสงไฟถนนตามสีหลอด
+int g_lampFound = -1;   // ZanLight.fx ใน ReShade: -1 ยังไม่หา 0 ไม่เจอ 1 เจอ
 bool g_world = false;
 int g_style[KIND_N] = {};
 float g_amount[KIND_N] = { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 };
@@ -2047,7 +2050,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.26 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.27 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);
@@ -3218,6 +3221,7 @@ inline bool need_mark(int k) { return k >= 5 && k != 6 && !car_kind(k) && k != 7
 int g_kindCnt[KIND_N] = {}; // จำนวนรูปที่จด/อยู่ในรายชื่อ ต่อหมวด (นับใหม่ทุกเฟรมตอนวาดเมนู)
 
 // การ์ดของหมวด: ชื่อ + ป้ายสถานะ (ต้นฉบับ / แบบที่ใช้ / ต้องจดรูปก่อน) + แถวแบบ + แถวสี
+void lamp_row();
 bool kind_card(const char *title, int k, ImU32 accent, bool colour)
 {
 	const bool needs = need_mark(k) && g_kindCnt[k] == 0;
@@ -3225,8 +3229,19 @@ bool kind_card(const char *title, int k, ImU32 accent, bool colour)
 	zui::card_begin(title, accent, needs ? "ต้องจดรูปก่อน" : pill, needs ? zui::AMBER : g_style[k] > 0 ? zui::SUN2 : zui::GREY);
 	bool ch = style_tiles(k);
 	if (colour && cust_idx(k) != 0) ch |= color_row("สี", k);
+	if (k == 16) lamp_row();
 	zui::card_end();
 	return ch;
+}
+
+// 4.21.27 แสงที่ออกจากไฟถนน (รัศมี เสา พื้น) เปลี่ยนสีตามหลอด
+void lamp_row()
+{
+	if (g_style[16] <= 0) return;
+	const float was = g_lampAmt;
+	pct_row("แสงไฟ", "##lampl", g_lampAmt, 0, 1, "ปิด", "แสงรอบหลอดและบนพื้นเปลี่ยนสีตามหลอด · เห็นผลตอนกลางคืน");
+	if (g_lampAmt != was) { char v[16]; snprintf(v, sizeof(v), "%.2f", g_lampAmt); reshade::set_config_value(nullptr, "ZAN", "LampLight", v); }
+	if (g_lampFound == 0) ImGui::TextColored(zui::v4(zui::AMBER), "ยังไม่เจอเอฟเฟกต์ ZanLight · ออกเกมแล้วเข้าใหม่");
 }
 
 // คำอธิบายสั้นใต้หัวแท็บ
@@ -3419,12 +3434,14 @@ void fx_write(const std::wstring &plugins, const wchar_t *name, const std::strin
 	if (FILE *w = _wfopen(f.c_str(), L"wb")) { fwrite(src.data(), 1, src.size(), w); fclose(w); }
 }
 
-void petal_write(const std::wstring &plugins) { fx_write(plugins, L"ZanPetals.fx", zpetal::SRC); fx_write(plugins, L"ZanSky.fx", zfsky::SRC); }
+void petal_write(const std::wstring &plugins) { fx_write(plugins, L"ZanPetals.fx", zpetal::SRC); fx_write(plugins, L"ZanSky.fx", zfsky::SRC); fx_write(plugins, L"ZanLight.fx", zlight::SRC); }
 
 // ===== 4.21.20 เปลี่ยนทั้งท้องฟ้า (zan_fullsky.hpp) =====
 std::atomic<int> g_fsky{ 0 }; // [ZAN] FullSky · 0 ของเกม
 float g_fskyAmt = 1.f;        // [ZAN] FullSkyAmt
 int g_fskyFound = -1;
+std::atomic<bool> g_lampOn{ false }; // 4.21.27 แสงไฟถนนตามสีหลอด (ไฟถนนเลือกแบบที่มีสี)
+inline bool fx_live() { return g_fsky.load(std::memory_order_relaxed) > 0 || g_lampOn.load(std::memory_order_relaxed); }
 std::atomic<uint64_t> g_bbRes{ 0 };          // back buffer ที่ ReShade วาดลง (รู้จากเฟรมก่อน)
 std::atomic<uint32_t> g_bbDraw{ 0 }, g_bbVerts[6] = {}; // ลำดับการวาดลง back buffer ในเฟรมนี้
 std::atomic<bool> g_preOk{ false };          // คัดลอกภาพก่อน HUD แล้วในเฟรมนี้
@@ -3468,7 +3485,7 @@ bool cam_parse(const float *s, float aspect, cam_t &o)
 	o.r[3] = 1.f / kx; o.u[3] = 1.f / ky; o.f[3] = 1.f;
 	return true;
 }
-inline bool cam_want() { return g_fsky.load(std::memory_order_relaxed) > 0 && t_rtN >= 2 && !t_self && !g_camGot.load(std::memory_order_relaxed) && g_camTry.load(std::memory_order_relaxed) < 600 && g_skyH != 0; }
+inline bool cam_want() { return fx_live() && t_rtN >= 2 && !t_self && !g_camGot.load(std::memory_order_relaxed) && g_camTry.load(std::memory_order_relaxed) < 600 && g_skyH != 0; }
 void cam_take(const void *p)
 {
 	float s[64]; memcpy(s, p, sizeof(s));
@@ -3500,7 +3517,7 @@ bool on_update_buffer(device *dev, const void *data, resource res, uint64_t off,
 }
 void sky_bind(command_list *cmd, uint32_t count, const resource_view *rtvs)
 {
-	if ((g_fsky.load(std::memory_order_relaxed) == 0 && g_shotArm.load(std::memory_order_relaxed) != 1) || t_self) return;
+	if ((!fx_live() && g_shotArm.load(std::memory_order_relaxed) != 1) || t_self) return;
 	const uint64_t bb = g_bbRes.load(std::memory_order_relaxed);
 	t_bbCmd = bb != 0 && count == 1 && rtvs != nullptr && rtvs[0].handle != 0 && cmd->get_device()->get_resource_from_view(rtvs[0]).handle == bb ? cmd : nullptr;
 }
@@ -3509,7 +3526,7 @@ void shot_mid(command_list *cmd);
 void sky_draw(command_list *cmd, uint32_t n)
 {
 	if (t_bbCmd != cmd || t_self) return;
-	const bool sky = g_fsky.load(std::memory_order_relaxed) != 0, shot = g_shotArm.load(std::memory_order_relaxed) == 1;
+	const bool sky = fx_live(), shot = g_shotArm.load(std::memory_order_relaxed) == 1;
 	if (!sky && !shot) return;
 	const uint32_t i = g_bbDraw.fetch_add(1, std::memory_order_relaxed);
 	if (i < 6) g_bbVerts[i] = n;
@@ -3556,11 +3573,44 @@ void sky_free()
 	for (int i = 0; i < 2; ++i) { g_skyView[i] = { 0 }; g_skyTex[i] = { 0 }; }
 	g_skyDev = nullptr; g_skyW = g_skyH = 0; g_bbRes = 0;
 }
+// สีแสงไฟถนน: แบบที่ทาสีใหม่ (mix 2) หรือวงล้อ · แบบอื่น (เดิม สว่างขึ้น หรี่ลง) ไม่ย้อมแสง
+bool lamp_rgb(float *c)
+{
+	const int s = g_style[16];
+	if (!g_world || s <= 0 || g_lampAmt < .01f) return false;
+	if (is_custom(16, s)) { for (int i = 0; i < 3; ++i) c[i] = g_color[16][i]; return true; }
+	const look &l = KSTY[16].s[s].l;
+	if (l.mix < 1.5f) return false;
+	c[0] = l.tr; c[1] = l.tg; c[2] = l.tb;
+	return true;
+}
+// เปิดปิดตามแบบที่เลือก (หาไม่เจอ = ReShade ยังโหลดไม่เสร็จ ลองใหม่ทุก ~1 วิ)
+void lamp_tick(effect_runtime *rt)
+{
+	static int was = -1; static uint32_t n = 0;
+	float c[3];
+	const bool want = lamp_rgb(c);
+	if (g_lampFound == 1 && was == int(want)) return;
+	if (g_lampFound != 1 && n++ % 60 != 0) return;
+	const effect_technique t = rt->find_technique(zlight::FILE_NAME, zlight::TECH);
+	g_lampFound = t.handle != 0 ? 1 : 0;
+	g_lampOn = want && g_lampFound == 1;
+	if (t.handle == 0) return;
+	was = want;
+	if (rt->get_technique_state(t) != want) rt->set_technique_state(t, want);
+	if (!want) return;
+	std::vector<effect_technique> all; // หลังท้องฟ้า ก่อนปรับสีภาพ
+	rt->enumerate_techniques(nullptr, [&all](effect_runtime *, effect_technique x) { all.push_back(x); });
+	const effect_technique sky = rt->find_technique(zfsky::FILE_NAME, zfsky::TECH);
+	all.erase(std::remove_if(all.begin(), all.end(), [t](const effect_technique &x) { return x.handle == t.handle; }), all.end());
+	all.insert(all.begin() + (!all.empty() && sky.handle != 0 && all[0].handle == sky.handle ? 1 : 0), t);
+	rt->reorder_techniques(all.size(), all.data());
+}
 // ก่อน ReShade วาดเอฟเฟกต์ทุกเฟรม: เตรียมภาพ + ส่งทิศกล้องให้ ZanSky.fx
 void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, resource_view)
 {
 	const int st = g_fsky.load();
-	if (st == 0) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }, { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }, { 0 }); sky_free(); } return; }
+	if (!fx_live()) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }, { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }, { 0 }); sky_free(); } return; }
 	device *const dev = rt->get_device();
 	const resource bb = dev->get_resource_from_view(rtv);
 	if (bb.handle == 0) return;
@@ -3588,6 +3638,10 @@ void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, 
 	set("ZsRight", c.r); set("ZsUp", c.u); set("ZsFwd", c.f);
 	const float o[4] = { float(st), g_fskyAmt, pre ? 1.f : 0.f, 0.f };
 	set("ZsOpt", o);
+	if (!g_lampOn) return;
+	auto setl = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zlight::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
+	float lc[4] = {}; lamp_rgb(lc); lc[3] = g_lampAmt;
+	setl("ZlRight", c.r); setl("ZlUp", c.u); setl("ZlFwd", c.f); setl("ZlLamp", lc); setl("ZlOpt", o);
 }
 void sky_apply(effect_runtime *rt)
 {
@@ -3608,6 +3662,7 @@ void sky_apply(effect_runtime *rt)
 void sky_diag(FILE *f)
 {
 	float r[3]; { std::lock_guard<std::mutex> l(g_camMtx); for (int i = 0; i < 3; ++i) r[i] = g_cam.f[i]; }
+	fprintf(f, "lamplight=%d found=%d amt=%.2f\n", int(g_lampOn), g_lampFound, g_lampAmt);
 	fprintf(f, "fullsky=%d found=%d cam=%u age=%d fwd=%.2f,%.2f,%.2f pre=%d bbdraw=%u,%u,%u,%u,%u,%u\n", g_fsky.load(), g_fskyFound, g_camN, g_camAge, r[0], r[1], r[2], int(g_skyTex[0].handle != 0), g_bbVerts[0].load(), g_bbVerts[1].load(), g_bbVerts[2].load(), g_bbVerts[3].load(), g_bbVerts[4].load(), g_bbVerts[5].load());
 }
 void on_destroy_runtime(effect_runtime *rt) { sky_free(); if (g_rt == rt) g_rt = nullptr; }
@@ -3626,7 +3681,7 @@ void petal_apply(effect_runtime *rt)
 	}
 	g_petalFound = found > 0 ? 1 : 0;
 }
-void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; g_fskyFound = -1; petal_apply(rt); sky_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
+void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; g_fskyFound = -1; g_lampFound = -1; petal_apply(rt); sky_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
 void shot_save(std::vector<uint8_t> bgrx, UINT w, UINT h, std::wstring path);
 void shot_to_clip(std::wstring path);
 bool to_bgrx(const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, format f, std::vector<uint8_t> &out);
@@ -3636,6 +3691,7 @@ void on_reshade_present(effect_runtime *rt)
 	static uint32_t n = 0;
 	g_rt = rt;
 	if ((g_petalFound != 1 || g_fskyFound != 1) && ++n % 60 == 0) { petal_apply(rt); sky_apply(rt); }
+	lamp_tick(rt);
 	device *const dev = rt->get_device();
 	{ const resource bb = rt->get_current_back_buffer(); if (bb.handle != 0) g_bbRes = bb.handle; }
 	g_bbDraw = 0;
@@ -3854,6 +3910,7 @@ void extra_load()
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSky", v, &n)) g_fsky = std::max(0, std::min(atoi(v), zfsky::N - 1));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSkyAmt", v, &n) && v[0]) g_fskyAmt = std::max(.2f, std::min(float(atof(v)), 1.f));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "LampLight", v, &n) && v[0]) g_lampAmt = clamp01(float(atof(v)));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotHud", v, &n)) g_shotHud = v[0] == '1';

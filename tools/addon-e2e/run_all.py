@@ -263,6 +263,36 @@ for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3'
     print('SKY', name, next((l for l in log.splitlines() if l.startswith('fullsky=')), 'no line'), next((l for l in log.splitlines() if l.startswith('late=')), ''), 'errors', errs[:3])
     if errs: print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Sky' in l or 'rror' in l)[:3000])
 
+# 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
+lamp = {}; lampbad = []
+for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle16=%d\r\n' % st)
+    if name == 'lamp0':  # the colour effect of the program itself: must compile in the real ReShade
+        import gzip
+        raw = open(os.path.join(root, 'app', 'assets', 'zg.bin'), 'rb').read(); key = b'ZanBooster-fx'
+        fx = gzip.decompress(bytes(b ^ key[i % len(key)] for i, b in enumerate(raw)))
+        open(os.path.join(dd, 'ZanGrade.fx'), 'wb').write(fx)
+    env = dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_NIGHT=str(night))
+    try: subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired: pass
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    rl = os.path.join(dd, 'ReShade.log'); rlog = open(rl, encoding='utf-8', errors='replace').read() if os.path.exists(rl) else ''
+    errs = [l for l in rlog.splitlines() if ('ZanLight' in l or 'ZanGrade' in l) and ('rror' in l or 'ailed' in l)]
+    if errs: lampbad.append(name + ': effect does not compile ' + errs[0][-300:])
+    if name == 'lamp0':
+        g = [l for l in rlog.splitlines() if 'ZanGrade' in l]; print('GRADE', g[:4])
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
+        lamp[name] = [im.getpixel(p) for p in ((180, 420), (520, 420), (300, 300), (180, 70))]
+    except Exception as e: print('no shot', name, e)
+    print('LAMP', name, lamp.get(name), [l for l in log.splitlines() if l.startswith(('lamplight=', 'fullsky=', 'late='))], 'errors', errs[:3])
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
@@ -348,6 +378,15 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
+bad += lampbad
+l0, l3, d0, d3 = (lamp.get(n) for n in ('lamp0', 'lamp3', 'lampday0', 'lampday'))
+if not (l0 and l3 and d0 and d3): bad.append('lamp: no picture')
+else:
+    if l3[0][2] - l3[0][0] < 40: bad.append(f'lamp: light on the ground keeps its colour {l3[0]}')
+    if diff(l3[1], l0[1]) > 12: bad.append(f'lamp: strong colours touched {l0[1]} {l3[1]}')
+    if diff(l3[2], l0[2]) > 3: bad.append(f'lamp: dark ground touched {l0[2]} {l3[2]}')
+    if diff(l3[3], l0[3]) > 3: bad.append(f'lamp: HUD touched {l0[3]} {l3[3]}')
+    if max(diff(x, y) for x, y in zip(d0, d3)) > 3: bad.append(f'lamp: day changed {d0} {d3}')
 def pxdiff(a, b):
     if a is None or b is None or a.size != b.size: return -1
     from PIL import ImageChops

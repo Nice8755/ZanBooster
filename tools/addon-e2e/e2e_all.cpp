@@ -3,7 +3,7 @@
 // ใช้: e2e_all.exe <frames> [nomark]
 #define NOMINMAX
 #include <windows.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <cstdio>
 #include <cstdlib>
@@ -170,6 +170,14 @@ int main(int argc, char **argv)
 			ctx->RSSetViewports(1, &vp); { D3D11_VIEWPORT far0 = vp; far0.MaxDepth = 0; ctx->RSSetViewports(1, &far0); ctx->Draw(3, 0); }
 			ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0);
 			ctx->OMSetRenderTargets(1, rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->Draw(3, 0);
+			// 4.21.27 แสงไฟถนน: ฉากมืด (1) / กลางวัน (2) + แสงขาวบนพื้น + ของสีแดงจัด
+			static const int night = [] { char b[8] = {}; GetEnvironmentVariableA("ZAN_NIGHT", b, 8); return atoi(b); }();
+			if (night > 0) {
+				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
+				const float bg = night == 1 ? .05f : .60f, all[4] = { bg, bg, bg, 1 }, lit[4] = { .78f, .78f, .76f, 1 }, red[4] = { .85f, .06f, .05f, 1 };
+				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 };
+				c1->ClearView(rtv[0], all, nullptr, 0); c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->Release();
+			}
 			const D3D11_VIEWPORT hud = { 150, 40, 60, 60, 0, 1 }; // HUD บนฟ้า (ช่อง 1 ได้สีของช่อง 5)
 			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
 		} else

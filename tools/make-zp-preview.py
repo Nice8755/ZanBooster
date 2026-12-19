@@ -1,3 +1,4 @@
+# 4.21.27: ภาพ z1-z9 ตอนนี้ทำจาก ZanGrade.fx ตัวจริงรันใน WebGL ไม่ใช่สคริปต์นี้ (สูตรในนี้เป็นของรุ่นก่อน 4.21.27)
 # ภาพตัวอย่างพรีเซ็ต Zan (site/zp/<key>-0.jpg กลางวัน, -1.jpg กลางคืน) จำลองสูตรสีของ ZanGrade.fx บนภาพเดิม site/zp/orig-*.jpg
 # ใช้: python3 tools/make-zp-preview.py z6 z7 z8   (อ่านค่าพรีเซ็ตจาก ZL ใน recovered/ui.html)
 # เป็นการจำลอง ไม่ใช่ภาพจากเกมจริง: ส่วนที่ใช้ความลึก/ฟ้าจริงของเกม (HorizonDehaze, Atmosphere, Mist ตามระยะ) ทำแบบประมาณ
