@@ -9,9 +9,9 @@
     "notes": "ตั้งปุ่มถ่ายรูปติดรีเชดเองได้ + สีต้นไม้ใหม่ ซากุระหลายเฉด / ใบไม้ร่วงหลายสี"
   },
   "vip": {
-    "version": "4.21.15",
-    "sha256": "6fd224466574b3b189eb799378f9c8915e4298e7d21fef12244d24d6f769d14b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3d7c62ea1cbb6da4f6dc04875396d6c80389e5e0/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan: เมนูใหม่ ท้องฟ้า น้ำ (เมฆ ดาว/ออโรร่า น้ำ ไฟถนน) + เอฟเฟกต์ (ซากุระ/ใบไม้แดง/หิมะร่วงบนจอ) + ตั้ง Zan Upscale ในเกม + ถ่ายรูปติดรีเชด (PrintScreen แล้ว Ctrl+V ลง X ได้เลย) + ถนนเข้าเกมรอบต่อไปเปลี่ยนทันที"
+    "version": "4.21.16",
+    "sha256": "e769816964680e95985065ef95864cce604db35cd03401def87dabb6653a3211",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/2d5a863db83e93ffec3f3c3a9870694360f2bc71/ZanBooster.exe",
+    "notes": "ตั้งปุ่มถ่ายรูปติดรีเชดเองได้ + สีต้นไม้ใหม่ ซากุระหลายเฉด / ใบไม้ร่วงหลายสี"
   }
 }
