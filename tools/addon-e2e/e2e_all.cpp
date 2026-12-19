@@ -20,11 +20,11 @@ constexpr int N = 25, W = 512, LV = 10, CW = 128;
 static uint16_t c565(float r, float g, float b) { auto q = [](float v, int m) { v = v < 0 ? 0 : v > 1 ? 1 : v; return int(v * m + .5f); }; return uint16_t((q(r, 31) << 11) | (q(g, 63) << 5) | q(b, 31)); }
 static uint64_t fnv(uint64_t h, const uint8_t *p, size_t n) { for (size_t i = 0; i < n; ++i) { h ^= p[i]; h *= 1099511628211ull; } return h; }
 // เหมือน hash_level ในตัวเสริม (BC1: slice = row_pitch * แถวบล็อก)
-static uint64_t hash_level(const uint8_t *p, uint32_t w)
+static uint64_t hash_level(const uint8_t *p, uint32_t w, uint32_t bs = 8, DXGI_FORMAT fmt = DXGI_FORMAT_BC1_UNORM)
 {
-	const size_t n = size_t((w + 3) / 4 * 8) * ((w + 3) / 4);
+	const size_t n = size_t((w + 3) / 4 * bs) * ((w + 3) / 4);
 	uint64_t h = 1469598103934665603ull;
-	const uint32_t hdr[3] = { w, w, uint32_t(DXGI_FORMAT_BC1_UNORM) };
+	const uint32_t hdr[3] = { w, w, uint32_t(fmt) };
 	h = fnv(h, reinterpret_cast<const uint8_t *>(hdr), sizeof(hdr));
 	constexpr size_t C = 4096;
 	if (n <= 3 * C) return fnv(h, p, n);
@@ -62,6 +62,28 @@ int main(int argc, char **argv)
 	}
 	if (mark) { FILE *f = fopen("Zan_Tex.ini", "wb"); if (f) { fwrite(ini.data(), 1, ini.size(), f); fclose(f); } }
 
+	// 4.21.26 ถนนสะอาด: ช่อง 0 = แผ่นเศษขยะโปร่งใส (ต้องหายหมด) · ช่อง 7 = เส้นถนนสึก ๆ กลางช่อง (ต้องเรียบสีเดียว) · ซ้อนบนพื้นชมพู
+	const bool cleanT = GetEnvironmentVariableA("ZAN_CLEANTEST", nullptr, 0) > 0;
+	std::vector<std::vector<uint8_t>> cd[2];
+	if (cleanT) {
+		std::string add;
+		for (int c = 0; c < 2; ++c) {
+			std::mt19937 rng(900 + c); cd[c].resize(LV);
+			for (int m = 0; m < LV; ++m) {
+				const uint32_t w = W >> m ? W >> m : 1, bw = (w + 3) / 4; cd[c][m].assign(size_t(bw) * bw * 16, 0);
+				for (uint32_t y = 0; y < bw; ++y) for (uint32_t x = 0; x < bw; ++x) {
+					uint8_t *p = cd[c][m].data() + (size_t(y) * bw + x) * 16;
+					const bool in = c == 0 ? (int(x * 2) - int(bw)) * (int(x * 2) - int(bw)) + (int(y * 2) - int(bw)) * (int(y * 2) - int(bw)) < int(bw * bw) : x >= bw / 4 && x < bw * 3 / 4;
+					const uint16_t hi = in ? c565(.85f, .85f, .82f) : c565(.22f, .22f, .22f), lo = in ? c565(.5f, .5f, .46f) : c565(.18f, .18f, .18f);
+					if (in) { p[0] = 235; p[1] = 130; for (int i = 2; i < 8; ++i) p[i] = uint8_t(rng()); }
+					p[8] = uint8_t(hi); p[9] = uint8_t(hi >> 8); p[10] = uint8_t(lo); p[11] = uint8_t(lo >> 8); const uint32_t idx = rng(); memcpy(p + 12, &idx, 4);
+				}
+			}
+			char b[48]; snprintf(b, sizeof(b), "%016llX=%d;", (unsigned long long)(hash_level(cd[c][2].data(), W >> 2, 16, DXGI_FORMAT_BC3_UNORM) ^ 0x5A51ull), c == 0 ? 1 : 8); add += b;
+		}
+		SetEnvironmentVariableA("ZAN_CLEANADD", add.c_str());
+	}
+
 	WNDCLASSW wc = {}; wc.lpfnWndProc = wp; wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = L"zanall";
 	RegisterClassW(&wc);
 	HWND hwnd = CreateWindowW(L"zanall", L"Zan add-on all kinds", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 800, 680, nullptr, nullptr, wc.hInstance, nullptr);
@@ -84,12 +106,19 @@ int main(int argc, char **argv)
 		if (FAILED(dev->CreateTexture2D(&td, init[1].data() + 1, &t))) { printf("E2E twin failed\n"); return 2; }
 		dev->CreateShaderResourceView(t, nullptr, &srv[0]);
 	}
+	for (int c = 0; cleanT && c < 2; ++c) {
+		D3D11_SUBRESOURCE_DATA in[LV] = {}; for (int m = 0; m < LV; ++m) { const uint32_t w = W >> m ? W >> m : 1; in[m].pSysMem = cd[c][m].data(); in[m].SysMemPitch = (w + 3) / 4 * 16; }
+		D3D11_TEXTURE2D_DESC td = {}; td.Width = td.Height = W; td.MipLevels = LV; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC3_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+		ID3D11Texture2D *t = nullptr;
+		if (FAILED(dev->CreateTexture2D(&td, in, &t))) { printf("E2E clean failed\n"); return 2; }
+		dev->CreateShaderResourceView(t, nullptr, &srv[c == 0 ? 0 : 7]);
+	}
 	std::string src = "SamplerState s : register(s0);\n";
 	for (int k = 0; k < N; ++k) src += "Texture2D t" + std::to_string(k) + " : register(t" + std::to_string(k) + ");\n";
 	src += "void vs(uint id : SV_VertexID, out float4 p : SV_Position) { float2 uv = float2((id << 1) & 2, id & 2); p = float4(uv * float2(2, -2) + float2(-1, 1), 0, 1); }\n";
 	src += "float4 pick(float2 p) { int i = int(p.y / 128) * 6 + int(p.x / 128); float2 u = frac(p / 128);\n";
 	for (int k = 0; k < N; ++k) src += "  if (i == " + std::to_string(k) + ") return t" + std::to_string(k) + ".SampleLevel(s, u, 0);\n"; // ชั้นเต็ม: mip ของรูปทดสอบเป็นจุดสุ่มแยกชั้น ไม่ใช่ย่อจริง
-	src += "  return 0; }\nstruct O { float4 a : SV_Target0; float4 b : SV_Target1; };\nO ps(float4 p : SV_Position) { O o; o.a = pick(p.xy); o.b = o.a; return o; }\n";
+	src += "  return 0; }\nstruct O { float4 a : SV_Target0; float4 b : SV_Target1; };\nO ps(float4 p : SV_Position) { O o; o.a = pick(p.xy); " + std::string(cleanT ? "o.a = float4(lerp(float3(1, 0, 1), o.a.rgb, o.a.a), 1); " : "") + "o.b = o.a; return o; }\n";
 	ID3DBlob *vb = nullptr, *pb = nullptr, *err = nullptr;
 	if (FAILED(D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "vs", "vs_4_0", 0, 0, &vb, &err)) ||
 	    FAILED(D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, "ps", "ps_4_0", 0, 0, &pb, &err))) { printf("E2E shader failed %s\n", err ? (char *)err->GetBufferPointer() : ""); return 2; }

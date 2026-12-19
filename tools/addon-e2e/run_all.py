@@ -100,6 +100,28 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
     if os.path.exists(lg): print(''.join('LOG ' + l for l in open(lg) if 'pair' in l or 'slots' in l or 'jobs' in l))
     print('TWIN', name, 'small', twin[name][0] if twin[name] else out[-200:], 'full', twin[name][1] if twin[name] else '')
 
+# 4.21.26 clean roads: litter decal must vanish (alpha 0), a worn line must become one solid colour that follows the line colour slider (cells are drawn over magenta)
+clean = {}
+for name, conf, env2 in (('cleanoff', 'World=0', {}), ('clean', 'World=1\r\nStyle1=14', {}), ('cleanfetch', 'World=1\r\nStyle1=14', {'ZAN_NOHOLD': '1'}), ('cleanhue', 'World=1\r\nStyle1=14\r\nLineHue=0.5', {})):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\n' + conf + '\r\n')
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1500'], cwd=dd, capture_output=True, text=True, timeout=240, env=dict(os.environ, ZAN_CLEANTEST='1', **env2)).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    clean[name] = [tuple(map(float, c.split(','))) for c in line.split()[2:]]
+    print('CLEAN', name, 'litter', clean[name][0] if clean[name] else out[-200:], 'line', clean[name][7] if clean[name] else '')
+    try:
+        from PIL import Image
+        b = io.BytesIO(); Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB').crop((0, 0, 768, 256)).save(b, 'JPEG', quality=85); s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e)
+
 # 4.21.19 aurora on while the game keeps loading and dropping textures: the add-on used to lock itself and take the game down (std::system_error)
 churn = {}
 for name, env2 in (('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
@@ -290,6 +312,14 @@ for name, (k, qh, txt) in pick.items():
     x0, y0, x1, y1 = map(int, m['box'].split(','))
     if x0 < cx - 16 or y0 < cy - 16 or x1 > cx + 144 or y1 > cy + 144 or int(m['cells']) < 30: bad.append(f'{name}: outline wrong ({txt})')
     else: print(f'{name}: mark box PASS ({txt})')
+co = clean.get('cleanoff', [])
+if len(co) != N or diff(co[0], (255, 0, 255)) < 60: bad.append(f'cleanoff: test litter not visible {co[:1]}')
+for name in ('clean', 'cleanfetch', 'cleanhue'):
+    c = clean.get(name, [])
+    if len(c) != N: bad.append(f'{name}: no result'); continue
+    if diff(c[0], (255, 0, 255)) > 1.5: bad.append(f'{name}: litter still there {c[0]}')
+    if name != 'cleanhue' and abs(c[7][1] - 112) > 10: bad.append(f'{name}: line is not solid white {c[7]} (want green near 112)')
+if len(clean.get('cleanhue', [])) == N and len(clean.get('clean', [])) == N and diff(clean['cleanhue'][7], clean['clean'][7]) < 40: bad.append('line colour slider does nothing')
 for name, t in twin.items():
     if len(t) != N: bad.append(f'{name}: no result'); continue
     if name.startswith('wall'): # walls found from how the game draws them (nothing marked)
