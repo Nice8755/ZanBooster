@@ -726,14 +726,35 @@ void even_road(const src_set &s, const style_req &q, tkind t, std::vector<std::v
 }
 
 // ===== 4.21.16 ใบไม้หลายเฉด: แต่ละรูป (ต้นไม้แต่ละชนิด) ได้สีต่างกันจากชุดเดียวกัน ไม่เหมือนกันทุกต้นแบบสีเดียว =====
-const look &leaf_multi(int surf, uint64_t hash)
+const look &leaf_tone(int surf, int i)
 {
 	static const look P[2][5] = {
 		{ { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f }, { 1.00f, .98f, .72f, .82f, .74f, 0, -.12f }, { 1.05f, .92f, .46f, .64f, .80f, 0, -.02f },
 		  { .90f, .97f, .86f, .90f, .66f, 0, -.14f }, { 1.00f, .90f, .52f, .70f, .76f, 0, 0 } },
 		{ { 1.10f, .88f, .42f, .12f, .78f, 0, 0 }, { 1.10f, .78f, .16f, .10f, .78f, 0, .04f }, { 1.05f, .86f, .70f, .20f, .72f, 0, -.04f },
 		  { 1.10f, .66f, .20f, .10f, .78f, 0, .08f }, { 1.05f, .90f, .56f, .14f, .76f, 0, 0 } } };
-	return P[surf == 702][(hash ^ (hash >> 29)) % 5];
+	return P[surf == 702][i % 5];
+}
+inline int leaf_idx(uint64_t hash) { return int((hash ^ (hash >> 29)) % 5); }
+// 4.21.17 สมจริงขึ้น: ในต้นเดียวกันสีไม่เท่ากันทั้งต้น (เหมือนใบไม้จริงที่เปลี่ยนสีไม่พร้อมกัน) = ไล่ระหว่างสองเฉดด้วยลายนุ่ม ๆ
+// ใบในเงา (มืดมาก) คงสีเดิมไว้บ้าง ไม่ทาสีทับจนแบน
+void leaf_paint(uint32_t W, uint32_t H, std::vector<float> &px, int surf, float amt, uint64_t hash)
+{
+	const int ia = leaf_idx(hash);
+	const look &A = leaf_tone(surf, ia), &B = leaf_tone(surf, ia + 1 + int((hash >> 40) % 4)); // อีกเฉดที่ไม่ซ้ำ
+	const uint32_t seed = uint32_t(hash ^ (hash >> 32));
+	auto h = [seed](int x, int y) { uint32_t v = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + seed; v = (v ^ (v >> 13)) * 1274126177u; return float((v ^ (v >> 16)) & 0xFFFF) / 65535.f; };
+	auto noise = [&h](float x, float y) { const int ix = int(std::floor(x)), iy = int(std::floor(y)); float fx = x - ix, fy = y - iy; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+		const float a = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * fx, b = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * fx; return a + (b - a) * fy; };
+	for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) {
+		float *p = &px[(size_t(y) * W + x) * 4];
+		const float u = float(x) / W, v = float(y) / H;
+		const float n = zroad::sstep(.30f, .70f, noise(u * 5, v * 5) * .7f + noise(u * 13 + 7, v * 13 + 3) * .3f);
+		float r1 = p[0], g1 = p[1], b1 = p[2], r2 = p[0], g2 = p[1], b2 = p[2];
+		look_apply(A, amt, 0, r1, g1, b1); look_apply(B, amt, 0, r2, g2, b2);
+		const float L = zroad::lum(p), w = .55f + .45f * zroad::sstep(.03f, .14f, L);
+		p[0] += (r1 + (r2 - r1) * n - p[0]) * w; p[1] += (g1 + (g2 - g1) * n - p[1]) * w; p[2] += (b1 + (b2 - b1) * n - p[2]) * w;
+	}
 }
 
 // ===== 4.21.07 ผนังตึก / บ้าน: ทาสีผนังใหม่ ลายเดิม (ร่องอิฐ รอยต่อ เงา) ยังอยู่ · หน้าต่าง ประตู ป้ายที่สีต่างจากผนังไม่โดน =====
@@ -836,8 +857,8 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 			else if (surf == 402) zfx::leaves(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf > 300 && surf < 400) { zsky::stars(W, H, px, surf == 305 ? 1 : surf - 300, q.amt, uint32_t(hash) ^ (a * 977)); if (surf == 305) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t); }
 			else { // แบบสี + HD: ทำสีทีละจุด (ค่าเดียวกับ LUT) แล้วค่อยเพิ่มความคม
-				const bool multi = surf == 701 || surf == 702; const look &L = multi ? leaf_multi(surf, hash) : q.l;
-				for (size_t i = 0; i < px.size(); i += 4) look_apply(L, q.amt, multi ? 0.f : q.extra, px[i], px[i + 1], px[i + 2]);
+				if (surf == 701 || surf == 702) leaf_paint(W, H, px, surf, q.amt, hash);
+				else for (size_t i = 0; i < px.size(); i += 4) look_apply(q.l, q.amt, q.extra, px[i], px[i + 1], px[i + 2]);
 			}
 			if (!flat) { // 4.21.04
 			if (surf != 0 && q.extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = q.extra > 0 ? px[i + c] * (1 - q.extra) : px[i + c] + (1 - px[i + c]) * -q.extra;
@@ -1802,7 +1823,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.16 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.17 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
