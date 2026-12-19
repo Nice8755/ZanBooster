@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.21",
-    "sha256": "afa510359752dbbc8fbca8c674c019a2128f57e19f3adc9c2b2d477b2e0e2caf",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4a609217ceaf0f50a6357ceed7ecc292263475ad/ZanBooster.exe",
-    "notes": "ตัวเสริม Zan เปลี่ยนท้องฟ้าได้ทั้งผืน 6 แบบ (กำลังทดลอง)"
+    "version": "4.21.22",
+    "sha256": "c240e24a10f79bb6a988e9e2394e4a241be771eae482498435bb67477b10fd19",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c60105553feb9b2804793813b5276ed3f6a0ac77/ZanBooster.exe",
+    "notes": "ออโรร่าในตัวเสริม Zan ทำใหม่ให้เหมือนของจริง เป็นม่านแสงบาง ๆ มีริ้วแสง ล่างเขียว บนม่วงแดงจาง ๆ · ทางช้างเผือกไม่เป็นก้อนเหมือนเมฆแล้ว"
   },
   "vip": {
     "version": "4.21.19",
