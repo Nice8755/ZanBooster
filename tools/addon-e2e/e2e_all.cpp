@@ -66,7 +66,8 @@ int main(int argc, char **argv)
 	RegisterClassW(&wc);
 	HWND hwnd = CreateWindowW(L"zanall", L"Zan add-on all kinds", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 0, 0, 800, 680, nullptr, nullptr, wc.hInstance, nullptr);
 	DXGI_SWAP_CHAIN_DESC sd = {};
-	sd.BufferCount = 1; sd.BufferDesc.Width = CW * 6; sd.BufferDesc.Height = CW * 5; sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+	const bool bgra = GetEnvironmentVariableA("ZAN_BGRA", nullptr, 0) > 0; // 4.21.24 จอแบบ FiveM (B8G8R8A8)
+	sd.BufferCount = 1; sd.BufferDesc.Width = CW * 6; sd.BufferDesc.Height = CW * 5; sd.BufferDesc.Format = bgra ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
 	sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT; sd.OutputWindow = hwnd; sd.SampleDesc.Count = 1; sd.Windowed = TRUE; sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 	ID3D11Device *dev = nullptr; ID3D11DeviceContext *ctx = nullptr; IDXGISwapChain *sc = nullptr;
 	if (FAILED(D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &sd, &sc, &dev, nullptr, &ctx))) { printf("E2E device failed\n"); return 2; }
@@ -174,7 +175,7 @@ int main(int argc, char **argv)
 				printf("E2E cells");
 				for (int k = 0; k < N; ++k) {
 					double a[3] = {}, l1 = 0, l2 = 0; const int cx = (k % 6) * CW, cy = (k / 6) * CW;
-					for (int y = cy; y < cy + CW; ++y) for (int x = cx; x < cx + CW; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[c] += p[c]; const double l = (p[0] + p[1] + p[2]) / 3.0; l1 += l; l2 += l * l; }
+					for (int y = cy; y < cy + CW; ++y) for (int x = cx; x < cx + CW; ++x) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch + x * 4; for (int c = 0; c < 3; ++c) a[c] += p[bgra ? 2 - c : c]; const double l = (p[0] + p[1] + p[2]) / 3.0; l1 += l; l2 += l * l; }
 					const double n = CW * CW, sd = std::sqrt(std::max(0.0, l2 / n - (l1 / n) * (l1 / n))); // sd = ความคม/เม็ดลาย (HD ไม่เปลี่ยนสีเฉลี่ย)
 					printf(" %.1f,%.1f,%.1f,%.2f", a[0] / n, a[1] / n, a[2] / n, sd);
 				}
@@ -184,7 +185,7 @@ int main(int argc, char **argv)
 					const uint32_t BW = CW * 6, BH = CW * 5, rs = BW * 3, sz = 54 + rs * BH; uint8_t h[54] = { 'B', 'M' };
 					memcpy(h + 2, &sz, 4); h[10] = 54; h[14] = 40; memcpy(h + 18, &BW, 4); memcpy(h + 22, &BH, 4); h[26] = 1; h[28] = 24; fwrite(h, 1, 54, bf);
 					std::vector<uint8_t> row(rs);
-					for (int y = BH - 1; y >= 0; --y) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch; for (uint32_t x = 0; x < BW; ++x) { row[x * 3] = p[x * 4 + 2]; row[x * 3 + 1] = p[x * 4 + 1]; row[x * 3 + 2] = p[x * 4]; } fwrite(row.data(), 1, rs, bf); }
+					for (int y = BH - 1; y >= 0; --y) { const uint8_t *p = (const uint8_t *)m.pData + y * m.RowPitch; for (uint32_t x = 0; x < BW; ++x) { row[x * 3] = p[x * 4 + (bgra ? 0 : 2)]; row[x * 3 + 1] = p[x * 4 + 1]; row[x * 3 + 2] = p[x * 4 + (bgra ? 2 : 0)]; } fwrite(row.data(), 1, rs, bf); }
 					fclose(bf);
 				}
 				ctx->Unmap(st, 0);

@@ -177,7 +177,44 @@ for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own s
     print('PETAL', name, 'fx', fx, 'shots', jp, 'clipboard', clip, pl, 'errors', errs[:3])
     if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l or 'creenshot' in l or 'arning' in l)[:4000])
 
-# 4.21.20 whole sky: only far pixels change, ground and HUD stay, the sky turns with the camera
+# 4.21.24 screenshot like FiveM: BGRA screen + HUD drawn after the scene -> saved picture has true colours and no HUD
+shotr = {}
+for name, key in (('shotK', 123), ('shotP', 44)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    shots = os.path.join(dd, 'shots')
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=0\r\nShotClip=1\r\n' + ('ShotKey=123\r\n' if key != 44 else ''))
+    env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY=str(key), ZAN_BGRA='1', ZAN_SKYTEST='0')
+    try:
+        subprocess.run([os.path.join(dd, 'e2e_all.exe'), '900'], cwd=dd, env=env, capture_output=True, text=True, timeout=240)
+    except subprocess.TimeoutExpired:
+        pass
+    import time; time.sleep(1.5)
+    jp = sorted(f for f in os.listdir(shots) if f.lower().endswith('.jpg')) if os.path.isdir(shots) else []
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    pl = next((l for l in log.splitlines() if l.startswith('petal=')), 'no petal line')
+    res = None
+    try:
+        from PIL import Image
+        scr = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
+        pic = Image.open(os.path.join(shots, jp[-1])).convert('RGB')
+        for nm, im in (('screen', scr), ('photo', pic)):
+            b = io.BytesIO(); im.resize((384, 320)).save(b, 'JPEG', quality=85); s64 = base64.b64encode(b.getvalue()).decode()
+            for i in range(0, len(s64), 3000): print('IMG', name + nm, i, s64[i:i + 3000])
+        def mean(im, box):
+            c = im.crop(box); px = list(c.getdata()); n = len(px)
+            return [sum(p[k] for p in px) / n for k in range(3)]
+        hud = (152, 42, 208, 98)
+        # outside the HUD: the whole bottom part of the screen (cells 6..29)
+        rest = (0, 128, pic.size[0], pic.size[1])
+        res = (mean(scr, hud), mean(pic, hud), mean(scr, rest), mean(pic, rest), mean(pic, (130, 2, 148, 30)))
+    except Exception as e: print('no shot', name, e)
+    shotr[name] = (jp, pl, res)
+    print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in res] if res else None)
+
 sky = {}
 for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('skynodepth', 4, None)):
     dd = os.path.join(work, name)
@@ -297,6 +334,15 @@ for name in ('petal1', 'petal3'):
     if not (0.005 < frac < 0.25): bad.append(f'{name}: petals cover {frac * 100:.2f}% of the screen (want 0.5-25%)')
     if not any(f.lower().endswith('.jpg') for f in jp): bad.append(f'{name}: PrintScreen saved no jpg ({jp})')
     if not clip: bad.append(f'{name}: picture not copied to the clipboard ({pl})')
+for name in ('shotK', 'shotP'):
+    jp, pl, res = shotr.get(name, ([], '', None))
+    if not jp: bad.append(f'{name}: no picture saved'); continue
+    if res is None: bad.append(f'{name}: picture unreadable'); continue
+    sh, ph, sr, pr, pc = res
+    if 'nohud=1' not in pl: bad.append(f'{name}: not taken before the HUD ({pl})')
+    if max(abs(a - b) for a, b in zip(sr, pr)) > 10: bad.append(f'{name}: colours differ from the screen {[round(v) for v in sr]} vs {[round(v) for v in pr]}')
+    if max(abs(a - b) for a, b in zip(ph, pc)) > 14: bad.append(f'{name}: HUD still in the picture (HUD area {[round(v) for v in ph]}, scene {[round(v) for v in pc]})')
+    if max(abs(a - b) for a, b in zip(sh, ph)) < 10: bad.append(f'{name}: test HUD not visible on screen')
 if p0[0] is not None and 'found=1' not in p0[4]: bad.append(f'petal0: technique not found ({p0[4]})')
 if bad:
     print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)

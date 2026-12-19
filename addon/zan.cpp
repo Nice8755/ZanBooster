@@ -1933,6 +1933,15 @@ std::atomic<bool> g_shotBusy{ false };
 uint32_t g_shotKey = 0; // [ZAN] ShotKey · 0 = ปุ่มถ่ายรูปของ ReShade (PrintScreen) · อื่น = ปุ่มที่ลูกค้าตั้งเอง ตัวเสริมถ่ายเอง
 bool g_shotBind = false; // กำลังรอให้กดปุ่มใหม่
 bool g_overlayOpen = false;
+// 4.21.24 รูปไม่ติด HUD ของเกม: กดปุ่ม → เฟรมถัดไป ตอนเกมวาดฉากลงจอเสร็จ (ก่อน HUD = การวาดลง back buffer ครั้งที่ 2)
+// ให้ ReShade วาดเอฟเฟกต์ตรงนั้น (ReShade เก็บ/คืนสถานะเกมเอง) แล้วคัดลอกภาพไว้ · ไม่เจอจังหวะใน 4 เฟรม = ถ่ายแบบเดิม (ติด HUD)
+std::atomic<int> g_shotArm{ 0 }; // 0 ไม่ถ่าย · 1 รอจังหวะ · 2 คัดลอกแล้ว รออ่าน · 3 ถ่ายแบบเดิม
+int g_shotWait = 0;
+resource g_shotStage = { 0 };
+format g_shotF = format::unknown;
+std::wstring g_shotPath; // PrintScreen ของ ReShade: เขียนทับไฟล์ที่ ReShade เพิ่งบันทึก (รูปนั้นติด HUD)
+bool g_shotHud = false;  // [ZAN] ShotHud=1 = เอา HUD ด้วย (แบบเดิม)
+int g_shotLast = 0;      // 1 ไม่ติด HUD · 2 ถ่ายแบบเดิม (Zan_Log)
 
 void sky_diag(FILE *f);
 void diag_tick()
@@ -1946,11 +1955,11 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.22 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.24 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);
-	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
+	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d nohud=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load(), g_shotLast); // 4.21.15
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
 	{ int p22 = 0, p6 = 0, p0 = 0; for (auto &e : g_pair) (e.second == 22 ? p22 : e.second == 6 ? p6 : p0)++; fprintf(f, "pair on=%d slot=%d sure=%d roadmaps=%d walls=%d not=%d fetched=%d\n", int(g_prOn.load()), g_prSlot.load(), int(g_prSure.load()), p22, p6, p0, g_fetchN);
@@ -3397,20 +3406,55 @@ bool on_update_buffer(device *dev, const void *data, resource res, uint64_t off,
 }
 void sky_bind(command_list *cmd, uint32_t count, const resource_view *rtvs)
 {
-	if (g_fsky.load(std::memory_order_relaxed) == 0 || t_self) return;
+	if ((g_fsky.load(std::memory_order_relaxed) == 0 && g_shotArm.load(std::memory_order_relaxed) != 1) || t_self) return;
 	const uint64_t bb = g_bbRes.load(std::memory_order_relaxed);
 	t_bbCmd = bb != 0 && count == 1 && rtvs != nullptr && rtvs[0].handle != 0 && cmd->get_device()->get_resource_from_view(rtvs[0]).handle == bb ? cmd : nullptr;
 }
 // เกมวาดภาพฉากลงจอก่อน (ครั้งแรก) แล้วค่อยวาด HUD → คัดลอกไว้ก่อนการวาดครั้งที่สอง
+void shot_mid(command_list *cmd);
 void sky_draw(command_list *cmd, uint32_t n)
 {
-	if (t_bbCmd != cmd || t_self || g_fsky.load(std::memory_order_relaxed) == 0) return;
+	if (t_bbCmd != cmd || t_self) return;
+	const bool sky = g_fsky.load(std::memory_order_relaxed) != 0, shot = g_shotArm.load(std::memory_order_relaxed) == 1;
+	if (!sky && !shot) return;
 	const uint32_t i = g_bbDraw.fetch_add(1, std::memory_order_relaxed);
 	if (i < 6) g_bbVerts[i] = n;
-	if (i != 1 || g_skyTex[0].handle == 0) return;
+	if (i != 1) return;
+	if (sky && g_skyTex[0].handle != 0) {
+		self_scope self;
+		cmd->copy_resource(resource{ g_bbRes.load() }, g_skyTex[0]);
+		g_preOk = true;
+	}
+	if (shot) shot_mid(cmd);
+}
+// ก่อนเกมวาด HUD: วาดเอฟเฟกต์ลงจอตรงนี้ แล้วคัดลอกภาพเก็บ (เฟรมนี้ HUD วาดทับบนเอฟเฟกต์ ReShade ไม่วาดซ้ำตอน Present)
+void shot_mid(command_list *cmd)
+{
+	effect_runtime *const rt = g_rt;
+	device *const dev = cmd->get_device();
+	const resource bb{ g_bbRes.load() };
+	if (rt == nullptr || dev->get_api() != device_api::d3d11 || bb.handle == 0 || cmd != rt->get_command_queue()->get_immediate_command_list()) { g_shotArm = 3; return; }
+	const resource_desc d = dev->get_resource_desc(bb);
+	if (d.type != resource_type::texture_2d || d.texture.samples > 1) { g_shotArm = 3; return; }
 	self_scope self;
-	cmd->copy_resource(resource{ g_bbRes.load() }, g_skyTex[0]);
-	g_preOk = true;
+	const format f0 = format_to_default_typed(d.texture.format, 0), f1 = format_to_default_typed(d.texture.format, 1);
+	resource_view v[2] = {};
+	if (!dev->create_resource_view(bb, resource_usage::render_target, resource_view_desc(f0), &v[0])) { g_shotArm = 3; return; }
+	if (f1 == f0 || !dev->create_resource_view(bb, resource_usage::render_target, resource_view_desc(f1), &v[1])) v[1] = v[0];
+	if (!dev->create_resource(resource_desc(d.texture.width, d.texture.height, 1, 1, d.texture.format, 1, memory_heap::gpu_to_cpu, resource_usage::copy_dest), nullptr, resource_usage::copy_dest, &g_shotStage)) {
+		g_shotStage = { 0 };
+		if (v[1].handle != v[0].handle) dev->destroy_resource_view(v[1]);
+		dev->destroy_resource_view(v[0]);
+		g_shotArm = 3; return;
+	}
+	const uint32_t keep = g_bbDraw.load();
+	rt->render_effects(cmd, v[0], v[1]); // ปิดเอฟเฟกต์/กำลังโหลด = ได้ภาพไม่มีเอฟเฟกต์
+	g_bbDraw = keep;
+	cmd->copy_resource(bb, g_shotStage);
+	if (v[1].handle != v[0].handle) dev->destroy_resource_view(v[1]);
+	dev->destroy_resource_view(v[0]);
+	g_shotF = d.texture.format;
+	g_shotArm = 2;
 }
 void sky_free()
 {
@@ -3489,19 +3533,55 @@ void petal_apply(effect_runtime *rt)
 	g_petalFound = found > 0 ? 1 : 0;
 }
 void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; g_fskyFound = -1; petal_apply(rt); sky_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
-void shot_save(std::vector<uint8_t> rgba, UINT w, UINT h);
+void shot_save(std::vector<uint8_t> bgrx, UINT w, UINT h, std::wstring path);
+void shot_to_clip(std::wstring path);
+bool to_bgrx(const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, format f, std::vector<uint8_t> &out);
 // ReShade บางรุ่นส่งเหตุการณ์โหลดเสร็จก่อนสร้าง technique → ลองหาซ้ำทุก ~1 วิ จนกว่าจะเจอ
 void on_reshade_present(effect_runtime *rt)
 {
 	static uint32_t n = 0;
 	g_rt = rt;
 	if ((g_petalFound != 1 || g_fskyFound != 1) && ++n % 60 == 0) { petal_apply(rt); sky_apply(rt); }
-	// ปุ่มถ่ายรูปที่ลูกค้าตั้งเอง (หลังวาดเอฟเฟกต์ครบแล้ว) · เปิดเมนูอยู่ / กำลังตั้งปุ่ม = ไม่ถ่าย
+	device *const dev = rt->get_device();
+	{ const resource bb = rt->get_current_back_buffer(); if (bb.handle != 0) g_bbRes = bb.handle; }
+	g_bbDraw = 0;
+	// ภาพที่คัดลอกไว้ก่อน HUD (เฟรมนี้) → อ่าน แปลงสีตามชนิดภาพของจอ → บันทึก
+	if (g_shotArm == 2) {
+		bool ok = false;
+		if (g_shotStage.handle != 0) {
+			const resource_desc d = dev->get_resource_desc(g_shotStage);
+			rt->get_command_queue()->flush_immediate_command_list();
+			subresource_data m = {};
+			std::vector<uint8_t> px;
+			if (dev->map_texture_region(g_shotStage, 0, nullptr, map_access::read_only, &m) && m.data != nullptr) {
+				ok = to_bgrx(static_cast<const uint8_t *>(m.data), m.row_pitch, d.texture.width, d.texture.height, g_shotF, px);
+				dev->unmap_texture_region(g_shotStage, 0);
+			}
+			{ self_scope self; dev->destroy_resource(g_shotStage); }
+			g_shotStage = { 0 };
+			if (ok) { g_shotLast = 1; std::thread(shot_save, std::move(px), UINT(d.texture.width), UINT(d.texture.height), g_shotPath).detach(); }
+		}
+		g_shotArm = ok ? 0 : 3;
+	}
+	if (g_shotArm == 1 && ++g_shotWait > 4) g_shotArm = 3; // เกมนี้หาจังหวะก่อน HUD ไม่เจอ
+	if (g_shotArm == 3) { // ถ่ายแบบเดิม (ติด HUD)
+		g_shotArm = 0; g_shotLast = 2;
+		if (!g_shotPath.empty()) { if (g_shotClip) std::thread(shot_to_clip, g_shotPath).detach(); else g_shotBusy = false; } // ไฟล์ของ ReShade สีถูกอยู่แล้ว
+		else {
+			uint32_t w = 0, h = 0; rt->get_screenshot_width_and_height(&w, &h);
+			const resource bb = rt->get_current_back_buffer();
+			const format f = bb.handle != 0 ? dev->get_resource_desc(bb).texture.format : format::unknown;
+			const uint32_t pitch = format_row_pitch(format_to_default_typed(f, 0), w);
+			std::vector<uint8_t> raw(size_t(pitch) * h), px;
+			if (w > 0 && h > 0 && w <= 16384 && h <= 16384 && pitch != 0 && rt->capture_screenshot(raw.data()) && to_bgrx(raw.data(), pitch, w, h, f, px))
+				std::thread(shot_save, std::move(px), UINT(w), UINT(h), std::wstring()).detach();
+			else g_shotBusy = false;
+		}
+	}
+	// ปุ่มถ่ายรูปที่ลูกค้าตั้งเอง · เปิดเมนูอยู่ / กำลังตั้งปุ่ม = ไม่ถ่าย
 	if (g_shotKey != 0 && !g_shotBind && !g_overlayOpen && rt->is_key_pressed(g_shotKey) && !g_shotBusy.exchange(true)) {
-		uint32_t w = 0, h = 0; rt->get_screenshot_width_and_height(&w, &h);
-		std::vector<uint8_t> px(size_t(w) * h * 4);
-		if (w > 0 && h > 0 && w <= 16384 && h <= 16384 && rt->capture_screenshot(px.data())) std::thread(shot_save, std::move(px), UINT(w), UINT(h)).detach();
-		else g_shotBusy = false;
+		g_shotPath.clear(); g_shotWait = 0;
+		g_shotArm = g_shotHud ? 3 : 1;
 	}
 }
 bool on_open_overlay(effect_runtime *, bool open, input_source) { g_overlayOpen = open; if (!open) g_shotBind = false; return false; }
@@ -3560,33 +3640,78 @@ std::wstring shot_dir()
 	return d;
 }
 
-// ปุ่มที่ตั้งเอง: เก็บ JPG 95 (WIC) + คัดลอก (เธรดแยก)
-void shot_save(std::vector<uint8_t> rgba, UINT w, UINT h)
+// ภาพจอ (ชนิดตามการ์ดจอ/เกม) → BGRX 8 บิต · FiveM ใช้ B8G8R8A8 (4.21.16-4.21.23 สลับแดง/น้ำเงินผิด = คนตัวฟ้า)
+inline float half_f(uint16_t h)
+{
+	const uint32_t e = (h >> 10) & 31, m = h & 1023;
+	const float v = e == 0 ? m / 16777216.f : e == 31 ? 65504.f : std::ldexp(float(m | 1024), int(e) - 25);
+	return (h & 0x8000) ? -v : v;
+}
+bool to_bgrx(const uint8_t *src, size_t pitch, uint32_t w, uint32_t h, format f, std::vector<uint8_t> &out)
+{
+	f = format_to_default_typed(f, 0);
+	const bool rgba = f == format::r8g8b8a8_unorm || f == format::r8g8b8x8_unorm, bgra = f == format::b8g8r8a8_unorm || f == format::b8g8r8x8_unorm;
+	const bool r10 = f == format::r10g10b10a2_unorm, b10 = f == format::b10g10r10a2_unorm, hdr = f == format::r16g16b16a16_float;
+	if (!rgba && !bgra && !r10 && !b10 && !hdr) return false;
+	out.resize(size_t(w) * h * 4);
+	for (uint32_t y = 0; y < h; ++y) {
+		const uint8_t *row = src + size_t(y) * pitch;
+		uint8_t *o = &out[size_t(y) * w * 4];
+		for (uint32_t x = 0; x < w; ++x, o += 4) {
+			int r, g, b;
+			if (hdr) {
+				const uint16_t *q = reinterpret_cast<const uint16_t *>(row) + size_t(x) * 4;
+				const float c[3] = { half_f(q[0]), half_f(q[1]), half_f(q[2]) };
+				int v[3];
+				for (int k = 0; k < 3; ++k) { const float l = std::max(0.f, std::min(c[k], 1.f)); v[k] = int(255.f * (l <= .0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.f / 2.4f) - .055f) + .5f); }
+				r = v[0]; g = v[1]; b = v[2];
+			} else {
+				uint32_t c; memcpy(&c, row + size_t(x) * 4, 4);
+				if (r10 || b10) { r = int(c & 1023) >> 2; g = int((c >> 10) & 1023) >> 2; b = int((c >> 20) & 1023) >> 2; if (b10) std::swap(r, b); }
+				else { r = int(c & 255); g = int((c >> 8) & 255); b = int((c >> 16) & 255); if (bgra) std::swap(r, b); }
+			}
+			o[0] = uint8_t(b); o[1] = uint8_t(g); o[2] = uint8_t(r); o[3] = 255;
+		}
+	}
+	return true;
+}
+
+// เก็บรูป (WIC) + คัดลอก (เธรดแยก) · path ว่าง = ชื่อใหม่ JPG 95 · มี = เขียนทับไฟล์ของ ReShade (ชนิดตามนามสกุล)
+void shot_save(std::vector<uint8_t> bgrx, UINT w, UINT h, std::wstring path)
 {
 	g_shotState = 1;
-	for (size_t i = 0; i < size_t(w) * h; ++i) { uint8_t *p = &rgba[i * 4]; std::swap(p[0], p[2]); p[3] = 255; } // RGBA → BGRX
 	bool ok = false;
 	const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-	SYSTEMTIME st; GetLocalTime(&st);
-	wchar_t name[96]; swprintf(name, 96, L"\\FiveM %04d-%02d-%02d %02d-%02d-%02d-%03d.jpg", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
-	const std::wstring path = shot_dir() + name;
+	std::wstring ext;
+	if (!path.empty()) { const size_t d = path.find_last_of(L'.'); if (d != std::wstring::npos) for (wchar_t c : path.substr(d)) ext += wchar_t(towlower(c)); }
+	GUID cont = GUID_ContainerFormatJpeg;
+	if (ext == L".png") cont = GUID_ContainerFormatPng;
+	else if (ext == L".bmp") cont = GUID_ContainerFormatBmp;
+	else if (ext != L".jpg" && ext != L".jpeg") path.clear(); // jxl ฯลฯ: ไม่เขียนทับ เก็บเป็น jpg ใหม่
+	if (path.empty()) {
+		SYSTEMTIME st; GetLocalTime(&st);
+		wchar_t name[96]; swprintf(name, 96, L"\\FiveM %04d-%02d-%02d %02d-%02d-%02d-%03d.jpg", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+		path = shot_dir() + name; cont = GUID_ContainerFormatJpeg;
+	}
 	IWICImagingFactory *fac = nullptr; IWICStream *str = nullptr; IWICBitmapEncoder *enc = nullptr; IWICBitmapFrameEncode *fr = nullptr; IPropertyBag2 *bag = nullptr;
 	if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac))) &&
 	    SUCCEEDED(fac->CreateStream(&str)) && SUCCEEDED(str->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
-	    SUCCEEDED(fac->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &enc)) && SUCCEEDED(enc->Initialize(str, WICBitmapEncoderNoCache)) &&
+	    SUCCEEDED(fac->CreateEncoder(cont, nullptr, &enc)) && SUCCEEDED(enc->Initialize(str, WICBitmapEncoderNoCache)) &&
 	    SUCCEEDED(enc->CreateNewFrame(&fr, &bag))) {
-		PROPBAG2 opt = {}; opt.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
-		VARIANT val; VariantInit(&val); val.vt = VT_R4; val.fltVal = .95f;
-		bag->Write(1, &opt, &val);
+		if (cont == GUID_ContainerFormatJpeg) {
+			PROPBAG2 opt = {}; opt.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+			VARIANT val; VariantInit(&val); val.vt = VT_R4; val.fltVal = .95f;
+			bag->Write(1, &opt, &val);
+		}
 		std::vector<uint8_t> bgr(size_t(w) * h * 3);
-		for (size_t i = 0; i < size_t(w) * h; ++i) memcpy(&bgr[i * 3], &rgba[i * 4], 3);
+		for (size_t i = 0; i < size_t(w) * h; ++i) memcpy(&bgr[i * 3], &bgrx[i * 4], 3);
 		WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
 		ok = SUCCEEDED(fr->Initialize(bag)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&pf)) && pf == GUID_WICPixelFormat24bppBGR &&
 		     SUCCEEDED(fr->WritePixels(h, w * 3, UINT(bgr.size()), bgr.data())) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
 	}
 	if (bag) bag->Release(); if (fr) fr->Release(); if (enc) enc->Release(); if (str) str->Release(); if (fac) fac->Release();
 	if (SUCCEEDED(co)) CoUninitialize();
-	if (g_shotClip) ok = clip_set(rgba.data(), w, h) && ok;
+	if (g_shotClip) ok = clip_set(bgrx.data(), w, h) && ok;
 	g_shotState = ok ? 2 : 3;
 	g_shotBusy = false;
 }
@@ -3613,13 +3738,19 @@ void shot_to_clip(std::wstring path)
 	g_shotState = ok ? 2 : 3;
 	g_shotBusy = false;
 }
+// PrintScreen ของ ReShade: บันทึกเสร็จแล้ว (ในเธรดวาด) → เฟรมถัดไปถ่ายใหม่ก่อน HUD แล้วเขียนทับไฟล์เดิม
+bool ends_with(const std::wstring &a, const wchar_t *b) { const size_t n = wcslen(b); return a.size() >= n && a.compare(a.size() - n, n, b) == 0; }
 void on_screenshot(effect_runtime *, const char *path)
 {
-	if (!g_shotClip || path == nullptr || g_shotBusy.exchange(true)) return;
+	if (path == nullptr) return;
 	const int n = MultiByteToWideChar(CP_UTF8, 0, path, -1, nullptr, 0);
 	std::wstring w(n > 0 ? n - 1 : 0, L'\0');
 	if (n > 1) MultiByteToWideChar(CP_UTF8, 0, path, -1, &w[0], n);
-	std::thread(shot_to_clip, w).detach();
+	const std::wstring stem = w.substr(0, w.find_last_of(L'.'));
+	if (ends_with(stem, L" Before") || ends_with(stem, L" Overlay")) return; // รูปก่อนเอฟเฟกต์ / รูปติดเมนู ReShade: ไม่แตะ
+	if (g_shotBusy.exchange(true)) return;
+	if (g_shotHud) { if (g_shotClip) std::thread(shot_to_clip, w).detach(); else g_shotBusy = false; return; }
+	g_shotPath = w; g_shotWait = 0; g_shotArm = 1;
 }
 
 void extra_load()
@@ -3631,6 +3762,7 @@ void extra_load()
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotHud", v, &n)) g_shotHud = v[0] == '1';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotKey", v, &n)) g_shotKey = uint32_t(std::max(0, std::min(atoi(v), 254)));
 }
 
@@ -3891,7 +4023,7 @@ bool draw_world()
 			card_begin("ถ่ายรูปติดรีเชด", GOLD, g_shotState == 2 ? "คัดลอกแล้ว" : nullptr, GREEN);
 			{
 				ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
-				ImGui::Text("กด %s ในเกม รูปมีเอฟเฟกต์ครบ ไม่ติดเมนู", g_shotKey != 0 ? key_name(g_shotKey).c_str() : "PrintScreen");
+				ImGui::Text("กด %s ในเกม รูปมีเอฟเฟกต์ครบ ไม่ติดเมนูและ HUD ของเกม", g_shotKey != 0 ? key_name(g_shotKey).c_str() : "PrintScreen");
 				ImGui::TextDisabled("เก็บที่ รูปภาพ\\Zan Booster\\FiveM (โปรแกรมตั้งให้)");
 				ImGui::PopTextWrapPos();
 				row_label("ปุ่มถ่ายรูป");
