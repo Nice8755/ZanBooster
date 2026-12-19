@@ -9,9 +9,9 @@
     "notes": "ถนนและทางเดินสมจริงขึ้น"
   },
   "vip": {
-    "version": "4.21.17",
-    "sha256": "c133468295fe42d82c65525f069f000d11a42ab31f296f853d8f9315d4eb72cf",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4d4572d2e0e7fac21591260008b835c62c8b0381/ZanBooster.exe",
-    "notes": "ต้นไม้หลายเฉดและของร่วงบนจอสมจริงขึ้น"
+    "version": "4.21.18",
+    "sha256": "9807597641aea73ed450f9bfe33714b1643a70219cf8f2056a04c05fb55daf02",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c215ed5d4de6a001e63acac8274b92cd7e81c9ad/ZanBooster.exe",
+    "notes": "ถนนและทางเดินสมจริงขึ้น"
   }
 }
