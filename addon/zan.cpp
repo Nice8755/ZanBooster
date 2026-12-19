@@ -947,7 +947,7 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 }
 
 // 4.21.00 ออโรร่าไหลช้า ๆ: แบ่งรอบเป็น AUR_N จังหวะ สลับทุก AUR_MS (ภาพแต่ละจังหวะเก็บใน g_cache ครบรอบแล้วไม่ต้องทำใหม่)
-constexpr uint32_t AUR_N = 32, AUR_MS = 450;
+constexpr uint32_t AUR_N = 240, AUR_MS = 400; // 4.21.25 รอบละ 96 วินาที ขยับทีละไม่ถึงพิกเซล (เดิม 14 วินาที 32 จังหวะ = แถบวิ่ง กระตุก)
 uint32_t g_auroraPh = 0;
 inline bool aurora_style(int k, int st) { return k == 11 && st > 0 && st < KSTY[k].n && (KSTY[k].s[st].surf == 304 || KSTY[k].s[st].surf == 305); }
 uint64_t g_flash = 0; // 4.20.41 รหัสรูปที่ชี้อยู่ในหน้าหารูป → โชว์เป็นสีชมพูในเกม (0 = ไม่มี)
@@ -1955,7 +1955,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.24 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.25 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);

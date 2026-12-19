@@ -85,7 +85,7 @@ float3 ZsStars(float3 d, float sc, float dens, float t)
 float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 dark)
 {
 	float z = max(d.z, 0.0);
-	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.006, 0.003);
+	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.0032, 0.0016);
 	float n = ZsFbm(p + ZsFbm(p * 0.7 + 3.1) * 0.6);
 	float m = smoothstep(cover, cover + 0.26, n);
 	float s = ZsFbm(p + float2(0.10, 0.07) + ZsFbm(p * 0.7 + 3.1) * 0.6); // หนาไปทางแสงไหม = เงาในก้อนเมฆ
@@ -100,12 +100,13 @@ float3 ZsAurora(float3 d, float t)
 	[loop] for (int i = 0; i < 24; ++i) {
 		float k = i / 23.0;
 		float2 p = d.xy / (z + 0.05) * (0.90 + k * 0.55);
-		float2 w = float2(ZsN(p * 0.55 + float2(t * 0.016, 3.0)), ZsN(p * 0.55 + float2(9.0, -t * 0.013))) - 0.5;
+		float2 w = float2(ZsN(p * 0.55 + float2(t * 0.0045, 3.0)), ZsN(p * 0.55 + float2(9.0, -t * 0.0038))) - 0.5;
 		float2 q = p + w * 2.6;
-		float r = abs(ZsN(float2(q.x * 0.75 + 4.0, q.y * 0.75 + t * 0.010)) - 0.5);
+		float r = abs(ZsN(float2(q.x * 0.75 + 4.0, q.y * 0.75 + t * 0.0030)) - 0.5);
 		float line0 = exp(-r * r * 900.0) + 0.16 * exp(-r * r * 60.0);
-		float ray = 0.35 + 0.65 * ZsN(float2(q.x * 7.0 + q.y * 3.0 + t * 0.12, q.y * 5.0)); // ริ้วตั้ง
-		float on = smoothstep(0.32, 0.62, ZsN(p * 0.35 + 21.0 + t * 0.006)); // มีเป็นช่วง ไม่เต็มฟ้า
+		float ray = 0.35 + 0.65 * ZsN(float2(q.x * 7.0 + q.y * 3.0, q.y * 5.0 + t * 0.045)); // ริ้วตั้ง ค่อย ๆ เปลี่ยน ไม่วิ่ง
+		ray *= 0.55 + 0.90 * ZsN(p * 1.1 + float2(t * 0.040, -t * 0.026)); // แสงสว่างขึ้นแล้วจางเป็นช่วง ๆ ตามม่าน
+		float on = smoothstep(0.32, 0.62, ZsN(p * 0.35 + 21.0 + t * 0.0025)); // มีเป็นช่วง ไม่เต็มฟ้า
 		float3 c = lerp(float3(0.10, 1.00, 0.45), float3(0.15, 0.75, 0.80), smoothstep(0.0, 0.45, k));
 		c = lerp(c, float3(0.62, 0.20, 0.95), smoothstep(0.35, 1.0, k));
 		col += c * line0 * ray * on * exp(-k * 2.2);

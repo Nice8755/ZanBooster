@@ -29,17 +29,20 @@ float3 ZpHash(float2 p)
 float4 ZpLayer(float2 uv, float asp, float cells, float speed, float dens, float soft, float t, float seed, int kind)
 {
 	float2 p = float2(uv.x * asp, uv.y) * cells;
-	float gust = 0.5 + 0.5 * sin(t * 0.23 + seed) * sin(t * 0.61 + seed * 2.0); // ลมแรงขึ้นลงเป็นช่วง
+	// 4.21.25 ลมพัดทางเดียว แรงบ้างเบาบ้าง (เดิมเอาแรงลมคูณเวลา ยิ่งเล่นนานยิ่งเหวี่ยงซ้ายขวาแรง)
+	float wind = t * 0.050 + 0.10 * sin(t * 0.21 + seed) + 0.030 * sin(t * 0.53 + seed * 2.0); // ลมแรงขึ้นลงเป็นช่วง
 	p.y -= t * speed * cells;
-	p.x += sin(p.y * 0.35 + t * 0.7 + seed * 3.1) * 0.55 + t * (0.04 + 0.05 * gust) * cells * (kind == 2 ? 0.5 : 1.0);
+	p.x -= wind * cells * (kind == 2 ? 0.5 : 1.0);
 	float2 cell = floor(p);
 	float3 h = ZpHash(cell + seed * 17.0);
 	if (h.x > dens) return float4(0.0, 0.0, 0.0, 0.0);
-	float2 q = frac(p) - 0.5 - (h.yz - 0.5) * 0.42;
-	float a = h.y * 6.2832 + t * (0.8 + h.z * 1.6) * (h.x > dens * 0.5 ? 1.0 : -1.0);
+	float2 q = frac(p) - 0.5 - (h.yz - 0.5) * 0.26;
+	float fw = t * (0.75 + h.z * 0.75) + h.y * 20.0; // จังหวะร่อนของแต่ละชิ้น ไม่พร้อมกัน
+	q.x -= sin(fw) * 0.10; q.y += cos(fw * 2.0) * 0.035; // ร่อนซ้ายขวาเบา ๆ แบบใบไม้
+	float a = h.y * 6.2832 + t * (0.22 + h.z * 0.45) * (h.x > dens * 0.5 ? 1.0 : -1.0) + cos(fw) * 0.55; // เอียงตามจังหวะร่อน
 	float s, c; sincos(a, s, c);
 	q = float2(c * q.x - s * q.y, s * q.x + c * q.y);
-	float fc = cos(t * (1.3 + h.z * 1.7) + h.y * 9.0);
+	float fc = cos(t * (0.7 + h.z * 0.9) + h.y * 9.0);
 	float flip = 0.30 + 0.70 * abs(fc); // พลิกกลางอากาศ
 	float side = fc > 0.0 ? 1.0 : 0.80;  // ด้านหลังกลีบ/ใบมืดกว่า
 	float r = 0.19 + h.z * 0.07;
