@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.16",
-    "sha256": "e769816964680e95985065ef95864cce604db35cd03401def87dabb6653a3211",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/2d5a863db83e93ffec3f3c3a9870694360f2bc71/ZanBooster.exe",
-    "notes": "ตั้งปุ่มถ่ายรูปติดรีเชดเองได้ + สีต้นไม้ใหม่ ซากุระหลายเฉด / ใบไม้ร่วงหลายสี"
+    "version": "4.21.17",
+    "sha256": "c133468295fe42d82c65525f069f000d11a42ab31f296f853d8f9315d4eb72cf",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4d4572d2e0e7fac21591260008b835c62c8b0381/ZanBooster.exe",
+    "notes": "ต้นไม้หลายเฉดและของร่วงบนจอสมจริงขึ้น"
   },
   "vip": {
     "version": "4.21.16",
