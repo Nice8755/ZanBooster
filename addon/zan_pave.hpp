@@ -159,11 +159,17 @@ inline void lay(int s, uint32_t W, uint32_t H, std::vector<float> &px, const flo
 				if (w > 0) { jm = 1 - zroad::sstep(w * .6f, w * .6f + std::max(w * .7f, 1.3f * e), c.d); k *= .90f + .10f * zroad::sstep(w, w * 3.2f, c.d); } // ร่อง + ขอบลบมุมเข้มนิด
 				else k *= P.j + (1 - P.j) * zroad::sstep(0, .0055f, c.d);
 			}
+			// 4.21.18 สมจริงขึ้น: เม็ดหิน (มวลรวม) สว่าง/มืดประปรายแบบยางมะตอย-คอนกรีตจริง · แผ่นทางเดินบางแผ่นมีคราบจาง ๆ · ร่องสกปรกไม่เท่ากันตลอดแนว
+			const float ch = zroad::rnd(x, y, seed + 31), chipA = road ? (tiled ? .10f : .22f) : (id == 4 || id == 8 ? 0.f : .08f);
+			const bool asph = road && !tiled; // ยางมะตอยมืด: เม็ดหินเป็นสีเทาอ่อนจริง ๆ (บวกเพิ่ม ไม่ใช่คูณ ไม่งั้นมองไม่เห็นบนพื้นดำ)
+			const float lift = asph ? (ch > .95f ? .030f + .6f * (ch - .95f) : ch > .90f ? .012f : 0.f) : 0.f;
+			if (chipA > 0 && !asph) k *= ch > .955f ? 1 + chipA * (.6f + 4 * (ch - .955f) / .045f * .1f) : ch < .035f ? 1 - chipA * .7f : 1.f;
+			if (tiled && !road && zroad::rnd(c.id, 9, seed) > .82f) k *= 1 - .09f * zroad::sstep(-.1f, .3f, bl);
 			float *o = &px[(size_t(y) * W + x) * 4];
 			for (int q = 0; q < 3; ++q) {
-				float nc = base[q] * k * tone[q];
-				if (jm > 0) { const float jc = P.j > 1 ? .52f * (1 + .2f * g1) - .03f * q : base[q] * P.j * (1 + .3f * g1); nc += (jc - nc) * jm; }
-				if (road) nc += (std::min(1.f, o[q] * 1.05f) - nc) * paint[size_t(y) * W + x];
+				float nc = base[q] * k * tone[q] + lift * (1 + .04f * (q - 1));
+				if (jm > 0) { const float jc = (P.j > 1 ? .52f * (1 + .2f * g1) - .03f * q : base[q] * P.j * (1 + .3f * g1)) * (1 + .30f * g2); nc += (jc - nc) * jm; }
+				if (road) nc += (std::min(1.f, o[q] * 1.05f) * (ch < .06f ? .82f : 1.f) * (1 + .10f * g1) - nc) * paint[size_t(y) * W + x]; // สีตีเส้นเห็นเม็ดหินลอดขึ้นมา (สีสึกนิด ๆ)
 				nc = std::min(1.f, std::max(0.f, nc)); o[q] += (nc - o[q]) * amt;
 			}
 		}

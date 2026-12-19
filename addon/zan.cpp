@@ -670,12 +670,18 @@ void keep_tint(uint32_t W, uint32_t H, std::vector<float> &px, const float base[
 	const size_t n = size_t(W) * H;
 	for (size_t i = 0; i < n; ++i) sum += .299f * px[i * 4] + .587f * px[i * 4 + 1] + .114f * px[i * 4 + 2];
 	const float mL = std::max(.02f, float(sum / std::max<size_t>(1, n)));
+	// 4.21.18 สมจริงขึ้น: แยกความสว่างเป็น "ด่างกว้าง" (เฉลี่ย 5x5) กับ "เม็ดละเอียด" · ด่าง/คราบกว้างลดลง (ถนนสะอาดดำเท่ากัน) แต่เม็ดหินเล็ก ๆ ของรูปเดิมชัดขึ้น ไม่แบนเหมือนทาสี
+	std::vector<float> Lm(n), tmp(n);
+	for (size_t i = 0; i < n; ++i) Lm[i] = .299f * px[i * 4] + .587f * px[i * 4 + 1] + .114f * px[i * 4 + 2];
+	for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) { float a = 0; for (int d = -2; d <= 2; ++d) a += Lm[size_t(y) * W + (x + W + d) % W]; tmp[size_t(y) * W + x] = a / 5; }
+	std::vector<float> B(n);
+	for (uint32_t y = 0; y < H; ++y) for (uint32_t x = 0; x < W; ++x) { float a = 0; for (int d = -2; d <= 2; ++d) a += tmp[size_t((y + H + d) % H) * W + x]; B[size_t(y) * W + x] = a / 5; }
 	for (size_t i = 0; i < n; ++i) {
 		float *p = &px[i * 4];
-		const float L = .299f * p[0] + .587f * p[1] + .114f * p[2];
+		const float L = Lm[i];
 		float rel = L / mL;
 		const float paint = std::min(1.f, std::max(0.f, (rel - 2.f) / 1.2f)); // สีตีเส้นในรูปถนน
-		rel = std::min(2.5f, 1 + (rel - 1) * .85f);
+		rel = std::min(2.5f, std::max(.15f, 1 + (B[i] / mL - 1) * .55f + (L - B[i]) / mL * 1.15f));
 		for (int c = 0; c < 3; ++c) {
 			const float road = base[c] * rel, white = std::min(1.f, L * 1.15f);
 			const float o = road + (white - road) * paint;
@@ -1823,7 +1829,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.17 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.18 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
