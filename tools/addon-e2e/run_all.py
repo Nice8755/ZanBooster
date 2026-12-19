@@ -156,7 +156,7 @@ for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):
     except Exception as e: print('no shot', name, e)
     petal[name] = (px, clip, fx, jp, pl, errs)
     print('PETAL', name, 'fx', fx, 'shots', jp, 'clipboard', clip, pl, 'errors', errs[:3])
-    if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l)[:4000])
+    if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l or 'creenshot' in l or 'arning' in l)[:4000])
 
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)

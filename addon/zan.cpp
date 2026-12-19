@@ -3119,7 +3119,14 @@ void petal_apply(effect_runtime *rt)
 	}
 	g_petalFound = found > 0 ? 1 : 0;
 }
-void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; petal_apply(rt); }
+void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; petal_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
+// ReShade บางรุ่นส่งเหตุการณ์โหลดเสร็จก่อนสร้าง technique → ลองหาซ้ำทุก ~1 วิ จนกว่าจะเจอ
+void on_reshade_present(effect_runtime *rt)
+{
+	static uint32_t n = 0;
+	g_rt = rt;
+	if (g_petalFound != 1 && ++n % 60 == 0) petal_apply(rt);
+}
 
 // ReShade บันทึกรูปแล้ว → อ่านไฟล์ (WIC) ใส่คลิปบอร์ด ให้วางใน X / Discord ได้เลย (ทำในเธรดแยก ไม่หน่วงเกม)
 void shot_to_clip(std::wstring path)
@@ -3938,6 +3945,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		petal_write(g_file.substr(0, g_file.size() - 11)); // 4.21.15 ของร่วงบนจอ
 		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(on_reloaded_effects);
 		reshade::register_event<reshade::addon_event::reshade_screenshot>(on_screenshot);
+		reshade::register_event<reshade::addon_event::reshade_present>(on_reshade_present);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
 	}
