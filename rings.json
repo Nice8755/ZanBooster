@@ -9,9 +9,9 @@
     "notes": "แก้ตัวเสริม Zan ทำเกมเด้งระหว่างเล่น"
   },
   "vip": {
-    "version": "4.21.18",
-    "sha256": "9807597641aea73ed450f9bfe33714b1643a70219cf8f2056a04c05fb55daf02",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c215ed5d4de6a001e63acac8274b92cd7e81c9ad/ZanBooster.exe",
-    "notes": "ถนนและทางเดินสมจริงขึ้น"
+    "version": "4.21.19",
+    "sha256": "a0f2a85728c825ac2372c06946c38f88bd09bf06193d784140596e47b1493439",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/a68fff905812c8a7a19a054e4535b35e8cc4e480/ZanBooster.exe",
+    "notes": "แก้ตัวเสริม Zan ทำเกมเด้งระหว่างเล่น"
   }
 }
