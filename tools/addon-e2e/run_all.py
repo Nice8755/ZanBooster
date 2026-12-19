@@ -100,6 +100,25 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
     if os.path.exists(lg): print(''.join('LOG ' + l for l in open(lg) if 'pair' in l or 'slots' in l or 'jobs' in l))
     print('TWIN', name, 'small', twin[name][0] if twin[name] else out[-200:], 'full', twin[name][1] if twin[name] else '')
 
+# 4.21.19 aurora on while the game keeps loading and dropping textures: the add-on used to lock itself and take the game down (std::system_error)
+churn = {}
+for name, env2 in (('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nRecord=1\r\nCollect=1\r\nStyle1=16\r\nStyle2=18\r\nStyle11=4\r\nWet=1\r\n')
+    try:
+        p = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '4000'], cwd=dd, capture_output=True, text=True, timeout=400, env=dict(os.environ, ZAN_CHURN='1', **env2))
+        rc, out = p.returncode, p.stdout
+    except subprocess.TimeoutExpired:
+        rc, out = 'TIMEOUT', ''
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    late = next((l for l in log.splitlines() if l.startswith('late=')), 'no late line')
+    churn[name] = (rc, 'E2E done' in out, late)
+    print('CHURN', name, 'exit', rc if isinstance(rc, str) else hex(rc & 0xffffffff), 'finished', 'E2E done' in out, late, next((l for l in log.splitlines() if l.startswith('pair ')), ''), next((l for l in log.splitlines() if l.startswith('jobs ')), ''))
+
 # 4.21.14 patterns saved to disk: same folder twice, the second run is short and must show the Zan pattern straight away
 disk = {}
 dd = os.path.join(work, 'disk')
@@ -216,6 +235,9 @@ for name, t in twin.items():
     if diff(t[0], t[1]) > 4: bad.append(f'{name}: same road in two sizes is not equally dark: {t[0][:3]} vs {t[1][:3]}')
     if max(t[0][:3]) > 45: bad.append(f'{name}: road is not black: {t[0][:3]}')
 if len(twin.get('twindark', [])) == N and len(twin.get('twin', [])) == N and max(twin['twindark'][1][:3]) >= max(twin['twin'][1][:3]): bad.append('darkness moved while playing did nothing')
+for name, (rc, done, late) in churn.items():
+    if rc != 0 or not done: bad.append(f'{name}: the game went down (exit {rc}, {late})')
+    elif ' err=0 ' not in late + ' ': bad.append(f'{name}: the add-on swallowed an error ({late})')
 def pxdiff(a, b):
     if a is None or b is None or a.size != b.size: return -1
     from PIL import ImageChops

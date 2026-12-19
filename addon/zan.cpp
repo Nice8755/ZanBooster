@@ -67,7 +67,62 @@ const char *const KINDS_TH[] = { "-", "ถนน", "ทางเดิน", "ใ
 constexpr int KIND_N = int(sizeof(KINDS) / sizeof(KINDS[0]));
 constexpr size_t MAX_TEX = 4000;
 
-std::mutex g_mtx;
+// 4.21.19 เกมเด้ง (std::system_error "ล็อกซ้ำ"): ตอนตัวเสริมสั่งการ์ดจอโดยถือล็อกอยู่ D3D11 อาจลบรูปเก่าที่ค้างไว้ในคำสั่งนั้นเลย
+// → ReShade เรียก on_destroy_* ในเธรดเดียวกัน → ขอล็อกที่ตัวเองถืออยู่ = เกมล้ม (ออโรร่าทิ้งรูปเก่าทุก 450 ms เลยเจอบ่อย)
+// ล็อกพวกนี้จำว่าเธรดนี้ถืออยู่กี่อัน (t_hold) · ถืออยู่ = จดไว้ก่อน (gone_push) แล้วค่อยลืมรูปตอนไม่ได้ถือ (gone_drain)
+thread_local int t_hold = 0;
+struct hmutex {
+	std::mutex m;
+	void lock() { m.lock(); ++t_hold; }
+	void unlock() { --t_hold; m.unlock(); }
+};
+struct hshared {
+	std::shared_mutex m;
+	void lock() { m.lock(); ++t_hold; }
+	void unlock() { --t_hold; m.unlock(); }
+	void lock_shared() { m.lock_shared(); ++t_hold; }
+	void unlock_shared() { --t_hold; m.unlock_shared(); }
+};
+struct gone_t { device *dev; uint64_t h; bool view; };
+std::mutex g_goneMtx; // ล็อกสั้น ๆ ห้ามสั่งการ์ดจอตอนถือ
+std::deque<gone_t> g_gone;
+std::atomic<int> g_goneN{ 0 };
+std::atomic<uint32_t> g_lateN{ 0 }, g_errN{ 0 }; // ตรวจอาการ
+char g_errWhat[80] = "-";
+hmutex g_drainMtx;
+void gone_push(device *dev, uint64_t h, bool view)
+{
+	std::lock_guard<std::mutex> l(g_goneMtx);
+	g_gone.push_back({ dev, h, view });
+	++g_goneN; ++g_lateN;
+}
+// เกมลบไปแล้วแต่ยังไม่ได้ลืม → ห้ามเอาไปใช้
+bool is_gone(uint64_t h, bool view)
+{
+	if (g_goneN.load() == 0) return false;
+	std::lock_guard<std::mutex> l(g_goneMtx);
+	for (auto &g : g_gone) if (g.h == h && g.view == view) return true;
+	return false;
+}
+void gone_drain();
+void err_note(const char *what)
+{
+	std::lock_guard<std::mutex> l(g_goneMtx);
+	++g_errN;
+	strncpy_s(g_errWhat, what, _TRUNCATE);
+}
+// ข้อผิดพลาดของตัวเสริมต้องไม่ทำให้เกมล้ม: ข้ามครั้งนั้นไป แล้วจดลง Zan_Log.txt
+template <auto F> struct safe_cb;
+template <typename R, typename... A, R (*F)(A...)> struct safe_cb<F> {
+	static R call(A... a)
+	{
+		try { return F(a...); }
+		catch (const std::exception &e) { err_note(e.what()); }
+		catch (...) { err_note("?"); }
+		if constexpr (!std::is_void_v<R>) return R{};
+	}
+};
+hmutex g_mtx;
 std::unordered_map<uint64_t, tex_info> g_tex; // resource handle -> info
 std::vector<resource_view> g_dead;           // ปล่อยตอนเฟรมถัดไป (ImGui อาจยังวาดรูปนี้อยู่)
 std::map<uint64_t, int> g_marks;              // รหัสรูป -> ชนิด (0 = "ไม่ใช่ถนน" กันตัวหาเองจับผิด)
@@ -992,7 +1047,7 @@ uint64_t g_gen = 1, g_doneGen = 0; // g_gen เพิ่มทุกครั้
 bool g_scan = false;
 int g_live = 0, g_liveRep = 0; // จำนวนรูปที่จดไว้และอยู่ในเกมตอนนี้ / ที่สลับให้อยู่
 
-std::shared_mutex g_repMtx; // ล็อกแยก: ตอนเกมผูกรูป (บ่อยมาก หลายเธรด) อ่านพร้อมกันได้ ไม่ต้องรอกัน
+hshared g_repMtx; // ล็อกแยก: ตอนเกมผูกรูป (บ่อยมาก หลายเธรด) อ่านพร้อมกันได้ ไม่ต้องรอกัน
 struct rep_ent { resource_view v = { 0 }; uint64_t hash = 0; bool gate = false; };
 std::unordered_map<uint64_t, rep_ent> g_viewRep;
 
@@ -1163,7 +1218,7 @@ std::shared_ptr<const sub_bufs> cache_get(uint64_t key, bool disk = false)
 
 void worker_main()
 {
-	zc_init();
+	try { zc_init(); } catch (const std::exception &e) { err_note(e.what()); }
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); // ไม่แย่ง CPU เกม (4.20.46 ต่ำสุด เห็น CPU 100% ตอนเปลี่ยน)
 	for (;;) {
 		job j;
@@ -1176,7 +1231,7 @@ void worker_main()
 			++g_jobsBusy;
 		}
 		std::shared_ptr<sub_bufs> out;
-		if (j.styleGen == g_styleGen.load()) { // แบบยังเป็นแบบนี้อยู่ไหม (กดสลับประเทศเร็ว ๆ ไม่ต้องทำของเก่า)
+		try { if (j.styleGen == g_styleGen.load()) { // แบบยังเป็นแบบนี้อยู่ไหม (กดสลับประเทศเร็ว ๆ ไม่ต้องทำของเก่า)
 			bool onDisk;
 			{ std::lock_guard<std::mutex> lock(g_cacheMtx); onDisk = g_zcKeys.count(j.key) != 0; }
 			if (onDisk && (out = zc_read(j.key)) != nullptr) ++g_zcHit; // 4.21.14 เคยทำไว้แล้ว อ่านจากเครื่อง ไม่ต้องทำใหม่
@@ -1185,13 +1240,13 @@ void worker_main()
 				style_subs(j.o->src(), j.q, j.o->hash, *out);
 				if (j.save && !out->empty()) zc_write(j.key, *out);
 			}
-		}
+		} } catch (const std::exception &e) { out.reset(); err_note(e.what()); Sleep(200); } // 4.21.19 แรมไม่พอ ฯลฯ = ข้ามรูปนี้ เกมไม่ล้ม
 		std::lock_guard<std::mutex> lock(g_cacheMtx);
 		g_jobKeys.erase(j.key);
 		--g_jobsBusy; ++g_jobsDone;
 		g_jobsLeft = int(g_jobs.size());
 		if (!out) continue;
-		cache_put_locked(j.key, out);
+		try { cache_put_locked(j.key, out); } catch (const std::exception &e) { err_note(e.what()); }
 	}
 }
 
@@ -1222,7 +1277,6 @@ void worker_stop() // ตอนปิดเกม (นอก loader lock)
 	g_stop = false; // เกมสร้างการ์ดจอใหม่ได้ (เปลี่ยนโหมดจอ) → เริ่มเธรดใหม่ได้
 }
 
-void on_destroy_device(device *) { worker_stop(); }
 std::atomic<uint32_t> g_pushN{ 0 }, g_swapN{ 0 }; // 4.20.75 ตรวจอาการ
 std::atomic<int> g_repN{ 0 }; // 0 = ไม่มีรูปที่สลับ → ตอนเกมผูกรูปออกทันที (แทบไม่กินเครื่อง)
 
@@ -1240,7 +1294,7 @@ void rep_drop(device *dev, orig_tex &o) // เรียกตอนถือ g_m
 {
 	if (o.repViews.empty() && o.rep.handle == 0) return;
 	{
-		std::unique_lock<std::shared_mutex> lock(g_repMtx);
+		std::unique_lock<hshared> lock(g_repMtx);
 		for (auto &rv : o.repViews) g_viewRep.erase(rv.first);
 		g_repN = int(g_viewRep.size());
 	}
@@ -1273,7 +1327,7 @@ bool rep_make(device *dev, orig_tex &o, const sub_bufs &out)
 		resource_view rv = { 0 };
 		if (dev->create_resource_view(o.rep, resource_usage::shader_resource, v.second, &rv)) o.repViews.emplace_back(v.first.handle, rv);
 	}
-	std::unique_lock<std::shared_mutex> lock(g_repMtx);
+	std::unique_lock<hshared> lock(g_repMtx);
 	for (auto &rv : o.repViews) g_viewRep[rv.first] = rep_ent{ rv.second, o.hash, o.gate };
 	g_repN = int(g_viewRep.size());
 	return true;
@@ -1287,7 +1341,7 @@ bool rep_swap(device *dev, orig_tex &o, const sub_bufs &out)
 	o.rep = { 0 }; o.repViews.clear();
 	if (!rep_make(dev, o, out)) { ++g_repFail; o.rep = oldRep; o.repViews = std::move(oldViews); return false; }
 	{
-		std::unique_lock<std::shared_mutex> lock(g_repMtx);
+		std::unique_lock<hshared> lock(g_repMtx);
 		for (auto &v : oldViews) { auto it = g_viewRep.find(v.first); if (it != g_viewRep.end() && it->second.v.handle == v.second.handle) g_viewRep.erase(it); }
 		g_repN = int(g_viewRep.size());
 	}
@@ -1301,7 +1355,7 @@ bool rep_swap(device *dev, orig_tex &o, const sub_bufs &out)
 // (ตัววาดพื้นของเมืองวาดถนนหลายสิบรูป · ตัววาดเมฆวาดรูปเมฆไม่กี่รูป → เมฆไม่โดนเปลี่ยน ไม่เห็นเป็นแผ่นเหลี่ยม)
 thread_local command_list *t_psCmd = nullptr;
 thread_local uint64_t t_ps = 0;
-std::shared_mutex g_psMtx;
+hshared g_psMtx;
 std::unordered_map<uint64_t, std::vector<uint64_t>> g_psSeen; // ตัววาด -> รูปถนนที่เคยวาด (ไม่ซ้ำ)
 std::unordered_set<uint64_t> g_psOk;                          // ตัววาดที่วาดถนนมาแล้วหลายรูป = ตัววาดพื้น
 constexpr size_t PS_NEED = 2; // 4.20.53 เคยวาดยางมะตอยต่างกัน 2 รูป = ตัววาดพื้น
@@ -1373,7 +1427,7 @@ void collect_thumb(const resource_desc &d, const subresource_data *init, col_rec
 	collect_thumb_n(d, init, 16, r.thumb);
 	const uint32_t mx = std::max(d.texture.width, d.texture.height);
 	bool marked = false;
-	{ std::lock_guard<std::mutex> l(g_mtx); marked = g_marks.count(r.hash) != 0 || g_builtin.count(r.hash) != 0; }
+	{ std::lock_guard<hmutex> l(g_mtx); marked = g_marks.count(r.hash) != 0 || g_builtin.count(r.hash) != 0; }
 	const uint32_t S = (r.cat == 4 || r.cat == 5 || r.cat == 6 || r.cat == 8 || marked || ((r.cat == 0 || r.cat == 1) && mx >= 512)) ? 64 : (r.sky && mx >= 256) ? 32 : 0;
 	if (S == 0) return;
 	r.big.resize(size_t(S) * S * 4);
@@ -1474,14 +1528,14 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 // ลากกรอบคลุมของในเกม → ตัวเสริมทำรูปที่เกมกำลังวาดให้เป็นสีชมพูทีละครึ่ง (กลุ่มละ 2 เฟรม) แล้วดูภาพจอว่าในกรอบเปลี่ยนไหม → เหลือรูปที่อยู่ในกรอบ
 // → ทำรูปนั้นอย่างเดียวเป็นชมพูอีกครั้ง ดูทั้งจอว่ามีตรงไหนบ้าง → วาดเส้นล้อมให้เห็น แล้วถามว่าคืออะไร
 // ภาพจออ่านจาก back buffer ตอน present (ก่อน ReShade วาดเอฟเฟกต์และเมนู) · เฉพาะ D3D11 (FiveM)
-std::shared_mutex g_pkMtx;                        // g_resHash g_pkView g_pkFlash
+hshared g_pkMtx;                        // g_resHash g_pkView g_pkFlash
 std::unordered_map<uint64_t, uint64_t> g_resHash; // รูปของเกม -> รหัสรูป (ทุกรูปที่ keep)
 struct pk_view { uint64_t res; int slot; };       // slot = ชนิดมุมมอง (ใช้รูปชมพูชนิดเดียวกัน) · -1 = ไม่รองรับ
 std::unordered_map<uint64_t, pk_view> g_pkView;   // มุมมองของเกม -> รูป
 std::unordered_set<uint64_t> g_pkFlash;           // รูปที่ตอนนี้เป็นชมพู
 std::atomic<int> g_pkOn{ 0 };
 std::atomic<uint32_t> g_pkBinds{ 0 }; // นับครั้งที่ผูกรูปชมพู (ทดสอบ)                     // 0 ปิด · 1 สลับชมพู · 2 สลับ + จำว่าเกมวาดรูปไหน
-std::mutex g_pkSeenMtx;
+hmutex g_pkSeenMtx;
 std::unordered_set<uint64_t> g_pkSeen;            // รูปที่เกมวาดช่วงนี้
 resource g_pinkRes[2][3] = {};                    // [สี] 2D, cube, 3D · สี 0 ชมพู 1 เขียว (4.20.90 สลับสองสีแล้วเทียบกัน เห็นชัดแม้กลางคืน)
 resource_view g_pinkView[2][5] = {};              // ตาม slot: 0 2D · 1 2D array · 2 cube · 3 cube array · 4 3D
@@ -1489,7 +1543,7 @@ std::atomic<int> g_pkColor{ 0 };
 // 4.20.96 ภาพเจ้าของ: หาเสร็จแล้วรูปยังค้างเป็นสีเขียว = เกมจำว่าผูกรูปไว้แล้ว ไม่ผูกซ้ำ (ข้ามการผูกที่ไม่เปลี่ยน)
 // → จำช่องที่สลับเป็นชมพู/เขียว (รายการคำสั่ง ช่อง รูปเดิม) แล้วผูกรูปเดิมคืนเองตอนเกมวาดครั้งถัดไปในรายการคำสั่งนั้น
 struct pk_rec { command_list *cmd; shader_stage st; uint64_t layout; uint32_t param, binding, aoff; resource_view orig; };
-std::mutex g_pkRecMtx;
+hmutex g_pkRecMtx;
 std::vector<pk_rec> g_pkRec;
 std::atomic<bool> g_pkRecOn{ false }, g_pkRestore{ false };
 uint64_t g_pkRestoreAt = 0;
@@ -1521,7 +1575,7 @@ int pk_slot(device *dev, resource res, const resource_view_desc &desc)
 // เดิมรูปความเงา/ความนูนของถนนเดาจากลำดับที่เกมโหลด → ผิดบ่อย (ไปโดนผนัง ป้าย) ถนนเปียกเลยไม่เห็นผล
 // ตอนนี้ดูว่าเกมผูกรูปไหนพร้อมกับรูปถนนในการวาดครั้งเดียวกัน = รูปของถนนจริง · ผนังตึกก็ดูจากการวาด (พื้นดิน/ภูเขาใช้รูปความนูนหลายรูปพร้อมกัน ผนังใช้รูปเดียว)
 struct pr_t { uint64_t hash = 0; std::atomic<uint8_t> cls{ 4 }; std::atomic<uint32_t> on{ 0 }, off{ 0 }, pair{ 0 }, non{ 0 }, one{ 0 }, terr{ 0 }; }; // cls 1 ถนน 2 ความนูน 3 ใบไม้ 4 อื่น ๆ 5 อาจเป็นผนัง
-std::shared_mutex g_prMtx; // สามรายการข้างล่าง
+hshared g_prMtx; // สามรายการข้างล่าง
 std::unordered_map<uint64_t, std::unique_ptr<pr_t>> g_prHash;
 std::unordered_map<uint64_t, pr_t *> g_prRes, g_prView;
 std::atomic<bool> g_prOn{ false };
@@ -1574,7 +1628,7 @@ void pr_tick()
 	g_prSlot = sure ? best : 0; g_prSure = sure;
 	const bool main = rt >= 100 && g_prRoad[g_prSlot] >= rt / 2; // รูปหน้าตาถนนส่วนใหญ่อยู่ช่องนี้ = ช่องรูปสีถูกแล้ว
 	std::unordered_set<uint64_t> ch;
-	std::shared_lock<std::shared_mutex> l(g_prMtx);
+	std::shared_lock<hshared> l(g_prMtx);
 	for (auto &e : g_prHash) {
 		const pr_t &p = *e.second; const uint8_t c = p.cls; const uint32_t on = p.on, off = p.off, pair = p.pair, non = p.non;
 		auto cur = g_pair.find(p.hash);
@@ -1619,11 +1673,11 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 		}
 		{ self_scope self; dev->destroy_resource(f.stage); }
 		{
-			std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+			std::shared_lock<hshared> lp(g_pkMtx);
 			auto rh = g_resHash.find(f.res);
-			if (rh == g_resHash.end() || rh->second != f.hash || g_orig.count(f.res)) ok = false; // เกมลบรูปไปแล้ว
+			if (rh == g_resHash.end() || rh->second != f.hash || g_orig.count(f.res) || is_gone(f.res, false)) ok = false; // เกมลบรูปไปแล้ว
 			else if (!ok) g_noFetch.insert(f.res);
-			if (ok) for (auto &v : g_pkView) if (v.second.res == f.res) { const resource_view gv = { v.first }; o->views.emplace_back(gv, dev->get_resource_view_desc(gv)); g_viewOwner[v.first] = f.res; }
+			if (ok) for (auto &v : g_pkView) if (v.second.res == f.res && !is_gone(v.first, true)) { const resource_view gv = { v.first }; o->views.emplace_back(gv, dev->get_resource_view_desc(gv)); g_viewOwner[v.first] = f.res; }
 		}
 		if (ok) {
 			auto a = g_auto.find(f.hash);
@@ -1636,16 +1690,16 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 	const uint64_t now = GetTickCount64();
 	if (g_world && now - last > 1500) {
 		last = now; todo.clear();
-		std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+		std::shared_lock<hshared> lp(g_pkMtx);
 		for (auto &r : g_resHash) if (todo.size() < 128 && kind_of(r.second) > 0 && !g_orig.count(r.first) && !g_noFetch.count(r.first) && want_sig(r.second, nullptr) != 0) todo.emplace_back(r.first, r.second);
 	}
 	for (int k = 0; k < 2 && !todo.empty() && g_fetch.size() < 12 && g_origBytes < g_origCap + g_origCap / 2; ++k) {
 		const auto t = todo.back(); todo.pop_back();
 		bool dup = g_orig.count(t.first) != 0; for (auto &f : g_fetch) dup |= f.res == t.first;
 		if (dup) continue;
-		std::shared_lock<std::shared_mutex> lp(g_pkMtx); // ถืออยู่ = เกมยังลบรูปนี้ไม่ได้
+		std::shared_lock<hshared> lp(g_pkMtx); // ถืออยู่ = เกมยังลบรูปนี้ไม่ได้
 		auto rh = g_resHash.find(t.first);
-		if (rh == g_resHash.end() || rh->second != t.second) continue;
+		if (rh == g_resHash.end() || rh->second != t.second || is_gone(t.first, false)) continue;
 		fetch_t f; f.res = t.first; f.hash = t.second; f.d = dev->get_resource_desc(resource{ t.first });
 		self_scope self;
 		if (f.d.type != resource_type::texture_2d || f.d.texture.samples != 1 || tex_kind(f.d.texture.format) == tkind::none ||
@@ -1663,7 +1717,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	if (g_prOn.load(std::memory_order_relaxed) && (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0) { // 4.21.07
 		if (t_pr.cmd != cmd) { t_pr.cmd = cmd; t_pr.n = 0; }
-		std::shared_lock<std::shared_mutex> l(g_prMtx);
+		std::shared_lock<hshared> l(g_prMtx);
 		for (uint32_t i = 0; i < u.count; ++i) if (v[i].handle != 0) pr_bind(cmd, u.binding + i, v[i].handle);
 	}
 	thread_local std::vector<resource_view> tmp;
@@ -1674,7 +1728,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	if (g_colViewN.load(std::memory_order_relaxed) != 0) { // 4.20.79 เก็บรูป: นับว่าเกมวาดรูปนี้ตอนไหน
 		const bool rtKnown = t_rtCmd == cmd;
 		bool groundPs = false;
-		if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); groundPs = g_psStrong.count(ps) != 0; }
+		if (ps != 0) { std::shared_lock<hshared> l2(g_psMtx); groundPs = g_psStrong.count(ps) != 0; }
 		std::shared_lock<std::shared_mutex> l3(g_colViewMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
@@ -1685,7 +1739,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		}
 	}
 	{
-		std::shared_lock<std::shared_mutex> lock(g_repMtx);
+		std::shared_lock<hshared> lock(g_repMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
 			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
@@ -1696,7 +1750,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 					if (t_rtN <= 1) e.single.fetch_add(1, std::memory_order_relaxed);
 					else {
 						bool roadPs = false, anyStrong = false;
-						if (ps != 0) { std::shared_lock<std::shared_mutex> l2(g_psMtx); roadPs = g_psStrong.count(ps) != 0; anyStrong = !g_psStrong.empty(); }
+						if (ps != 0) { std::shared_lock<hshared> l2(g_psMtx); roadPs = g_psStrong.count(ps) != 0; anyStrong = !g_psStrong.empty(); }
 						if (roadPs) e.ground.fetch_add(1, std::memory_order_relaxed);
 						else if (anyStrong) e.other.fetch_add(1, std::memory_order_relaxed); // ยังไม่รู้จักตัววาดพื้นเลย = ยังไม่นับ (ไม่งั้นถนนจริงช่วงแรกโดนนับเป็นอื่น)
 					}
@@ -1718,12 +1772,12 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	thread_local std::vector<char> pkSw; // 4.20.96 ช่องที่สลับเป็นชมพู/เขียวในการผูกครั้งนี้
 	pkSw.assign(u.count, 0);
 	if (const int pk = g_pkOn.load(std::memory_order_relaxed)) { // 4.20.89 กรอบจดรูป
-		std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+		std::shared_lock<hshared> lp(g_pkMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
 			auto it = g_pkView.find(v[i].handle);
 			if (it == g_pkView.end()) continue;
-			if (pk == 2) { std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.insert(it->second.res); }
+			if (pk == 2) { std::lock_guard<hmutex> ls(g_pkSeenMtx); g_pkSeen.insert(it->second.res); }
 			if (it->second.slot < 0 || g_pkFlash.empty() || !g_pkFlash.count(it->second.res)) continue;
 			const resource_view pv = g_pinkView[g_pkColor.load(std::memory_order_relaxed) & 1][it->second.slot];
 			if (pv.handle == 0) continue;
@@ -1735,7 +1789,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		}
 	}
 	if (g_pkRecOn.load(std::memory_order_relaxed)) { // 4.20.96 จำช่องที่สลับ / ลืมช่องที่เกมผูกรูปอื่นแล้ว
-		std::lock_guard<std::mutex> lr(g_pkRecMtx);
+		std::lock_guard<hmutex> lr(g_pkRecMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			const uint32_t b = u.binding + i;
 			size_t j = 0;
@@ -1747,15 +1801,15 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		}
 	}
 	bool known = true, strong = true;
-	if (!learn.empty()) { std::shared_lock<std::shared_mutex> l2(g_psMtx); known = g_psOk.count(ps) != 0; strong = g_psStrong.count(ps) != 0; }
+	if (!learn.empty()) { std::shared_lock<hshared> l2(g_psMtx); known = g_psOk.count(ps) != 0; strong = g_psStrong.count(ps) != 0; }
 	if (!strong) {
-		std::unique_lock<std::shared_mutex> l2(g_psMtx);
+		std::unique_lock<hshared> l2(g_psMtx);
 		auto &seen = g_psWide[ps];
 		for (uint64_t h : learn) if (seen.size() < 6 && std::find(seen.begin(), seen.end(), h) == seen.end()) seen.push_back(h);
 		if (seen.size() >= 6) { g_psStrong.insert(ps); g_psWide.erase(ps); }
 	}
 	if (!known) {
-		std::unique_lock<std::shared_mutex> l2(g_psMtx);
+		std::unique_lock<hshared> l2(g_psMtx);
 		if (g_psOk.count(ps) == 0) {
 			auto &seen = g_psSeen[ps];
 			for (uint64_t h : learn) if (seen.size() < PS_NEED && std::find(seen.begin(), seen.end(), h) == seen.end()) seen.push_back(h);
@@ -1795,11 +1849,11 @@ void auto_mark_tick()
 		if (mark > 0) ++g_autoRoadN; else ++g_autoNoN;
 		if (mark > 0) for (auto &oe : g_orig) if (oe.second->hash == e.hash && oe.second->gate) { // จดแล้ว = ไม่ต้องกั้นอีก สลับทุกครั้งที่เกมวาด
 			oe.second->gate = false;
-			std::unique_lock<std::shared_mutex> l2(g_repMtx);
+			std::unique_lock<hshared> l2(g_repMtx);
 			for (auto &rv : oe.second->repViews) { auto r = g_viewRep.find(rv.first); if (r != g_viewRep.end()) r->second.gate = false; }
 		}
 		any = true;
-		{ std::unique_lock<std::shared_mutex> l2(g_repMtx); for (auto v = g_evView.begin(); v != g_evView.end();) { if (v->second.get() == &e) v = g_evView.erase(v); else ++v; } g_evN = int(g_evView.size()); }
+		{ std::unique_lock<hshared> l2(g_repMtx); for (auto v = g_evView.begin(); v != g_evView.end();) { if (v->second.get() == &e) v = g_evView.erase(v); else ++v; } g_evN = int(g_evView.size()); }
 		it = g_evHash.erase(it);
 	}
 	if (any) { marks_save(); ++g_gen; }
@@ -1829,9 +1883,9 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.18 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.19 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
-	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
+	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1866,7 +1920,7 @@ format g_pkStageF = format::unknown;
 void pk_flash(std::unordered_set<uint64_t> s)
 {
 	{
-		std::unique_lock<std::shared_mutex> lp(g_pkMtx);
+		std::unique_lock<hshared> lp(g_pkMtx);
 		g_pkFlash = std::move(s);
 	}
 	if (g_pkRecOn.load()) { g_pkRestoreAt = GetTickCount64(); g_pkRestore = true; }
@@ -1876,13 +1930,14 @@ void pk_flash(std::unordered_set<uint64_t> s)
 void pk_restore(command_list *cmd)
 {
 	if (!g_pkRestore.load(std::memory_order_relaxed) || t_self) return;
-	std::lock_guard<std::mutex> lr(g_pkRecMtx);
-	std::shared_lock<std::shared_mutex> lp(g_pkMtx);
+	std::lock_guard<hmutex> lr(g_pkRecMtx);
+	std::shared_lock<hshared> lp(g_pkMtx);
 	for (size_t i = 0; i < g_pkRec.size();) {
 		pk_rec &r = g_pkRec[i];
 		if (r.cmd != cmd) { ++i; continue; }
 		auto it = g_pkView.find(r.orig.handle);
 		if (it != g_pkView.end() && g_pkFlash.count(it->second.res)) { ++i; continue; } // ยังต้องสลับอยู่
+		if (r.orig.handle != 0 && (it == g_pkView.end() || is_gone(r.orig.handle, true))) { g_pkRec[i] = g_pkRec.back(); g_pkRec.pop_back(); continue; } // 4.21.19 เกมลบไปแล้ว ห้ามผูกกลับ
 		descriptor_table_update n = {};
 		n.binding = r.binding; n.array_offset = r.aoff; n.count = 1; n.type = descriptor_type::texture_shader_resource_view; n.descriptors = &r.orig;
 		{ self_scope self; cmd->push_descriptors(r.st, pipeline_layout{ r.layout }, r.param, n); }
@@ -2039,7 +2094,7 @@ void pk_next()
 void pk_start()
 {
 	pk_flash({});
-	{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
+	{ std::lock_guard<hmutex> ls(g_pkSeenMtx); g_pkSeen.clear(); }
 	g_pk.hits.clear(); g_pk.mask.clear(); g_pk.queue.clear(); g_pk.msg = nullptr; g_pk.tests = 0; g_pk.maxd = 0; g_pk.cand = 0; g_pk.nohash = 0; g_pk.wide = 0; g_pkBinds = 0;
 	g_pk.phase = 1; g_pk.wait = 2;
 	g_pkOn = 2;
@@ -2055,9 +2110,9 @@ void pk_tick(command_queue *q, swapchain *sc)
 	if (g_pk.phase == 1) {
 		g_pk.base = std::move(img);
 		std::vector<uint64_t> cand;
-		{ std::lock_guard<std::mutex> ls(g_pkSeenMtx); cand.assign(g_pkSeen.begin(), g_pkSeen.end()); g_pkSeen.clear(); }
+		{ std::lock_guard<hmutex> ls(g_pkSeenMtx); cand.assign(g_pkSeen.begin(), g_pkSeen.end()); g_pkSeen.clear(); }
 		// 4.20.98 ภาพเจ้าของ (กลางคืน): ลองครบ 120 ครั้งแต่ "ไม่มีรหัส 22" = เสียเวลาไปกับรูปเงา/แสง/จอที่เกมวาดเอง (ไม่ใช่รูปพื้นผิว จดไม่ได้) → เหลือแค่รูปที่มีรหัส
-		{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); cand.erase(std::remove_if(cand.begin(), cand.end(), [](uint64_t r) { return g_resHash.count(r) == 0; }), cand.end()); }
+		{ std::shared_lock<hshared> lp(g_pkMtx); cand.erase(std::remove_if(cand.begin(), cand.end(), [](uint64_t r) { return g_resHash.count(r) == 0; }), cand.end()); }
 		g_pkOn = 1;
 		if (cand.empty()) { pk_fail("ยังไม่เห็นเกมวาดรูปไหนเลย ลองกดหาอีกครั้ง"); return; }
 		std::sort(cand.begin(), cand.end());
@@ -2083,7 +2138,7 @@ void pk_tick(command_queue *q, swapchain *sc)
 		if (in >= .004f) {
 			if (g_pk.cur.size() == 1) {
 				uint64_t hash = 0;
-				{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); auto it = g_resHash.find(g_pk.cur[0]); if (it != g_resHash.end()) hash = it->second; }
+				{ std::shared_lock<hshared> lp(g_pkMtx); auto it = g_resHash.find(g_pk.cur[0]); if (it != g_resHash.end()) hash = it->second; }
 				if (hash != 0) g_pk.hits.push_back(pk_hit{ g_pk.cur[0], hash, in, out }); else ++g_pk.nohash;
 			} else {
 				const size_t half = g_pk.cur.size() / 2;
@@ -2113,8 +2168,10 @@ void pk_tick(command_queue *q, swapchain *sc)
 void changed();
 void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *, uint32_t, const rect *)
 {
+	if (t_hold != 0) return;
 	zc_init();
-	std::lock_guard<std::mutex> lock(g_mtx);
+	gone_drain();
+	std::lock_guard<hmutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) {
 		if (g_flash != 0) { g_flash = 0; ++g_gen; }
 		if (g_pk.phase >= 1 && g_pk.phase <= 4 && g_pkTest != 1) { // 4.20.89 ปิดเมนู = เลิกหา (กล้องขยับแล้ว ผลเดิมใช้ไม่ได้)
@@ -2144,7 +2201,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	}
 	{ static int dt = -1, fr = 0; if (dt < 0) { char e[8]; dt = GetEnvironmentVariableA("ZAN_DARKTEST", e, sizeof(e)) > 0; } if (dt == 1 && ++fr == 500) { g_roadDark = .6f; changed(); } } // 4.21.07 ทดสอบบน CI: เลื่อนความเข้มระหว่างเล่น
 	pk_tick(queue, sc);
-	if (g_pkRestore.load() && g_pkOn.load() == 0 && GetTickCount64() - g_pkRestoreAt > 5000) { std::lock_guard<std::mutex> lr(g_pkRecMtx); g_pkRec.clear(); g_pkRestore = false; g_pkRecOn = false; } // รายการคำสั่งที่ไม่วาดอีกแล้ว ไม่ต้องรอ
+	if (g_pkRestore.load() && g_pkOn.load() == 0 && GetTickCount64() - g_pkRestoreAt > 5000) { std::lock_guard<hmutex> lr(g_pkRecMtx); g_pkRec.clear(); g_pkRestore = false; g_pkRecOn = false; } // รายการคำสั่งที่ไม่วาดอีกแล้ว ไม่ต้องรอ
 	auto_mark_tick();
 	pr_tick();
 	fetch_tick(sc->get_device(), queue);
@@ -2205,11 +2262,11 @@ void orig_forget(device *dev, uint64_t handle) // เรียกตอนถื
 	rep_drop(dev, o);
 	for (auto &v : o.views) g_viewOwner.erase(v.first.handle);
 	if (o.road && !o.views.empty()) {
-		std::unique_lock<std::shared_mutex> l2(g_repMtx);
+		std::unique_lock<hshared> l2(g_repMtx);
 		for (auto &v : o.views) g_roadView.erase(v.first.handle);
 		g_roadN = int(g_roadView.size());
 	}
-	if (!g_evView.empty()) { std::unique_lock<std::shared_mutex> l2(g_repMtx); for (auto &v : o.views) g_evView.erase(v.first.handle); g_evN = int(g_evView.size()); }
+	if (!g_evView.empty()) { std::unique_lock<hshared> l2(g_repMtx); for (auto &v : o.views) g_evView.erase(v.first.handle); g_evN = int(g_evView.size()); }
 	g_origBytes -= std::min(g_origBytes, o.bytes);
 	g_orig.erase(it);
 }
@@ -2220,7 +2277,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 {
 	t_pre.ok = false; t_orig.reset();
 	// 4.20.61 ปิดอยู่ก็เก็บต้นฉบับถนน/ต้นไม้ที่หาเจอ (ไม่แต่ง) ไม่งั้นเปิดทีหลังระหว่างเล่น รูปที่โหลดไปแล้วเปลี่ยนไม่ได้ = ถนนไม่ติด
-	if (t_self || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
+	if (t_self || t_hold != 0 || init == nullptr || init->data == nullptr || !keep(dev, d)) return false;
 	zc_init(); // 4.21.14 รู้ก่อนว่าลายไหนมีในเครื่อง
 	const uint64_t hash = tex_qhash(d, init), oldHash = tex_hash(d, init[0]);
 	const int cat = tex_guess(d, init[0]); // 4.20.41 เดาทุกรูป (อ่าน 256 จุด เร็ว) เพื่อหาถนนทั้งเมือง
@@ -2239,7 +2296,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 	style_req q; uint64_t sig; bool hold, gate, road, roadSet = false;
 	const bool wallish = (cat == 0 || cat == 1) && full && wall_guess(s, t); // 4.21.07
 	{
-		std::lock_guard<std::mutex> lock(g_mtx);
+		std::lock_guard<hmutex> lock(g_mtx);
 		if (!g_marks.empty() && !g_marks.count(hash)) { // 4.20.78 รูปที่จดด้วยรหัสเดิม → ย้ายเป็นรหัสใหม่ (บันทึกตอน present)
 			auto om = g_marks.find(oldHash);
 			if (om != g_marks.end()) { g_marks[hash] = om->second; g_markInfo[hash] = g_markInfo[oldHash]; g_marks.erase(om); g_markInfo.erase(oldHash); g_marksDirty = true; }
@@ -2293,7 +2350,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 		if (!ready && q.surf == 0 && q.hd <= 0) { style_subs(s, q, hash, out); } // แบบสี: เร็ว ทำตอนโหลดได้ (HD ช้า ทำเบื้องหลัง)
 		else if (!ready) { // 4.20.47 ลาย Zan ยังไม่มี → ใส่ภาพตัวอย่าง (สีของประเทศ) ตอนโหลดเลย ไม่เห็นถนนเดิมโผล่ แล้วค่อยสลับเป็นลายจริง
 			style_req pv; bool okp;
-			{ std::lock_guard<std::mutex> lock(g_mtx); okp = preview_req(q, pv); }
+			{ std::lock_guard<hmutex> lock(g_mtx); okp = preview_req(q, pv); }
 			if (okp) { style_subs(s, pv, hash, out); sig ^= PV_TAG; }
 		}
 		if (ready) t_keepRef = ready; // ใช้ของที่จำไว้ตรง ๆ ไม่ต้องคัดลอก
@@ -2315,7 +2372,7 @@ bool on_create_resource(device *dev, resource_desc &d, subresource_data *init, r
 
 void add_tex(resource res, const resource_desc &d, uint64_t hash, int cat, bool sky)
 {
-	std::lock_guard<std::mutex> lock(g_mtx);
+	std::lock_guard<hmutex> lock(g_mtx);
 	tex_info &t = g_tex[res.handle];
 	t.cat = cat; t.sky = sky;
 	if (t.view.handle != 0 && t.hash != hash) { g_dead.push_back(t.view); t.view = { 0 }; }
@@ -2339,19 +2396,20 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 	const pre_info pre = t_pre;
 	std::shared_ptr<orig_tex> o = std::move(t_orig);
 	t_pre.ok = false; t_orig.reset();
-	if (t_self) return;
+	if (t_self || t_hold != 0) return;
+	gone_drain(); // 4.21.19 ที่อยู่เดิมอาจเป็นรูปที่เพิ่งลบ
 	const bool same = pre.ok && pre.w == d.texture.width && pre.h == d.texture.height && pre.fmt == d.texture.format;
 	if (g_collect && same) collect_res(res.handle, pre.hash);
-	if (same) { std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash[res.handle] = pre.hash; } // 4.20.89 กรอบจดรูป
+	if (same) { std::unique_lock<hshared> lp(g_pkMtx); g_resHash[res.handle] = pre.hash; } // 4.20.89 กรอบจดรูป
 	if (same) { // 4.21.07
-		std::unique_lock<std::shared_mutex> l(g_prMtx);
+		std::unique_lock<hshared> l(g_prMtx);
 		auto &p = g_prHash[pre.hash]; if (!p) { p = std::make_unique<pr_t>(); p->hash = pre.hash; }
 		if (p->cls.load() != 1) p->cls = pre.cls;
 		g_prRes[res.handle] = p.get();
 	}
-	if (same && pre.painted && !o) { std::lock_guard<std::mutex> lock(g_mtx); g_noFetch.insert(res.handle); }
+	if (same && pre.painted && !o) { std::lock_guard<hmutex> lock(g_mtx); g_noFetch.insert(res.handle); }
 	if (o && same) {
-		std::lock_guard<std::mutex> lock(g_mtx);
+		std::lock_guard<hmutex> lock(g_mtx);
 		orig_forget(dev, res.handle);
 		o->gen = 0; g_scan = true;
 		g_origBytes += o->bytes;
@@ -2364,20 +2422,21 @@ void on_init_resource(device *dev, const resource_desc &d, const subresource_dat
 
 void on_init_resource_view(device *dev, resource res, resource_usage usage, const resource_view_desc &desc, resource_view view)
 {
-	if (t_self || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
+	if (t_self || t_hold != 0 || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
+	gone_drain();
 	if (g_collect) collect_view(res.handle, view.handle);
-	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; } // 4.20.93 ทุกรูป (รูปที่เกมใส่ข้อมูลทีหลังได้รหัสตอน update_texture)
-	{ std::unique_lock<std::shared_mutex> l(g_prMtx); auto p = g_prRes.find(res.handle); if (p != g_prRes.end()) g_prView[view.handle] = p->second; else g_prView.erase(view.handle); } // 4.21.07
-	std::lock_guard<std::mutex> lock(g_mtx);
+	{ std::unique_lock<hshared> lp(g_pkMtx); g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; } // 4.20.93 ทุกรูป (รูปที่เกมใส่ข้อมูลทีหลังได้รหัสตอน update_texture)
+	{ std::unique_lock<hshared> l(g_prMtx); auto p = g_prRes.find(res.handle); if (p != g_prRes.end()) g_prView[view.handle] = p->second; else g_prView.erase(view.handle); } // 4.21.07
+	std::lock_guard<hmutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
 	if (it == g_orig.end()) return;
 	orig_tex &o = *it->second;
 	o.views.emplace_back(view, desc);
-	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView[view.handle] = o.hash; g_roadN = int(g_roadView.size()); }
+	if (o.road) { std::unique_lock<hshared> l2(g_repMtx); g_roadView[view.handle] = o.hash; g_roadN = int(g_roadView.size()); }
 	if (o.gate && g_autoMark && !listed(o.hash)) {
 		auto &e = g_evHash[o.hash];
 		if (!e) { e = std::make_shared<ev_t>(); e->hash = o.hash; auto a = g_auto.find(o.hash); e->kind = a != g_auto.end() ? a->second : 1; }
-		std::unique_lock<std::shared_mutex> l2(g_repMtx); g_evView[view.handle] = e; g_evN = int(g_evView.size());
+		std::unique_lock<hshared> l2(g_repMtx); g_evView[view.handle] = e; g_evN = int(g_evView.size());
 	}
 	g_viewOwner[view.handle] = res.handle;
 	if (o.rep.handle != 0) { // มีรูปที่สลับให้อยู่แล้ว → มุมมองใหม่ก็สลับด้วย
@@ -2386,19 +2445,18 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 		{ self_scope self; ok = dev->create_resource_view(o.rep, resource_usage::shader_resource, desc, &rv); }
 		if (ok) {
 			o.repViews.emplace_back(view.handle, rv);
-			std::unique_lock<std::shared_mutex> l2(g_repMtx);
+			std::unique_lock<hshared> l2(g_repMtx);
 			g_viewRep[view.handle] = rep_ent{ rv, o.hash, o.gate };
 			g_repN = int(g_viewRep.size());
 		}
 	}
 }
 
-void on_destroy_resource_view(device *dev, resource_view view)
+void view_forget(device *dev, resource_view view)
 {
-	if (t_self) return;
-	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_pkView.erase(view.handle); }
-	{ std::unique_lock<std::shared_mutex> l(g_prMtx); g_prView.erase(view.handle); }
-	std::lock_guard<std::mutex> lock(g_mtx);
+	{ std::unique_lock<hshared> lp(g_pkMtx); g_pkView.erase(view.handle); }
+	{ std::unique_lock<hshared> l(g_prMtx); g_prView.erase(view.handle); }
+	std::lock_guard<hmutex> lock(g_mtx);
 	auto it = g_viewOwner.find(view.handle);
 	if (it == g_viewOwner.end()) return;
 	auto oi = g_orig.find(it->second);
@@ -2406,12 +2464,12 @@ void on_destroy_resource_view(device *dev, resource_view view)
 	if (oi == g_orig.end()) return;
 	orig_tex &o = *oi->second;
 	o.views.erase(std::remove_if(o.views.begin(), o.views.end(), [&](const auto &v) { return v.first.handle == view.handle; }), o.views.end());
-	if (o.road) { std::unique_lock<std::shared_mutex> l2(g_repMtx); g_roadView.erase(view.handle); g_roadN = int(g_roadView.size()); }
-	{ std::unique_lock<std::shared_mutex> l2(g_repMtx); if (g_evView.erase(view.handle)) g_evN = int(g_evView.size()); }
+	if (o.road) { std::unique_lock<hshared> l2(g_repMtx); g_roadView.erase(view.handle); g_roadN = int(g_roadView.size()); }
+	{ std::unique_lock<hshared> l2(g_repMtx); if (g_evView.erase(view.handle)) g_evN = int(g_evView.size()); }
 	for (auto r = o.repViews.begin(); r != o.repViews.end();) {
 		if (r->first != view.handle) { ++r; continue; }
 		{
-			std::unique_lock<std::shared_mutex> l2(g_repMtx);
+			std::unique_lock<hshared> l2(g_repMtx);
 			g_viewRep.erase(r->first);
 			g_repN = int(g_viewRep.size());
 		}
@@ -2422,32 +2480,64 @@ void on_destroy_resource_view(device *dev, resource_view view)
 
 bool on_update_texture(device *dev, const subresource_data &data, resource dst, uint32_t sub, const subresource_box *box)
 {
-	if (t_self || sub != 0 || data.data == nullptr) return false;
+	if (t_self || t_hold != 0 || sub != 0 || data.data == nullptr) return false;
+	gone_drain();
 	bool known;
-	{ std::shared_lock<std::shared_mutex> lp(g_pkMtx); known = g_resHash.count(dst.handle) != 0; }
+	{ std::shared_lock<hshared> lp(g_pkMtx); known = g_resHash.count(dst.handle) != 0; }
 	if (known && !g_record) return false;
 	const resource_desc d = dev->get_resource_desc(dst);
 	if (!keep(dev, d)) return false;
 	if (box != nullptr && (uint32_t(box->right - box->left) != d.texture.width || uint32_t(box->bottom - box->top) != d.texture.height)) return false;
 	const uint64_t h = hash_mip(d) == 0 ? tex_hash(d, data) ^ 0x5A51ull : tex_hash(d, data); // อัปโหลดทีละชั้น: รูปเล็กได้รหัสใหม่ รูปใหญ่ใช้รหัสชั้นเต็ม
-	if (!known) { std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash.emplace(dst.handle, h); } // 4.20.93 กรอบจดรูปหารูปที่เกมใส่ข้อมูลทีหลังเจอ (เดิมไม่มีรหัส = ตัดทิ้ง)
+	if (!known) { std::unique_lock<hshared> lp(g_pkMtx); g_resHash.emplace(dst.handle, h); } // 4.20.93 กรอบจดรูปหารูปที่เกมใส่ข้อมูลทีหลังเจอ (เดิมไม่มีรหัส = ตัดทิ้ง)
 	if (g_record) add_tex(dst, d, h, tex_guess(d, data), sky_guess(d, data));
 	return false; // ไม่แก้อะไร
 }
 
-void on_destroy_resource(device *dev, resource res)
+void res_forget(device *dev, resource res)
 {
-	if (t_self) return;
 	if (g_collect) collect_forget(res.handle);
-	{ std::unique_lock<std::shared_mutex> lp(g_pkMtx); g_resHash.erase(res.handle); g_pkFlash.erase(res.handle); }
-	{ std::unique_lock<std::shared_mutex> l(g_prMtx); g_prRes.erase(res.handle); }
-	std::lock_guard<std::mutex> lock(g_mtx);
+	{ std::unique_lock<hshared> lp(g_pkMtx); g_resHash.erase(res.handle); g_pkFlash.erase(res.handle); }
+	{ std::unique_lock<hshared> l(g_prMtx); g_prRes.erase(res.handle); }
+	std::lock_guard<hmutex> lock(g_mtx);
 	g_noFetch.erase(res.handle);
 	orig_forget(dev, res.handle);
 	auto it = g_tex.find(res.handle);
 	if (it == g_tex.end()) return;
 	if (it->second.view.handle != 0) g_dead.push_back(it->second.view);
 	g_tex.erase(it);
+}
+
+void gone_drain() // ลืมรูปที่จดไว้ (ต้องไม่ถือล็อกอะไรอยู่) · รูปที่กำลังลืมยังอยู่ในรายการจนเสร็จ is_gone เลยยังเห็น
+{
+	if (t_hold != 0 || g_goneN.load() == 0) return;
+	std::lock_guard<hmutex> d(g_drainMtx);
+	for (;;) {
+		gone_t g;
+		{ std::lock_guard<std::mutex> l(g_goneMtx); if (g_gone.empty()) return; g = g_gone.front(); }
+		if (g.view) view_forget(g.dev, resource_view{ g.h }); else res_forget(g.dev, resource{ g.h });
+		{ std::lock_guard<std::mutex> l(g_goneMtx); g_gone.pop_front(); --g_goneN; }
+	}
+}
+// ไม่ดู t_self: รูปของเกมก็ถูกลบระหว่างคำสั่งของตัวเสริมได้ (เดิมข้ามไป = จำรูปที่ตายแล้วไว้) · รูปของตัวเสริมเองไม่อยู่ในรายการ ลืมแล้วไม่มีผล
+void on_destroy_resource_view(device *dev, resource_view view)
+{
+	if (t_hold != 0) { gone_push(dev, view.handle, true); return; }
+	view_forget(dev, view);
+}
+void on_destroy_resource(device *dev, resource res)
+{
+	if (t_hold != 0) { gone_push(dev, res.handle, false); return; }
+	res_forget(dev, res);
+}
+void on_destroy_device(device *dev)
+{
+	worker_stop();
+	if (t_hold != 0) return;
+	std::lock_guard<hmutex> d(g_drainMtx);
+	std::lock_guard<std::mutex> l(g_goneMtx);
+	g_gone.erase(std::remove_if(g_gone.begin(), g_gone.end(), [dev](const gone_t &g) { return g.dev == dev; }), g_gone.end());
+	g_goneN = int(g_gone.size());
 }
 
 void world_save()
@@ -3903,7 +3993,7 @@ void draw_review(device *dev, uint64_t &hovered) // เรียกตอนถ�
 	}
 	if (best == 0) { ImGui::TextWrapped("ไม่มีรูปรอตรวจแล้ว ขับไปที่ใหม่ ให้เกมโหลดถนนเพิ่ม"); return; }
 	tex_info &t = g_tex[best];
-	if (t.view.handle == 0) {
+	if (t.view.handle == 0 && !is_gone(best, false)) {
 		const resource r = { best };
 		self_scope self;
 		if (!dev->create_resource_view(r, resource_usage::shader_resource, resource_view_desc(format_to_default_typed(t.fmt, 0)), &t.view)) t.view = { 0 };
@@ -3941,7 +4031,8 @@ void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();
 	if (g_rt != rt) { g_rt = rt; if (g_petalFound != 1) petal_apply(rt); }
-	std::lock_guard<std::mutex> lock(g_mtx);
+	gone_drain();
+	std::lock_guard<hmutex> lock(g_mtx);
 	{ self_scope self; for (resource_view v : g_dead) dev->destroy_resource_view(v); }
 	g_dead.clear();
 
@@ -3996,7 +4087,7 @@ void draw_overlay(effect_runtime *rt)
 	const int cols = std::max(1, int(ImGui::GetContentRegionAvail().x / (th + 8)));
 	for (int i = g_page * PER, n = 0; i < int(list.size()) && n < PER; ++i, ++n) {
 		tex_info &t = g_tex[list[i].second];
-		if (t.view.handle == 0) {
+		if (t.view.handle == 0 && !is_gone(list[i].second, false)) {
 			const resource r = { list[i].second };
 			self_scope self;
 			if (!dev->create_resource_view(r, resource_usage::shader_resource, resource_view_desc(format_to_default_typed(t.fmt, 0)), &t.view)) t.view = { 0 };
@@ -4080,26 +4171,26 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Collect", v, &n)) g_collect = v[0] == '1'; } // 4.20.79 เก็บรูปให้ทีมงาน
 		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) { g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); g_cacheCap = std::max(size_t(384) << 20, std::min(size_t(1024) << 20, size_t(ms.ullTotalPhys / 12))); } }
 		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
-		reshade::register_event<reshade::addon_event::create_resource>(on_create_resource);
-		reshade::register_event<reshade::addon_event::init_resource>(on_init_resource);
-		reshade::register_event<reshade::addon_event::init_resource_view>(on_init_resource_view);
-		reshade::register_event<reshade::addon_event::destroy_resource_view>(on_destroy_resource_view);
-		reshade::register_event<reshade::addon_event::update_texture_region>(on_update_texture);
-		reshade::register_event<reshade::addon_event::destroy_resource>(on_destroy_resource);
-		reshade::register_event<reshade::addon_event::present>(on_present);
-		reshade::register_event<reshade::addon_event::push_descriptors>(on_push_descriptors);
-		reshade::register_event<reshade::addon_event::draw>(on_draw); // 4.20.96 คืนรูปเดิมหลังกรอบจดรูป
-		reshade::register_event<reshade::addon_event::draw_indexed>(on_draw_indexed);
-		reshade::register_event<reshade::addon_event::bind_pipeline>(on_bind_pipeline);
-		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(on_bind_rts);
-		reshade::register_event<reshade::addon_event::destroy_device>(on_destroy_device);
+		reshade::register_event<reshade::addon_event::create_resource>(safe_cb<on_create_resource>::call);
+		reshade::register_event<reshade::addon_event::init_resource>(safe_cb<on_init_resource>::call);
+		reshade::register_event<reshade::addon_event::init_resource_view>(safe_cb<on_init_resource_view>::call);
+		reshade::register_event<reshade::addon_event::destroy_resource_view>(safe_cb<on_destroy_resource_view>::call);
+		reshade::register_event<reshade::addon_event::update_texture_region>(safe_cb<on_update_texture>::call);
+		reshade::register_event<reshade::addon_event::destroy_resource>(safe_cb<on_destroy_resource>::call);
+		reshade::register_event<reshade::addon_event::present>(safe_cb<on_present>::call);
+		reshade::register_event<reshade::addon_event::push_descriptors>(safe_cb<on_push_descriptors>::call);
+		reshade::register_event<reshade::addon_event::draw>(safe_cb<on_draw>::call); // 4.20.96 คืนรูปเดิมหลังกรอบจดรูป
+		reshade::register_event<reshade::addon_event::draw_indexed>(safe_cb<on_draw_indexed>::call);
+		reshade::register_event<reshade::addon_event::bind_pipeline>(safe_cb<on_bind_pipeline>::call);
+		reshade::register_event<reshade::addon_event::bind_render_targets_and_depth_stencil>(safe_cb<on_bind_rts>::call);
+		reshade::register_event<reshade::addon_event::destroy_device>(safe_cb<on_destroy_device>::call);
 		extra_load();
 		petal_write(g_file.substr(0, g_file.size() - 11)); // 4.21.15 ของร่วงบนจอ
-		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(on_reloaded_effects);
-		reshade::register_event<reshade::addon_event::reshade_screenshot>(on_screenshot);
-		reshade::register_event<reshade::addon_event::reshade_present>(on_reshade_present);
-		reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
-		reshade::register_overlay("Zan", draw_overlay);
+		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(safe_cb<on_reloaded_effects>::call);
+		reshade::register_event<reshade::addon_event::reshade_screenshot>(safe_cb<on_screenshot>::call);
+		reshade::register_event<reshade::addon_event::reshade_present>(safe_cb<on_reshade_present>::call);
+		reshade::register_event<reshade::addon_event::reshade_open_overlay>(safe_cb<on_open_overlay>::call);
+		reshade::register_overlay("Zan", safe_cb<draw_overlay>::call);
 		break;
 	}
 	case DLL_PROCESS_DETACH:

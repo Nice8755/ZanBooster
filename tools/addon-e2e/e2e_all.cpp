@@ -113,6 +113,24 @@ int main(int argc, char **argv)
 		if (wallDraw) { ctx->PSSetShaderResources(0, 1, srv); ctx->Draw(3, 0); } // วาดผนังแบบเกม: ผูกรูปสีรูปเดียวแล้ววาด
 		ctx->PSSetShaderResources(0, N, srv);
 		ctx->Draw(3, 0);
+		// 4.21.19 เกมโหลด/ทิ้งรูปตลอดเวลาแบบขับรถ: รูปถูกปล่อยทั้งที่ยังผูกอยู่และการ์ดจอยังวาดไม่เสร็จ → D3D11 ลบทีหลังในคำสั่งของตัวเสริมเอง (ตัวเก่าเกมล้ม)
+		static const bool churn = GetEnvironmentVariableA("ZAN_CHURN", nullptr, 0) > 0;
+		if (churn) {
+			static std::vector<std::pair<ID3D11Texture2D *, ID3D11ShaderResourceView *>> ring;
+			const int kinds[3] = { 1, 2, 11 };
+			for (int c = 0; c < 3; ++c) {
+				D3D11_TEXTURE2D_DESC td = {}; td.Width = td.Height = W; td.MipLevels = LV; td.ArraySize = 1; td.Format = DXGI_FORMAT_BC1_UNORM; td.SampleDesc.Count = 1; td.Usage = D3D11_USAGE_DEFAULT; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+				ID3D11Texture2D *t = nullptr; ID3D11ShaderResourceView *v = nullptr;
+				if (FAILED(dev->CreateTexture2D(&td, init[kinds[c]].data(), &t))) { printf("E2E churn create failed\n"); return 2; }
+				dev->CreateShaderResourceView(t, nullptr, &v);
+				ring.emplace_back(t, v);
+			}
+			while (ring.size() > 120) { // ตัวเก่าสุด: ผูก วาด แล้วปล่อยเลย
+				auto o = ring.front(); ring.erase(ring.begin());
+				ctx->PSSetShaderResources(UINT(40 + f % 8), 1, &o.second); ctx->Draw(3, 0);
+				o.second->Release(); o.first->Release();
+			}
+		}
 		static const bool post = GetEnvironmentVariableA("ZAN_POST", nullptr, 0) > 0; // 4.21.15 อ่านภาพหลัง ReShade วาดเอฟเฟกต์ (ของร่วงบนจอ)
 		if (post && f + 1 == frames) { sc->Present(0, 0); Sleep(8); }
 		static const UINT shotKey = [] { char v[16] = {}; return GetEnvironmentVariableA("ZAN_SHOTKEY", v, 16) > 0 ? UINT(atoi(v)) : 0u; }(); // 4.21.15 กดปุ่มถ่ายรูป (44 = PrintScreen ของ ReShade, อื่น = ปุ่มที่ตั้งเองในตัวเสริม)
