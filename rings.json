@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.20",
-    "sha256": "12152b7f2459c00c5922972ee1cfb35b95f051f49c7d98eeb7c9b2948c2b6223",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/f637deac45587fa00e3f387b52dcd09e9187fe4d/ZanBooster.exe",
-    "notes": "ไมค์ร้องเพลง: ไมค์ USB ตัวเดียวร้องสดในเกม ตั้งค่าให้อัตโนมัติ พรีเซ็ต 7 แบบ มีออโต้จูน"
+    "version": "4.21.21",
+    "sha256": "afa510359752dbbc8fbca8c674c019a2128f57e19f3adc9c2b2d477b2e0e2caf",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/4a609217ceaf0f50a6357ceed7ecc292263475ad/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan เปลี่ยนท้องฟ้าได้ทั้งผืน 6 แบบ (กำลังทดลอง)"
   },
   "vip": {
     "version": "4.21.19",
