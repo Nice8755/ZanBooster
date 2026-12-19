@@ -9,9 +9,9 @@
     "notes": "ตัวเสริม Zan: เมนูใหม่ ท้องฟ้า น้ำ (เมฆ ดาว/ออโรร่า น้ำ ไฟถนน) + เอฟเฟกต์ (ซากุระ/ใบไม้แดง/หิมะร่วงบนจอ) + ตั้ง Zan Upscale ในเกม + ถ่ายรูปติดรีเชด (PrintScreen แล้ว Ctrl+V ลง X ได้เลย)"
   },
   "vip": {
-    "version": "4.21.12",
-    "sha256": "9b9a26d9f7c6d549eeefc15aa0865f88301424a3ae4b67e06ff1a4ae0cca3f4c",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/85ecdfcbb36a84457229e4775cf4847b68e9bf85/ZanBooster.exe",
-    "notes": "เพิ่มเสาไฟ หญ้า และโทน Urban Grey ในตัวเสริม/พรีเซ็ต + เครื่องที่ยังไม่มีพรีเมียมกดรับพรีเมียมเบต้าฟรี 30 วันได้จากหน้าหลัก (มีจำนวนจำกัด)"
+    "version": "4.21.15",
+    "sha256": "6fd224466574b3b189eb799378f9c8915e4298e7d21fef12244d24d6f769d14b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/3d7c62ea1cbb6da4f6dc04875396d6c80389e5e0/ZanBooster.exe",
+    "notes": "ตัวเสริม Zan: เมนูใหม่ ท้องฟ้า น้ำ (เมฆ ดาว/ออโรร่า น้ำ ไฟถนน) + เอฟเฟกต์ (ซากุระ/ใบไม้แดง/หิมะร่วงบนจอ) + ตั้ง Zan Upscale ในเกม + ถ่ายรูปติดรีเชด (PrintScreen แล้ว Ctrl+V ลง X ได้เลย) + ถนนเข้าเกมรอบต่อไปเปลี่ยนทันที"
   }
 }
