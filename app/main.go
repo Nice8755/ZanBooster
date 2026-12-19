@@ -172,6 +172,7 @@ func main() {
 	must(w.Bind("gpuRestore", a.gpuRestoreAsync))
 	must(w.Bind("frameGenInfo", a.frameGenInfoAsync))
 	must(w.Bind("frameGenSet", a.frameGenSetAsync))
+	must(w.Bind("micOp", a.micAsync)) // 4.21.20 ไมค์ร้องเพลง
 	must(w.Bind("reshadeOp", a.reshadeAsync))
 	must(w.Bind("fivemRunning", fivemRunningAny))
 	must(w.Bind("gameSessions", a.gameSessions))

@@ -1184,6 +1184,7 @@ body.lic-paid .brand h1 b{background:linear-gradient(90deg,var(--g9),var(--g7));
 @keyframes scSp{0%{opacity:1;transform:none}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(.2)}}
 /* ---------- crosshair ---------- */
 #ttabs .tab{white-space:nowrap;padding-left:11px;padding-right:11px}
+.micsteps{display:grid;gap:6px;margin:10px 0}.micsteps div{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted)}.micsteps i{width:20px;height:20px;border-radius:50%;border:2px solid var(--line,#444);flex:none;display:grid;place-items:center;font-style:normal;font-size:11px}.micsteps .ok{color:var(--text,#fff)}.micsteps .ok i{background:var(--acc,#3c8);border-color:var(--acc,#3c8);color:#fff}.micpick select{flex:1;min-width:0;padding:7px 9px;border-radius:8px;background:var(--bg2,#111);color:inherit;border:1px solid var(--line,#333);font:inherit;font-size:13px}.micp{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0 4px}.micp button{text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#333);background:var(--bg2,transparent);color:inherit;cursor:pointer;font:inherit}.micp button b{display:block;font-size:14px}.micp button small{color:var(--muted);font-size:12px}.micp button.on{border-color:var(--acc,#3c8);box-shadow:0 0 0 1px var(--acc,#3c8) inset}.micp button:disabled{opacity:.5;cursor:default}#micMix{cursor:pointer;text-decoration:underline}
 .rsgrid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start}
 .rscol{display:flex;flex-direction:column;gap:14px}
 .upc{display:flex;flex-direction:column;gap:10px}.upc .ct{display:flex;align-items:center;gap:8px;margin:0}
@@ -2512,7 +2513,7 @@ try{var w=function(){if(document.visibilityState==='hidden')return;requestAnimat
       <div class="phd" id="phDeep" style="display:none" data-nt></div>
     </section>
     <section class="page" id="p-tools">
-      <div class="ph"><div><h2>เครื่อง<span>มือ</span></h2><p>ใช้ได้ทุกเมื่อ ไม่ต้องรีสตาร์ท</p></div><div class="tabs" id="ttabs" style="margin:0"><button class="tab active" data-t="t1">เครื่องมือ</button><button class="tab" data-t="t6">ล้างขยะ</button><button class="tab" data-t="t3">โหมดเล่นเกม</button><button class="tab" data-t="t9">แกน CPU</button><button class="tab" data-t="t4">กู้ FPS</button><button class="tab" data-t="t7">เป้าเล็ง</button><button class="tab" data-t="t8">ReShade</button><button class="tab" data-t="t5">สำรองค่าเกม</button><button class="tab" data-t="t2">คำแนะนำ</button></div></div>
+      <div class="ph"><div><h2>เครื่อง<span>มือ</span></h2><p>ใช้ได้ทุกเมื่อ ไม่ต้องรีสตาร์ท</p></div><div class="tabs" id="ttabs" style="margin:0"><button class="tab active" data-t="t1">เครื่องมือ</button><button class="tab" data-t="t6">ล้างขยะ</button><button class="tab" data-t="t3">โหมดเล่นเกม</button><button class="tab" data-t="t9">แกน CPU</button><button class="tab" data-t="t4">กู้ FPS</button><button class="tab" data-t="t7">เป้าเล็ง</button><button class="tab" data-t="t10">ไมค์ร้องเพลง</button><button class="tab" data-t="t8">ReShade</button><button class="tab" data-t="t5">สำรองค่าเกม</button><button class="tab" data-t="t2">คำแนะนำ</button></div></div>
       <div id="t1">
       <div class="card" style="margin-bottom:14px">
         <div class="ct" style="display:flex;justify-content:space-between;align-items:center">โหมดก่อนเล่น<button class="btn" id="bAppsRefresh" style="padding:6px 12px;font-size:12px">รีเฟรชรายการ</button></div>
@@ -2664,6 +2665,25 @@ try{var w=function(){if(document.visibilityState==='hidden')return;requestAnimat
               <div class="xhnote">เป้าจะขึ้นกลางจอเองเมื่ออยู่ในเกม FiveM และหายไปเมื่อสลับไปหน้าต่างอื่น<br>ต้องตั้งเกมเป็น <b>Borderless</b> หรือ <b>Windowed</b> (แบบ Fullscreen เป้าจะไม่ขึ้น) · เป็นหน้าต่างแยกของ Windows ไม่แตะไฟล์เกม<br>บางเซิร์ฟมีกฎห้ามใช้เป้าเสริม ดูกฎของเซิร์ฟก่อนใช้</div>
             </div>
           </div>
+        </div>
+      </div>
+      <div id="t10" style="display:none">
+        <div class="card mic">
+          <div class="ct">ไมค์ร้องเพลง<small id="micSt" style="color:var(--muted);font-weight:400">กำลังดู...</small></div>
+          <p class="cnote">ไมค์ USB ตัวเดียวร้องสดในเกมได้เลย ไม่ต้องมีซาวด์การ์ดหรือมิกเซอร์ ใช้ Voicemeeter Potato (ฟรี) เป็นมิกเซอร์กับเอฟเฟกต์เสียง เสียงร้องกับเพลงออกไมค์ไปพร้อมกัน เสียงเกมเข้าหูฟังอย่างเดียว ไม่ย้อนเข้าไมค์</p>
+          <div class="micsteps" id="micSteps"></div>
+          <div class="micpick" id="micPick" style="display:none">
+            <div class="xhrow"><span>ไมค์</span><select id="micSel"></select></div>
+            <div class="xhrow"><span>หูฟัง</span><select id="hpSel"></select></div>
+          </div>
+          <div class="afbtns" style="margin-top:10px;align-items:center;gap:12px"><button class="btn pri" id="bMicGo" style="min-width:220px">ติดตั้งและตั้งค่าให้อัตโนมัติ</button><button class="btn" id="bMicVm" style="display:none">เปิด Voicemeeter</button></div>
+        </div>
+        <div class="card mic" id="micMain" style="margin-top:14px">
+          <div class="ct">เสียงร้อง<div class="chk" id="micAt"><span class="box"></span>ออโต้จูน</div></div>
+          <div class="micp" id="micP"></div>
+          <div class="xhnote" id="micAtNote"></div>
+          <div class="xhnote">อีกอย่างเดียวที่ต้องตั้งเอง (ครั้งเดียว): ให้แอปเปิดเพลง (เบราว์เซอร์ที่เปิด YouTube หรือ Spotify) ส่งเสียงออก <b>Voicemeeter AUX Input</b> <a id="micMix">เปิดหน้าตั้งเสียงแยกแอป</a><br>ในเกมเลือกไมค์เป็น <b>ค่าเริ่มต้น</b> หรือ <b>Voicemeeter Out B1</b> · ใส่หูฟังตอนร้องเสมอ</div>
+          <div class="afbtns" style="margin-top:10px"><button class="btn" id="bMicUndo">คืนค่าเสียง Windows</button></div>
         </div>
       </div>
       <div id="t9" style="display:none">
@@ -2822,6 +2842,15 @@ function errSend(m) {
 window.addEventListener('error', e => { const m = e.message || ''; if (!m || /ResizeObserver|^Script error/i.test(m)) return; errSend(`${m} @${e.lineno || 0}:${e.colno || 0}${e.error && e.error.stack ? '\n' + String(e.error.stack).split('\n').slice(1, 4).join('\n') : ''}`); });
 window.addEventListener('unhandledrejection', e => { const r = e.reason, m = String((r && (r.stack || r.message)) || r || ''); if (!m || m === 'undefined' || /Failed to fetch|NetworkError|AbortError|Load failed|timeout/i.test(m)) return; errSend('Promise: ' + m.split('\n').slice(0, 4).join('\n')); });
 if (!NATIVE) {
+  const micM = { vm: false, setup: false, preset: 'ballad', autotune: false };
+  window.micOp = (op, arg, id) => { setTimeout(() => { let r = { ok: true };
+    if (op === 'info') r = Object.assign({ ok: true, lh: true, gr: true, mics: ['Microphone (Fifine K669)'], outs: ['Headphones (Realtek(R) Audio)'] }, micM);
+    else if (op === 'install') { micM.vm = true; r = { ok: true, vm: true, reboot: false }; }
+    else if (op === 'setup') { micM.setup = true; r = Object.assign({ ok: true, running: true, mic: 'Microphone (Fifine K669)', hp: 'Headphones (Realtek(R) Audio)', winSet: true }, micM); }
+    else if (op === 'preset') { micM.preset = arg; r = { ok: true, preset: arg }; }
+    else if (op === 'autotune') { micM.autotune = arg === 'on'; r = { ok: true, autotune: micM.autotune, lhDev: true, lhPlug: true }; }
+    else if (op === 'undo') { micM.setup = false; micM.autotune = false; r = { ok: true }; }
+    window.onGpu({ reqId: id, r }); }, 500); return true; };
   const st = {};
   window.engine = async (a, ids, opt) => { window.__opt = opt; setTimeout(() => mockRun(a, ids), 50); return true; };
   window.stats = async () => ({ cpu: 18 + Math.random() * 25, ram: 46 + Math.random() * 4, ramUsed: 7.6, ramTotal: 15.9, fivem: false, gpu: 60 + Math.random() * 15, gpuTemp: 66, cpuTemp: 58 });
@@ -5447,7 +5476,51 @@ async function preGame() {
   loadApps();
 }
 $('#bPreGame').onclick = preGame;
-$$('#ttabs .tab').forEach(b => b.onclick = () => { $$('#ttabs .tab').forEach(x => x.classList.remove('active')); b.classList.add('active'); ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'].forEach(t => $('#' + t).style.display = b.dataset.t === t ? '' : 'none'); if (b.dataset.t === 't8') rsLoad(); if (b.dataset.t === 't5') bkLoad(); if (b.dataset.t === 't7') xhPaint(); if (b.dataset.t === 't6' && !jkScanned) jkScan(); if (b.dataset.t === 't3') { gmInfo(); cacheRefresh(); } if (b.dataset.t === 't4') recPaint(); if (b.dataset.t === 't9' && !afD) afLoad(); });
+// ---- ไมค์ร้องเพลง (4.21.20) โค้ดฝั่งโปรแกรมอยู่ app/mic.go · ผลกลับทาง onGpu
+const MIC_P = [['ballad', 'บัลลาด', 'นุ่ม ก้องกว้าง'], ['natural', 'เสียงจริง', 'ใส ใกล้เสียงจริง'], ['pop', 'ป๊อป', 'ดัง สม่ำเสมอ'], ['hall', 'ฮอลล์', 'ก้องแบบหอคอนเสิร์ต'], ['echo', 'เอคโค่', 'เสียงสะท้อนแบบคาราโอเกะ'], ['rap', 'แร็ป', 'แห้ง หนักแน่น'], ['dry', 'เกือบแห้ง', 'มี reverb เบา ๆ']];
+let micS = null, micBusy = false;
+const micCall = (op, arg = '') => gpuCall('micOp', op, arg);
+async function micLoad() { if (micBusy) return; try { micS = await micCall('info'); } catch (e) { micS = { ok: false }; } micPaint(); }
+function micPaint(msg) {
+  const s = micS || {}, st = $('#micSt'); if (!st) return;
+  const steps = [[s.vm, 'ติดตั้ง Voicemeeter Potato'], [s.vm && !s.reboot, 'รีสตาร์ทเครื่องหลังติดตั้ง (ครั้งเดียว)'], [s.setup, 'ตั้งไมค์ หูฟัง และเส้นทางเสียง'], [s.setup, 'ตั้งไมค์/ลำโพงหลักของ Windows']];
+  $('#micSteps').innerHTML = steps.map((x, i) => '<div class="' + (x[0] ? 'ok' : '') + '"><i>' + (x[0] ? '✓' : i + 1) + '</i><span></span></div>').join('');
+  $$('#micSteps span').forEach((e, i) => e.textContent = steps[i][1]);
+  st.textContent = msg || (micBusy ? 'กำลังทำ...' : s.setup ? 'พร้อมร้อง' : s.vm ? 'ติดตั้งแล้ว รอตั้งค่า' : 'ยังไม่ได้ติดตั้ง');
+  const go = $('#bMicGo'); go.disabled = micBusy;
+  go.textContent = !s.vm ? 'ติดตั้งและตั้งค่าให้อัตโนมัติ' : s.reboot ? 'รีสตาร์ทเครื่องแล้วกดอีกครั้ง' : s.setup ? 'ตั้งค่าใหม่อีกครั้ง' : 'ตั้งค่าให้อัตโนมัติ';
+  $('#bMicVm').style.display = s.vm ? '' : 'none';
+  const pk = $('#micPick'); pk.style.display = s.need === 'pick' ? '' : 'none';
+  if (s.need === 'pick') { const fill = (el, l, v) => { el.innerHTML = ''; (l || []).forEach(n => { const o = document.createElement('option'); o.value = o.textContent = n; if (n === v) o.selected = true; el.appendChild(o); }); }; fill($('#micSel'), s.mics, s.mic); fill($('#hpSel'), s.outs, s.hp); }
+  $('#micMain').style.opacity = s.setup ? '' : '.55';
+  $('#micP').innerHTML = MIC_P.map(p => '<button data-mp="' + p[0] + '"' + (p[0] === s.preset ? ' class="on"' : '') + (s.setup && !micBusy ? '' : ' disabled') + '><b></b><small></small></button>').join('');
+  $$('#micP button').forEach((b, i) => { b.querySelector('b').textContent = MIC_P[i][1]; b.querySelector('small').textContent = MIC_P[i][2]; b.onclick = () => micRun('preset', b.dataset.mp); });
+  $('#micAt').classList.toggle('on', !!s.autotune);
+  $('#micAtNote').textContent = s.autotune ? 'ออโต้จูนเปิดอยู่ ใช้ได้ทุกพรีเซ็ต ครั้งแรกเปิด Graillon (คลิกขวาไอคอน Light Host ข้างนาฬิกา > Graillon 2 > Edit) แล้วเปิด Pitch Correction ราว 80% Scale เป็น Chromatic ใช้ได้ทุกเพลง · ถ้าไมค์เงียบให้ปิดออโต้จูน' : 'ออโต้จูนใช้ Light Host กับ Graillon 2 Free (ฟรีทั้งคู่) โปรแกรมโหลดและตั้งให้ ยกเว้น Graillon ต้องโหลดเองจากหน้าเว็บที่เปิดให้';
+}
+async function micRun(op, arg = '') {
+  if (micBusy) return; micBusy = true; micPaint();
+  let r = {}; try { r = await micCall(op, arg); } catch (e) { r = { ok: false, msg: String(e) }; }
+  micBusy = false;
+  if (op === 'info' || op === 'setup' || op === 'install') micS = Object.assign({}, micS, r, { reboot: !!r.reboot });
+  else micS = Object.assign({}, micS, { preset: r.preset || micS?.preset, autotune: r.ok ? r.autotune : micS?.autotune });
+  micPaint();
+  if (r.msg) toast(r.msg, r.ok ? '' : 'warn');
+  else if (r.ok) toast(op === 'preset' ? 'เปลี่ยนเสียงแล้ว' : op === 'autotune' ? (r.autotune ? 'เปิดออโต้จูนแล้ว' : 'ปิดออโต้จูนแล้ว') : op === 'undo' ? 'คืนค่าเสียง Windows แล้ว' : 'ตั้งค่าเสร็จ พร้อมร้อง', 'ok');
+  if (r.fail && r.fail.length) log('ไมค์: Voicemeeter ไม่รับ ' + r.fail.join(', '));
+  return r;
+}
+$('#bMicGo').onclick = async () => {
+  const s = micS || {};
+  if (!s.vm) { const r = await micRun('install'); if (r.ok && !r.reboot) micRun('setup', '{}'); return; }
+  const arg = s.need === 'pick' ? JSON.stringify({ mic: $('#micSel').value, hp: $('#hpSel').value }) : '{}';
+  micS.need = ''; micRun('setup', arg);
+};
+$('#bMicVm').onclick = () => micCall('vm');
+$('#micAt').onclick = () => { if (!micS?.setup) return toast('กดตั้งค่าให้อัตโนมัติก่อน', 'warn'); micRun('autotune', micS.autotune ? 'off' : 'on'); };
+$('#bMicUndo').onclick = () => micRun('undo');
+$('#micMix').onclick = () => window.openUrl && window.openUrl('ms-settings:apps-volume');
+$$('#ttabs .tab').forEach(b => b.onclick = () => { $$('#ttabs .tab').forEach(x => x.classList.remove('active')); b.classList.add('active'); ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'].forEach(t => $('#' + t).style.display = b.dataset.t === t ? '' : 'none'); if (b.dataset.t === 't10') micLoad(); if (b.dataset.t === 't8') rsLoad(); if (b.dataset.t === 't5') bkLoad(); if (b.dataset.t === 't7') xhPaint(); if (b.dataset.t === 't6' && !jkScanned) jkScan(); if (b.dataset.t === 't3') { gmInfo(); cacheRefresh(); } if (b.dataset.t === 't4') recPaint(); if (b.dataset.t === 't9' && !afD) afLoad(); });
 $('#bQuickPre').onclick = () => go('tools');
 $('#bGoOpt').onclick = () => go('opt');
 
