@@ -254,6 +254,8 @@ const style_set LEAF[] = {
 	{ "Zan หิมะเกาะ",           { 1, 0, 0, 0, 0, 0, 0 }, 401 }, // 4.20.68 หญ้า/ใบไม้มีหิมะเกาะเป็นหย่อม
 	{ "Zan ใบไม้ร่วงบนพื้น",     { 1, 0, 0, 0, 0, 0, 0 }, 402 },
 	{ "เขียวสด ธรรมชาติ",       { 1.30f, .30f, .62f, .18f, .30f, 0, -.04f } }, // 4.21.10 หญ้า/ใบไม้สดแต่ยังเป็นสีเดิมของเกม (ย้อมน้อย)
+	{ "ซากุระ หลายเฉด",          { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f }, 701 }, // 4.21.16 ต้นไม้แต่ละชนิดได้ชมพูคนละเฉด (leaf_multi)
+	{ "ใบไม้ร่วง หลายสี",         { 1.10f, .88f, .42f, .12f, .78f, 0, 0 }, 702 }, // แดง ส้ม เหลือง ปนกันทั้งเมือง
 };
 constexpr int LEAF_CUSTOM = 8;
 const style_set PLAIN[] = {
@@ -723,6 +725,17 @@ void even_road(const src_set &s, const style_req &q, tkind t, std::vector<std::v
 	}
 }
 
+// ===== 4.21.16 ใบไม้หลายเฉด: แต่ละรูป (ต้นไม้แต่ละชนิด) ได้สีต่างกันจากชุดเดียวกัน ไม่เหมือนกันทุกต้นแบบสีเดียว =====
+const look &leaf_multi(int surf, uint64_t hash)
+{
+	static const look P[2][5] = {
+		{ { 1.00f, .96f, .58f, .74f, .78f, 0, -.06f }, { 1.00f, .98f, .72f, .82f, .74f, 0, -.12f }, { 1.05f, .92f, .46f, .64f, .80f, 0, -.02f },
+		  { .90f, .97f, .86f, .90f, .66f, 0, -.14f }, { 1.00f, .90f, .52f, .70f, .76f, 0, 0 } },
+		{ { 1.10f, .88f, .42f, .12f, .78f, 0, 0 }, { 1.10f, .78f, .16f, .10f, .78f, 0, .04f }, { 1.05f, .86f, .70f, .20f, .72f, 0, -.04f },
+		  { 1.10f, .66f, .20f, .10f, .78f, 0, .08f }, { 1.05f, .90f, .56f, .14f, .76f, 0, 0 } } };
+	return P[surf == 702][(hash ^ (hash >> 29)) % 5];
+}
+
 // ===== 4.21.07 ผนังตึก / บ้าน: ทาสีผนังใหม่ ลายเดิม (ร่องอิฐ รอยต่อ เงา) ยังอยู่ · หน้าต่าง ประตู ป้ายที่สีต่างจากผนังไม่โดน =====
 // surf 611 สีเดียวทั้งเมือง · 612 พาสเทลหลายสี · 613 เมดิเตอร์เรเนียน · 614 นีออน (สีต่างกันตามรูป เหมือนแต่ละตึกทาคนละสี)
 void wall_tint(uint32_t W, uint32_t H, std::vector<float> &px, const zpave::stat &st, int surf, const look &l, float amt, uint64_t hash)
@@ -823,7 +836,8 @@ void style_subs(const src_set &s, const style_req &q, uint64_t hash, std::vector
 			else if (surf == 402) zfx::leaves(W, H, px, q.amt, uint32_t(hash) ^ (a * 977));
 			else if (surf > 300 && surf < 400) { zsky::stars(W, H, px, surf == 305 ? 1 : surf - 300, q.amt, uint32_t(hash) ^ (a * 977)); if (surf == 305) zsky::aurora(W, H, px, q.amt, uint32_t(hash) ^ (a * 977), q.t); }
 			else { // แบบสี + HD: ทำสีทีละจุด (ค่าเดียวกับ LUT) แล้วค่อยเพิ่มความคม
-				for (size_t i = 0; i < px.size(); i += 4) look_apply(q.l, q.amt, q.extra, px[i], px[i + 1], px[i + 2]);
+				const bool multi = surf == 701 || surf == 702; const look &L = multi ? leaf_multi(surf, hash) : q.l;
+				for (size_t i = 0; i < px.size(); i += 4) look_apply(L, q.amt, multi ? 0.f : q.extra, px[i], px[i + 1], px[i + 2]);
 			}
 			if (!flat) { // 4.21.04
 			if (surf != 0 && q.extra != 0) for (size_t i = 0; i < px.size(); i += 4) for (int c = 0; c < 3; ++c) px[i + c] = q.extra > 0 ? px[i + c] * (1 - q.extra) : px[i + c] + (1 - px[i + c]) * -q.extra;
@@ -894,6 +908,13 @@ bool preview_req(const style_req &q, style_req &pv)
 	const zroad::surf *zs = q.surf > 0 && q.surf <= zroad::SURF_N ? &zroad::SURFS[q.surf - 1] : q.surf > 100 && q.surf - 100 <= zroad::WALK_N ? &zroad::WALKS[q.surf - 101] : nullptr;
 	zroad::surf clean;
 	if (zpave::is_road(q.surf)) { clean = zroad::SURFS[7]; clean.base[0] = q.l.tr; clean.base[1] = q.l.tg; clean.base[2] = q.l.tb; zs = &clean; } // 4.20.97
+	if (q.surf == 701 || q.surf == 702) { // 4.21.16 ภาพตัวอย่างใบไม้หลายเฉด = สีกลางของชุด (LUT เดียวกับแบบสีเดียว) แล้วสลับเป็นของจริง
+		pv = q; pv.surf = 0; pv.l = q.l;
+		const int64_t key = (int64_t(q.surf) * 1000000 + lroundf(q.amt * 100) * 1000 + lroundf(q.extra * 100) + 500) * 128;
+		std::vector<uint16_t> &lut = g_pvLut[key];
+		if (lut.empty()) { lut.resize(65536); for (uint32_t c = 0; c < 65536; ++c) { float r = ((c >> 11) & 31) / 31.f, g = ((c >> 5) & 63) / 63.f, b = (c & 31) / 31.f; look_apply(q.l, q.amt, q.extra, r, g, b); lut[c] = pack565(r, g, b); } }
+		pv.lut = lut; return true;
+	}
 	if (zs == nullptr) return false;
 	pv = q; pv.surf = 0;
 	pv.l = { .35f, zs->base[0], zs->base[1], zs->base[2], 3, 0, 0 };
@@ -1781,7 +1802,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.15 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.16 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
@@ -2704,6 +2725,8 @@ void style_swatch(int k, int i, float &r, float &g, float &b)
 	}
 	if (s.surf >= 301 && s.surf <= 303) { static const float C[3][3] = { { .17f, .15f, .32f }, { .28f, .12f, .36f }, { .10f, .11f, .24f } }; r = C[s.surf - 301][0]; g = C[s.surf - 301][1]; b = C[s.surf - 301][2]; return; }
 	if (s.surf == 304 || s.surf == 305) { r = .10f; g = .45f; b = .38f; return; }
+	if (s.surf == 701) { r = .90f; g = .60f; b = .72f; return; }
+	if (s.surf == 702) { r = .82f; g = .38f; b = .14f; return; }
 	if (s.cust) { r = g_color[k][0]; g = g_color[k][1]; b = g_color[k][2]; return; }
 	look_apply(s.l, 1.f, 0.f, r, g, b);
 	r = std::max(0.f, std::min(1.f, r)); g = std::max(0.f, std::min(1.f, g)); b = std::max(0.f, std::min(1.f, b));
