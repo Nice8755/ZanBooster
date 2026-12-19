@@ -191,3 +191,90 @@ func unzipTo(zipPath, dir string) error {
 	}
 	return nil
 }
+
+// ---- เสียงแยกแอป (4.21.22): ตั้งให้แอปหนึ่งส่งเสียงออกอุปกรณ์ที่กำหนด แบบเดียวกับ Volume mixer ของ Windows
+// ใช้ Windows.Media.Internal.AudioPolicyConfig (ไม่มีเอกสารทางการ, IID ต่างกันตามรุ่น Windows) ใช้ไม่ได้ = คืน error ให้ผู้ใช้ตั้งเอง
+
+var (
+	combase                 = windows.NewLazySystemDLL("combase.dll")
+	pWindowsCreateString    = combase.NewProc("WindowsCreateString")
+	pWindowsDeleteString    = combase.NewProc("WindowsDeleteString")
+	pRoGetActivationFactory = combase.NewProc("RoGetActivationFactory")
+	iidAudioPolicyNew, _    = windows.GUIDFromString("{AB3D4648-E242-459F-B02F-541C70306324}") // Windows 10 21H2+ / 11
+	iidAudioPolicyOld, _    = windows.GUIDFromString("{2A59116D-6C4F-45E0-A74F-707E3FEF9258}") // Windows 10 ก่อน 21H2
+)
+
+func hstr(s string) (uintptr, error) {
+	u, _ := windows.UTF16FromString(s)
+	var h uintptr
+	if r, _, _ := pWindowsCreateString.Call(uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&h))); r != 0 {
+		return 0, errors.New("WindowsCreateString")
+	}
+	return h, nil
+}
+
+// appRoute ตั้งให้ทุกโปรเซสในรายการ pids เล่นเสียงออก devID (render) ทั้ง console และ multimedia
+func appRoute(pids []uint32, devID string) (int, error) {
+	if err := combase.Load(); err != nil {
+		return 0, err
+	}
+	n := 0
+	err := withCOM(func() error {
+		cls, err := hstr("Windows.Media.Internal.AudioPolicyConfig")
+		if err != nil {
+			return err
+		}
+		defer pWindowsDeleteString.Call(cls)
+		var f *comObj
+		for _, iid := range []*windows.GUID{&iidAudioPolicyNew, &iidAudioPolicyOld} {
+			if r, _, _ := pRoGetActivationFactory.Call(cls, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&f))); r == 0 && f != nil {
+				break
+			}
+			f = nil
+		}
+		if f == nil {
+			return errors.New("Windows รุ่นนี้ไม่ให้ตั้งเสียงแยกแอปจากโปรแกรม")
+		}
+		defer f.call(2)
+		full := `\\?\SWD#MMDEVAPI#` + devID + `#{e6327cad-dcec-4949-ae8a-991e976a79d2}`
+		h, err := hstr(full)
+		if err != nil {
+			return err
+		}
+		defer pWindowsDeleteString.Call(h)
+		for _, pid := range pids {
+			ok := true
+			for role := 0; role < 2; role++ { // eConsole, eMultimedia
+				// 25 = SetPersistedDefaultAudioEndpoint(pid, flow=eRender, role, deviceId)
+				if f.call(25, uintptr(pid), 0, uintptr(role), h) != 0 {
+					ok = false
+				}
+			}
+			if ok {
+				n++
+			}
+		}
+		if n == 0 {
+			return errors.New("ตั้งเสียงแยกแอปไม่สำเร็จ")
+		}
+		return nil
+	})
+	return n, err
+}
+
+func pidsByName(exe string) []uint32 {
+	var out []uint32
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return out
+	}
+	defer windows.CloseHandle(snap)
+	var e windows.ProcessEntry32
+	e.Size = uint32(unsafe.Sizeof(e))
+	for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
+		if strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), exe) {
+			out = append(out, e.ProcessID)
+		}
+	}
+	return out
+}
