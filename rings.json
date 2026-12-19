@@ -9,9 +9,9 @@
     "notes": "ถนนเรียบสะอาด เส้นขาวคมปรับสีได้"
   },
   "vip": {
-    "version": "4.21.25",
-    "sha256": "4e872f58e3f17e5fd43bd92777c5cb3ebdd28c81c8edc93b80c7e67e6a4fb489",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/e1b914f4eb61b9384c303ce676765886cbc03450/ZanBooster.exe",
-    "notes": "ออโรร่าและของร่วงขยับช้าลง สมจริงขึ้น"
+    "version": "4.21.26",
+    "sha256": "d45500b0bd963dcc398e31fbb70212ee5a7478212990a5837e52b74698d153b8",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/161b939c1b82a02f7fcdd6fa03db96f041d7922a/ZanBooster.exe",
+    "notes": "ถนนเรียบสะอาด เส้นขาวคมปรับสีได้"
   }
 }
