@@ -3363,21 +3363,21 @@ void sky_free()
 void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, resource_view)
 {
 	const int st = g_fsky.load();
-	if (st == 0) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }); sky_free(); } return; }
+	if (st == 0) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }, { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }, { 0 }); sky_free(); } return; }
 	device *const dev = rt->get_device();
 	const resource bb = dev->get_resource_from_view(rtv);
 	if (bb.handle == 0) return;
 	const resource_desc d = dev->get_resource_desc(bb);
 	if (d.type != resource_type::texture_2d) return;
 	if (g_skyDev != dev || g_skyW != d.texture.width || g_skyH != d.texture.height || g_skyF != d.texture.format) {
-		if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }); }
+		if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }, { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }, { 0 }); }
 		sky_free();
 		g_skyDev = dev; g_skyW = d.texture.width; g_skyH = d.texture.height; g_skyF = d.texture.format;
 		self_scope self;
 		for (int i = 0; i < 2 && d.texture.samples <= 1; ++i)
 			if (!dev->create_resource(resource_desc(g_skyW, g_skyH, 1, 1, format_to_typeless(g_skyF), 1, memory_heap::gpu_only, resource_usage::shader_resource | resource_usage::copy_dest), nullptr, resource_usage::shader_resource, &g_skyTex[i]) ||
 			    !dev->create_resource_view(g_skyTex[i], resource_usage::shader_resource, resource_view_desc(format_to_default_typed(g_skyF, 0)), &g_skyView[i])) g_skyView[i] = { 0 };
-		if (g_skyView[0].handle != 0 && g_skyView[1].handle != 0) { rt->update_texture_bindings("ZANSKYPRE", g_skyView[0]); rt->update_texture_bindings("ZANSKYFIN", g_skyView[1]); }
+		if (g_skyView[0].handle != 0 && g_skyView[1].handle != 0) { rt->update_texture_bindings("ZANSKYPRE", g_skyView[0], g_skyView[0]); rt->update_texture_bindings("ZANSKYFIN", g_skyView[1], g_skyView[1]); }
 	}
 	g_bbRes = bb.handle;
 	const bool pre = g_preOk.exchange(false) && g_skyView[0].handle != 0 && g_skyView[1].handle != 0;
