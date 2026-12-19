@@ -196,7 +196,7 @@ for name, key in (('shotK', 123), ('shotP', 44)):
     jp = sorted(f for f in os.listdir(shots) if f.lower().endswith('.jpg')) if os.path.isdir(shots) else []
     lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
     pl = next((l for l in log.splitlines() if l.startswith('petal=')), 'no petal line')
-    res = None
+    shres = None
     try:
         from PIL import Image
         scr = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
@@ -210,10 +210,10 @@ for name, key in (('shotK', 123), ('shotP', 44)):
         hud = (152, 42, 208, 98)
         # outside the HUD: the whole bottom part of the screen (cells 6..29)
         rest = (0, 128, pic.size[0], pic.size[1])
-        res = (mean(scr, hud), mean(pic, hud), mean(scr, rest), mean(pic, rest), mean(pic, (130, 2, 148, 30)))
+        shres = (mean(scr, hud), mean(pic, hud), mean(scr, rest), mean(pic, rest), mean(pic, (130, 2, 148, 30)))
     except Exception as e: print('no shot', name, e)
-    shotr[name] = (jp, pl, res)
-    print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in res] if res else None)
+    shotr[name] = (jp, pl, shres)
+    print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
 
 sky = {}
 for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('skynodepth', 4, None)):
@@ -335,10 +335,10 @@ for name in ('petal1', 'petal3'):
     if not any(f.lower().endswith('.jpg') for f in jp): bad.append(f'{name}: PrintScreen saved no jpg ({jp})')
     if not clip: bad.append(f'{name}: picture not copied to the clipboard ({pl})')
 for name in ('shotK', 'shotP'):
-    jp, pl, res = shotr.get(name, ([], '', None))
+    jp, pl, shres = shotr.get(name, ([], '', None))
     if not jp: bad.append(f'{name}: no picture saved'); continue
-    if res is None: bad.append(f'{name}: picture unreadable'); continue
-    sh, ph, sr, pr, pc = res
+    if shres is None: bad.append(f'{name}: picture unreadable'); continue
+    sh, ph, sr, pr, pc = shres
     if 'nohud=1' not in pl: bad.append(f'{name}: not taken before the HUD ({pl})')
     if max(abs(a - b) for a, b in zip(sr, pr)) > 10: bad.append(f'{name}: colours differ from the screen {[round(v) for v in sr]} vs {[round(v) for v in pr]}')
     if max(abs(a - b) for a, b in zip(ph, pc)) > 14: bad.append(f'{name}: HUD still in the picture (HUD area {[round(v) for v in ph]}, scene {[round(v) for v in pc]})')
