@@ -177,6 +177,33 @@ for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own s
     print('PETAL', name, 'fx', fx, 'shots', jp, 'clipboard', clip, pl, 'errors', errs[:3])
     if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l or 'creenshot' in l or 'arning' in l)[:4000])
 
+# 4.21.20 whole sky: only far pixels change, ground and HUD stay, the sky turns with the camera
+sky = {}
+for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('skynodepth', 4, None)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nFullSky=%d\r\n' % st)
+    env = dict(os.environ, ZAN_POST='1')
+    if yaw is not None: env['ZAN_SKYTEST'] = str(yaw)
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    rl = os.path.join(dd, 'ReShade.log'); rlog = open(rl, encoding='utf-8', errors='replace').read() if os.path.exists(rl) else ''
+    errs = [l for l in rlog.splitlines() if 'ZanSky' in l and ('rror' in l or 'ailed' in l)]
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB'); sky[name] = im
+        b = io.BytesIO(); im.resize((768, 640)).save(b, 'JPEG', quality=80); s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e, out[-200:])
+    print('SKY', name, next((l for l in log.splitlines() if l.startswith('fullsky=')), 'no line'), next((l for l in log.splitlines() if l.startswith('late=')), ''), 'errors', errs[:3])
+    if errs: print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Sky' in l or 'rror' in l)[:3000])
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
@@ -238,6 +265,22 @@ if len(twin.get('twindark', [])) == N and len(twin.get('twin', [])) == N and max
 for name, (rc, done, late) in churn.items():
     if rc != 0 or not done: bad.append(f'{name}: the game went down (exit {rc}, {late})')
     elif ' err=0 ' not in late + ' ': bad.append(f'{name}: the add-on swallowed an error ({late})')
+def part(a, b, box):
+    if a is None or b is None: return -1
+    from PIL import ImageChops
+    d = ImageChops.difference(a.crop(box), b.crop(box)).convert('L'); v = list(d.getdata())
+    return sum(v) / len(v)
+SKYB, GROUND, HUDB = (300, 10, 760, 240), (0, 262, 768, 510), (156, 46, 204, 94)
+s0 = sky.get('sky0')
+for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
+    a, g, h = (part(sky.get(name), s0, b) for b in (SKYB, GROUND, HUDB))
+    print(f'SKY {name}: sky {a:.1f} ground {g:.2f} hud {h:.2f}')
+    if a < 15: bad.append(f'{name}: sky not replaced ({a:.1f})')
+    if not 0 <= g < .6: bad.append(f'{name}: ground touched ({g:.2f})')
+    if not 0 <= h < 2: bad.append(f'{name}: HUD covered ({h:.2f})')
+t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
+print(f'SKY turn: {t:.1f}')
+if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
 def pxdiff(a, b):
     if a is None or b is None or a.size != b.size: return -1
     from PIL import ImageChops

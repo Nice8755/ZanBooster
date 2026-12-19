@@ -37,6 +37,7 @@
 #include "zan_pave.hpp"
 #include "zan_roads.hpp"
 #include "zan_petals.hpp"
+#include "zan_fullsky.hpp"
 #include <wincodec.h>
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
@@ -1510,8 +1511,10 @@ void collect_save()
 }
 bool g_autoMark = true; // ini AutoMark
 int g_autoRoadN = 0, g_autoNoN = 0; // จดเองไปแล้วในรอบนี้
+void sky_bind(command_list *cmd, uint32_t count, const resource_view *rtvs);
 void on_bind_rts(command_list *cmd, uint32_t count, const resource_view *rtvs, resource_view)
 {
+	sky_bind(cmd, count, rtvs);
 	uint32_t n = 0;
 	for (uint32_t i = 0; i < count; ++i) if (rtvs != nullptr && rtvs[i].handle != 0) ++n;
 	t_rtCmd = cmd; t_rtN = n;
@@ -1872,6 +1875,7 @@ uint32_t g_shotKey = 0; // [ZAN] ShotKey · 0 = ปุ่มถ่ายรู�
 bool g_shotBind = false; // กำลังรอให้กดปุ่มใหม่
 bool g_overlayOpen = false;
 
+void sky_diag(FILE *f);
 void diag_tick()
 {
 	static uint64_t last = 0;
@@ -1883,9 +1887,10 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.19 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.20 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
+	sky_diag(f);
 	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load()); // 4.21.15
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -1945,8 +1950,9 @@ void pk_restore(command_list *cmd)
 	}
 	if (g_pkRec.empty()) { g_pkRestore = false; if (g_pkOn.load() == 0) g_pkRecOn = false; }
 }
-bool on_draw(command_list *cmd, uint32_t, uint32_t, uint32_t, uint32_t) { if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
-bool on_draw_indexed(command_list *cmd, uint32_t, uint32_t, uint32_t, int32_t, uint32_t) { if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
+void sky_draw(command_list *cmd, uint32_t n);
+bool on_draw(command_list *cmd, uint32_t vn, uint32_t, uint32_t, uint32_t) { sky_draw(cmd, vn); if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
+bool on_draw_indexed(command_list *cmd, uint32_t in, uint32_t, uint32_t, int32_t, uint32_t) { sky_draw(cmd, in); if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
 void pk_fail(const char *m)
 {
 	pk_flash({});
@@ -3237,12 +3243,11 @@ bool pick_panel()
 // ===== 4.21.15 ของร่วงบนจอ / Upscale / ถ่ายรูปติดรีเชด =====
 
 // เขียน ZanPetals.fx ไว้ข้าง ZanGrade (plugins\reshade-shaders\Shaders\Zan) ตอนตัวเสริมโหลด ก่อน ReShade โหลดเอฟเฟกต์
-void petal_write(const std::wstring &plugins)
+void fx_write(const std::wstring &plugins, const wchar_t *name, const std::string &src)
 {
 	std::wstring d = plugins + L"reshade-shaders";
 	CreateDirectoryW(d.c_str(), nullptr); d += L"\\Shaders"; CreateDirectoryW(d.c_str(), nullptr); d += L"\\Zan"; CreateDirectoryW(d.c_str(), nullptr);
-	const std::wstring f = d + L"\\ZanPetals.fx";
-	const std::string src = zpetal::SRC;
+	const std::wstring f = d + L"\\" + name;
 	if (FILE *r = _wfopen(f.c_str(), L"rb")) {
 		std::string cur(src.size() + 1, '\0');
 		const size_t n = fread(&cur[0], 1, cur.size(), r);
@@ -3251,6 +3256,164 @@ void petal_write(const std::wstring &plugins)
 	}
 	if (FILE *w = _wfopen(f.c_str(), L"wb")) { fwrite(src.data(), 1, src.size(), w); fclose(w); }
 }
+
+void petal_write(const std::wstring &plugins) { fx_write(plugins, L"ZanPetals.fx", zpetal::SRC); fx_write(plugins, L"ZanSky.fx", zfsky::SRC); }
+
+// ===== 4.21.20 เปลี่ยนทั้งท้องฟ้า (zan_fullsky.hpp) =====
+std::atomic<int> g_fsky{ 0 }; // [ZAN] FullSky · 0 ของเกม
+float g_fskyAmt = 1.f;        // [ZAN] FullSkyAmt
+int g_fskyFound = -1;
+std::atomic<uint64_t> g_bbRes{ 0 };          // back buffer ที่ ReShade วาดลง (รู้จากเฟรมก่อน)
+std::atomic<uint32_t> g_bbDraw{ 0 }, g_bbVerts[6] = {}; // ลำดับการวาดลง back buffer ในเฟรมนี้
+std::atomic<bool> g_preOk{ false };          // คัดลอกภาพก่อน HUD แล้วในเฟรมนี้
+resource g_skyTex[2] = {}; resource_view g_skyView[2] = {}; // 0 ก่อน HUD · 1 จบเฟรม
+uint32_t g_skyW = 0, g_skyH = 0; format g_skyF = format::unknown; device *g_skyDev = nullptr;
+thread_local command_list *t_bbCmd = nullptr;
+// ทิศกล้อง: ชุดค่า 4 เมทริกซ์ (256 ไบต์) ที่เกมส่งให้การ์ดจอทุกการวาด · อ่านอย่างเดียว ตอนวาดฉาก (G-buffer) เฟรมละครั้งเดียวพอ
+struct cam_t { float r[4], u[4], f[4]; };
+std::mutex g_camMtx; cam_t g_cam = {}; // ล็อกสั้น
+std::atomic<bool> g_camGot{ false };
+std::atomic<int> g_camTry{ 0 };
+int g_camAge = 1000; uint32_t g_camN = 0;
+thread_local struct { uint64_t res = 0; const void *p = nullptr; } t_cmap;
+
+bool cam_parse(const float *s, float aspect, cam_t &o)
+{
+	float m[64];
+	const float *v = s + 48;
+	bool tr = false;
+	if (!(v[3] == 0.f && v[7] == 0.f && v[11] == 0.f && std::fabs(v[15] - 1.f) < 1e-4f)) {
+		if (!(v[12] == 0.f && v[13] == 0.f && v[14] == 0.f && std::fabs(v[15] - 1.f) < 1e-4f)) return false;
+		tr = true;
+	}
+	for (int k = 0; k < 4; ++k) for (int i = 0; i < 4; ++i) for (int j = 0; j < 4; ++j) m[k * 16 + i * 4 + j] = tr ? s[k * 16 + j * 4 + i] : s[k * 16 + i * 4 + j];
+	const float *wv = m + 16, *wvp = m + 32, *vi = m + 48;
+	auto dot3 = [](const float *a, const float *b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+	for (int i = 0; i < 3; ++i) { const float l = dot3(vi + i * 4, vi + i * 4); if (!(std::fabs(l - 1.f) < .01f)) return false; }
+	if (!(std::fabs(dot3(vi, vi + 4)) < .01f && std::fabs(dot3(vi, vi + 8)) < .01f && std::fabs(dot3(vi + 4, vi + 8)) < .01f)) return false;
+	if (std::fabs(vi[0] - 1.f) < 1e-4f && std::fabs(vi[5] - 1.f) < 1e-4f) return false; // ไม่ได้หมุน = ของ 2D
+	auto ratio = [&](int cp, int cv, float &k) { // คอลัมน์ของ WVP = k * คอลัมน์ของ WV
+		const float a[3] = { wvp[cp], wvp[4 + cp], wvp[8 + cp] }, b[3] = { wv[cv], wv[4 + cv], wv[8 + cv] };
+		const float bb = dot3(b, b), aa = dot3(a, a); if (!(bb > 1e-8f) || !(aa > 1e-8f)) return false;
+		k = dot3(a, b) / bb;
+		return std::fabs(k) > 1e-4f && std::fabs(aa - k * k * bb) < .02f * aa; // ไปทางเดียวกันจริง
+	};
+	float kx, ky, kw;
+	if (!ratio(0, 0, kx) || !ratio(1, 1, ky) || !ratio(3, 2, kw)) return false;
+	if (std::fabs(std::fabs(kw) - 1.f) > .02f || std::fabs(kx) < .2f || std::fabs(kx) > 12.f) return false;
+	if (std::fabs(std::fabs(ky / kx) / aspect - 1.f) > .03f) return false; // สัดส่วนไม่เท่าจอ = เงา / กระจก
+	for (int i = 0; i < 3; ++i) { o.r[i] = vi[i]; o.u[i] = vi[4 + i]; o.f[i] = kw < 0 ? -vi[8 + i] : vi[8 + i]; }
+	o.r[3] = 1.f / kx; o.u[3] = 1.f / ky; o.f[3] = 1.f;
+	return true;
+}
+inline bool cam_want() { return g_fsky.load(std::memory_order_relaxed) > 0 && t_rtN >= 2 && !t_self && !g_camGot.load(std::memory_order_relaxed) && g_camTry.load(std::memory_order_relaxed) < 600 && g_skyH != 0; }
+void cam_take(const void *p)
+{
+	float s[64]; memcpy(s, p, sizeof(s));
+	cam_t c;
+	if (!cam_parse(s, float(g_skyW) / float(g_skyH), c)) return;
+	std::lock_guard<std::mutex> l(g_camMtx);
+	g_cam = c; g_camGot = true; ++g_camN;
+}
+void on_map_buffer(device *dev, resource res, uint64_t off, uint64_t, map_access, void **data)
+{
+	t_cmap.p = nullptr;
+	if (!cam_want() || data == nullptr || *data == nullptr || off != 0) return;
+	const resource_desc d = dev->get_resource_desc(res);
+	if (d.type != resource_type::buffer || d.buffer.size != 256) return;
+	++g_camTry; t_cmap.res = res.handle; t_cmap.p = *data;
+}
+void on_unmap_buffer(device *, resource res)
+{
+	if (t_cmap.p == nullptr) return;
+	const void *p = t_cmap.p; t_cmap.p = nullptr;
+	if (t_cmap.res == res.handle) cam_take(p);
+}
+bool on_update_buffer(device *dev, const void *data, resource res, uint64_t off, uint64_t)
+{
+	if (!cam_want() || data == nullptr || off != 0) return false;
+	const resource_desc d = dev->get_resource_desc(res);
+	if (d.type == resource_type::buffer && d.buffer.size == 256) { ++g_camTry; cam_take(data); }
+	return false;
+}
+void sky_bind(command_list *cmd, uint32_t count, const resource_view *rtvs)
+{
+	if (g_fsky.load(std::memory_order_relaxed) == 0 || t_self) return;
+	const uint64_t bb = g_bbRes.load(std::memory_order_relaxed);
+	t_bbCmd = bb != 0 && count == 1 && rtvs != nullptr && rtvs[0].handle != 0 && cmd->get_device()->get_resource_from_view(rtvs[0]).handle == bb ? cmd : nullptr;
+}
+// เกมวาดภาพฉากลงจอก่อน (ครั้งแรก) แล้วค่อยวาด HUD → คัดลอกไว้ก่อนการวาดครั้งที่สอง
+void sky_draw(command_list *cmd, uint32_t n)
+{
+	if (t_bbCmd != cmd || t_self || g_fsky.load(std::memory_order_relaxed) == 0) return;
+	const uint32_t i = g_bbDraw.fetch_add(1, std::memory_order_relaxed);
+	if (i < 6) g_bbVerts[i] = n;
+	if (i != 1 || g_skyTex[0].handle == 0) return;
+	self_scope self;
+	cmd->copy_resource(resource{ g_bbRes.load() }, g_skyTex[0]);
+	g_preOk = true;
+}
+void sky_free()
+{
+	if (g_skyDev != nullptr) { self_scope self; for (int i = 0; i < 2; ++i) { if (g_skyView[i].handle) g_skyDev->destroy_resource_view(g_skyView[i]); if (g_skyTex[i].handle) g_skyDev->destroy_resource(g_skyTex[i]); } }
+	for (int i = 0; i < 2; ++i) { g_skyView[i] = { 0 }; g_skyTex[i] = { 0 }; }
+	g_skyDev = nullptr; g_skyW = g_skyH = 0; g_bbRes = 0;
+}
+// ก่อน ReShade วาดเอฟเฟกต์ทุกเฟรม: เตรียมภาพ + ส่งทิศกล้องให้ ZanSky.fx
+void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, resource_view)
+{
+	const int st = g_fsky.load();
+	if (st == 0) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }); sky_free(); } return; }
+	device *const dev = rt->get_device();
+	const resource bb = dev->get_resource_from_view(rtv);
+	if (bb.handle == 0) return;
+	const resource_desc d = dev->get_resource_desc(bb);
+	if (d.type != resource_type::texture_2d) return;
+	if (g_skyDev != dev || g_skyW != d.texture.width || g_skyH != d.texture.height || g_skyF != d.texture.format) {
+		if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }); }
+		sky_free();
+		g_skyDev = dev; g_skyW = d.texture.width; g_skyH = d.texture.height; g_skyF = d.texture.format;
+		self_scope self;
+		for (int i = 0; i < 2 && d.texture.samples <= 1; ++i)
+			if (!dev->create_resource(resource_desc(g_skyW, g_skyH, 1, 1, format_to_typeless(g_skyF), 1, memory_heap::gpu_only, resource_usage::shader_resource | resource_usage::copy_dest), nullptr, resource_usage::shader_resource, &g_skyTex[i]) ||
+			    !dev->create_resource_view(g_skyTex[i], resource_usage::shader_resource, resource_view_desc(format_to_default_typed(g_skyF, 0)), &g_skyView[i])) g_skyView[i] = { 0 };
+		if (g_skyView[0].handle != 0 && g_skyView[1].handle != 0) { rt->update_texture_bindings("ZANSKYPRE", g_skyView[0]); rt->update_texture_bindings("ZANSKYFIN", g_skyView[1]); }
+	}
+	g_bbRes = bb.handle;
+	const bool pre = g_preOk.exchange(false) && g_skyView[0].handle != 0 && g_skyView[1].handle != 0;
+	if (pre) { self_scope self; cmd->copy_resource(bb, g_skyTex[1]); }
+	g_bbDraw = 0;
+	if (g_camGot.exchange(false)) g_camAge = 0; else if (g_camAge < 1000) ++g_camAge;
+	g_camTry = 0;
+	cam_t c; { std::lock_guard<std::mutex> l(g_camMtx); c = g_cam; }
+	if (g_camAge > 120) c.f[3] = 0.f;
+	auto set = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zfsky::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
+	set("ZsRight", c.r); set("ZsUp", c.u); set("ZsFwd", c.f);
+	const float o[4] = { float(st), g_fskyAmt, pre ? 1.f : 0.f, 0.f };
+	set("ZsOpt", o);
+}
+void sky_apply(effect_runtime *rt)
+{
+	if (rt == nullptr) return;
+	const effect_technique t = rt->find_technique(zfsky::FILE_NAME, zfsky::TECH);
+	g_fskyFound = t.handle != 0 ? 1 : 0;
+	if (t.handle == 0) return;
+	const bool want = g_fsky.load() > 0;
+	if (rt->get_technique_state(t) != want) rt->set_technique_state(t, want);
+	if (!want) return;
+	std::vector<effect_technique> all; // ฟ้าต้องวาดก่อนอย่างอื่น (สีภาพ/ของร่วงจะได้อยู่บนฟ้า)
+	rt->enumerate_techniques(nullptr, [&all](effect_runtime *, effect_technique x) { all.push_back(x); });
+	if (all.empty() || all[0].handle == t.handle) return;
+	all.erase(std::remove_if(all.begin(), all.end(), [t](const effect_technique &x) { return x.handle == t.handle; }), all.end());
+	all.insert(all.begin(), t);
+	rt->reorder_techniques(all.size(), all.data());
+}
+void sky_diag(FILE *f)
+{
+	float r[3]; { std::lock_guard<std::mutex> l(g_camMtx); for (int i = 0; i < 3; ++i) r[i] = g_cam.f[i]; }
+	fprintf(f, "fullsky=%d found=%d cam=%u age=%d fwd=%.2f,%.2f,%.2f pre=%d bbdraw=%u,%u,%u,%u,%u,%u\n", g_fsky.load(), g_fskyFound, g_camN, g_camAge, r[0], r[1], r[2], int(g_skyTex[0].handle != 0), g_bbVerts[0].load(), g_bbVerts[1].load(), g_bbVerts[2].load(), g_bbVerts[3].load(), g_bbVerts[4].load(), g_bbVerts[5].load());
+}
+void on_destroy_runtime(effect_runtime *rt) { sky_free(); if (g_rt == rt) g_rt = nullptr; }
 
 // เปิดเฉพาะแบบที่เลือก ปิดที่เหลือ (ReShade โหลดเอฟเฟกต์ใหม่ / เปลี่ยนในเมนู)
 void petal_apply(effect_runtime *rt)
@@ -3266,14 +3429,14 @@ void petal_apply(effect_runtime *rt)
 	}
 	g_petalFound = found > 0 ? 1 : 0;
 }
-void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; petal_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
+void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; g_fskyFound = -1; petal_apply(rt); sky_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
 void shot_save(std::vector<uint8_t> rgba, UINT w, UINT h);
 // ReShade บางรุ่นส่งเหตุการณ์โหลดเสร็จก่อนสร้าง technique → ลองหาซ้ำทุก ~1 วิ จนกว่าจะเจอ
 void on_reshade_present(effect_runtime *rt)
 {
 	static uint32_t n = 0;
 	g_rt = rt;
-	if (g_petalFound != 1 && ++n % 60 == 0) petal_apply(rt);
+	if ((g_petalFound != 1 || g_fskyFound != 1) && ++n % 60 == 0) { petal_apply(rt); sky_apply(rt); }
 	// ปุ่มถ่ายรูปที่ลูกค้าตั้งเอง (หลังวาดเอฟเฟกต์ครบแล้ว) · เปิดเมนูอยู่ / กำลังตั้งปุ่ม = ไม่ถ่าย
 	if (g_shotKey != 0 && !g_shotBind && !g_overlayOpen && rt->is_key_pressed(g_shotKey) && !g_shotBusy.exchange(true)) {
 		uint32_t w = 0, h = 0; rt->get_screenshot_width_and_height(&w, &h);
@@ -3404,6 +3567,8 @@ void extra_load()
 {
 	char v[32] = {}; size_t n = sizeof(v);
 	if (reshade::get_config_value(nullptr, "ZAN", "Petal", v, &n)) g_petal = std::max(0, std::min(atoi(v), 3));
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSky", v, &n)) g_fsky = std::max(0, std::min(atoi(v), zfsky::N - 1));
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSkyAmt", v, &n) && v[0]) g_fskyAmt = std::max(.2f, std::min(float(atof(v)), 1.f));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
@@ -3592,6 +3757,28 @@ bool draw_world()
 		}
 		// ----- ท้องฟ้า น้ำ ไฟถนน (4.21.15) -----
 		if (tab == 7) {
+			// 4.21.20 เปลี่ยนทั้งท้องฟ้า
+			card_begin("เปลี่ยนทั้งท้องฟ้า", IM_COL32(120, 190, 255, 255), g_fsky > 0 ? zfsky::NAMES[g_fsky] : "ของเกม", g_fsky > 0 ? CYAN : GREY);
+			for (int i = 0; i < zfsky::N; ++i) {
+				if (i % 2 != 0) ImGui::SameLine(0, 6);
+				ImGui::PushID(760 + i);
+				if (tile(zfsky::NAMES[i], g_fsky == i, 150, CYAN, 32) && g_fsky != i) {
+					g_fsky = i;
+					char v[4]; snprintf(v, sizeof(v), "%d", i); reshade::set_config_value(nullptr, "ZAN", "FullSky", v);
+					sky_apply(g_rt);
+				}
+				ImGui::PopID();
+			}
+			if (g_fsky > 0) {
+				const float was = g_fskyAmt;
+				pct_row("ความเข้ม", "##fsky", g_fskyAmt, .2f, 1, "", "ลดลง = เห็นฟ้าเดิมของเกมปนอยู่");
+				if (g_fskyAmt != was) { char v[16]; snprintf(v, sizeof(v), "%.2f", g_fskyAmt); reshade::set_config_value(nullptr, "ZAN", "FullSkyAmt", v); }
+			}
+			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+			ImGui::TextDisabled("ไม่ต้องจดรูป · แสงบนถนนและตึกยังเป็นของเกม แบบกลางคืนสวยสุดตอนในเกมมืด");
+			if (g_fsky > 0 && g_fskyFound == 0) ImGui::TextColored(v4(AMBER), "ยังไม่เจอเอฟเฟกต์ ZanSky · ออกเกมแล้วเข้าใหม่");
+			ImGui::PopTextWrapPos();
+			card_end();
 			tab_hint("เปลี่ยนรูปของเกมโดยตรง ไม่ซ้อนจอ · ต้องจดรูปก่อน (เมนูซ้าย จดรูป → เปิดกรอบจดรูป ลากคลุมเมฆ ดาว น้ำ หรือโคมไฟ) · ทีมงานจดแล้วทุกคนได้เอง");
 			ch |= kind_card("เมฆ", 10, IM_COL32(235, 240, 250, 255), true);
 			ch |= kind_card("ดาวกลางคืน / ออโรร่า", 11, IM_COL32(150, 120, 255, 255), false);
@@ -4186,6 +4373,11 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::destroy_device>(safe_cb<on_destroy_device>::call);
 		extra_load();
 		petal_write(g_file.substr(0, g_file.size() - 11)); // 4.21.15 ของร่วงบนจอ
+		reshade::register_event<reshade::addon_event::map_buffer_region>(safe_cb<on_map_buffer>::call); // 4.21.20 ทิศกล้อง
+		reshade::register_event<reshade::addon_event::unmap_buffer_region>(safe_cb<on_unmap_buffer>::call);
+		reshade::register_event<reshade::addon_event::update_buffer_region>(safe_cb<on_update_buffer>::call);
+		reshade::register_event<reshade::addon_event::reshade_begin_effects>(safe_cb<on_begin_effects>::call);
+		reshade::register_event<reshade::addon_event::destroy_effect_runtime>(safe_cb<on_destroy_runtime>::call);
 		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(safe_cb<on_reloaded_effects>::call);
 		reshade::register_event<reshade::addon_event::reshade_screenshot>(safe_cb<on_screenshot>::call);
 		reshade::register_event<reshade::addon_event::reshade_present>(safe_cb<on_reshade_present>::call);
