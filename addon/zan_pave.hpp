@@ -109,8 +109,15 @@ inline void blur(uint32_t W, uint32_t H, const std::vector<float> &a, int r, std
 {
 	o = a; if (r <= 0) return;
 	const int w = int(W), h = int(H); const float k = 1.f / (2 * r + 1); std::vector<float> t(a.size());
-	for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { float s = 0; for (int d = -r; d <= r; ++d) s += a[size_t(y) * w + wrap(x + d, w)]; t[size_t(y) * w + x] = s * k; }
-	for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { float s = 0; for (int d = -r; d <= r; ++d) s += t[size_t(wrap(y + d, h)) * w + x]; o[size_t(y) * w + x] = s * k; }
+	for (int y = 0; y < h; ++y) { // ผลรวมเลื่อน: เร็วเท่ากันทุกขนาดกรอบ
+		const float *p = &a[size_t(y) * w]; double s = 0; for (int d = -r; d <= r; ++d) s += p[wrap(d, w)];
+		for (int x = 0; x < w; ++x) { t[size_t(y) * w + x] = float(s) * k; s += p[wrap(x + r + 1, w)] - p[wrap(x - r, w)]; }
+	}
+	std::vector<double> c(w, 0.); for (int d = -r; d <= r; ++d) { const float *p = &t[size_t(wrap(d, h)) * w]; for (int x = 0; x < w; ++x) c[x] += p[x]; }
+	for (int y = 0; y < h; ++y) {
+		const float *in = &t[size_t(wrap(y + r + 1, h)) * w], *ot = &t[size_t(wrap(y - r, h)) * w];
+		for (int x = 0; x < w; ++x) { o[size_t(y) * w + x] = float(c[x]) * k; c[x] += in[x] - ot[x]; }
+	}
 }
 // จุดไหนเป็นสีตีเส้นในรูปถนน (0-1) · คืนความสว่างพื้น (ส่วนมืด 30%)
 inline float paint_mask(uint32_t W, uint32_t H, const std::vector<float> &px, std::vector<float> &paint)
@@ -128,11 +135,18 @@ inline float paint_mask(uint32_t W, uint32_t H, const std::vector<float> &px, st
 		}
 	return lv;
 }
+// รอยแตก/รูเล็ก ๆ ในเส้นเต็ม (มุมและช่องว่างระหว่างเส้นคู่ไม่เปลี่ยน)
+inline void fill_holes(uint32_t W, uint32_t H, std::vector<float> &m)
+{
+	std::vector<float> b; blur(W, H, m, int(std::min(W, H)) / 85 + 1, b);
+	for (size_t i = 0; i < m.size(); ++i) m[i] = std::max(m[i], zroad::sstep(.60f, .74f, b[i]));
+}
 // 4.21.26 เศษขาว/จุดเล็ก ๆ หายไป รอยสึกในเส้นเต็ม ขอบคม
 inline void tidy(uint32_t W, uint32_t H, std::vector<float> &m)
 {
 	std::vector<float> b; blur(W, H, m, int(std::min(W, H)) >= 1024 ? 4 : int(std::min(W, H)) / 200 + 1, b);
 	for (size_t i = 0; i < m.size(); ++i) m[i] = zroad::sstep(.42f, .58f, b[i]);
+	fill_holes(W, H, m);
 }
 
 // ปูพื้นทั้งรูป · ถนน (paint): สีตีเส้นที่อยู่ในรูปถนนเองยังอยู่ รอยแตก/รอยปะ/คราบหายหมด

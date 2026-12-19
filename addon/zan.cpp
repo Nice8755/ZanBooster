@@ -904,6 +904,17 @@ void clean_subs(const src_set &s, const style_req &q, tkind t, uint64_t hash, st
 	for (uint32_t a = 0; a < s.layers; ++a) {
 		const size_t base = size_t(a) * s.levels;
 		if (s.p[base] == nullptr) continue;
+		if (bc3 && q.surf != zclean::SURF_LINE) { // ทางลัด (ทำตอนเกมโหลดรูป ต้องเร็ว): โปร่งใสทั้งแผ่น สีพื้นถนน
+			if (q.surf == zclean::SURF_SPECK) {
+				uint32_t m = 0; while (m + 1 < s.levels && std::max(W >> m, H >> m) > 128) ++m;
+				if (s.p[base + m] == nullptr) continue;
+				zclean::alpha_get(s.p[base + m], s.rp[base + m], std::max(1u, W >> m), std::max(1u, H >> m), bc2, al);
+				if (zclean::alpha_mean(al) > .6f) continue;
+			}
+			const uint16_t c = pack565(clamp01(rb[0]), clamp01(rb[1]), clamp01(rb[2])); uint8_t blk[16] = {}; blk[8] = blk[10] = uint8_t(c); blk[9] = blk[11] = uint8_t(c >> 8);
+			for (uint32_t m = 0; m < s.levels; ++m) { std::vector<uint8_t> &o = out[base + m]; const size_t bw = (std::max(1u, W >> m) + 3) / 4, rp = s.rp[base + m]; for (size_t r = 0; r + bw * 16 <= o.size(); r += rp) for (size_t x = 0; x < bw; ++x) memcpy(o.data() + r + x * 16, blk, 16); }
+			continue;
+		}
 		zroad::decode(s.p[base], s.rp[base], W, H, zf, px);
 		bool hasA = bc3 || raw;
 		if (bc3) zclean::alpha_get(s.p[base], s.rp[base], W, H, bc2, al);

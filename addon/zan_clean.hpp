@@ -127,15 +127,25 @@ inline bool lines(uint32_t W, uint32_t H, std::vector<float> &px, std::vector<fl
 		else zpave::lay(8, W, H, px, road, amt, seed, line);
 		return false;
 	}
-	std::vector<float> a(n), L(n), b; std::vector<float> so;
-	for (size_t i = 0; i < n; ++i) { a[i] = (*al)[i * 4]; L[i] = std::max({ px[i * 4], px[i * 4 + 1], px[i * 4 + 2] }); if (i % 7 == 0 && a[i] > .5f) so.push_back(L[i]); }
-	std::vector<float> sa; for (size_t i = 0; i < n; i += 7) if (a[i] > .04f) sa.push_back(a[i]);
+	std::vector<float> a(n), L(n), Lb, b, sa;
+	for (size_t i = 0; i < n; ++i) { a[i] = (*al)[i * 4]; L[i] = std::max({ px[i * 4], px[i * 4 + 1], px[i * 4 + 2] }); if (i % 7 == 0 && a[i] > .04f) sa.push_back(a[i]); }
 	if (sa.size() < 8) return false;
 	std::sort(sa.begin(), sa.end()); const float top = std::max(.2f, sa[sa.size() * 9 / 10]);
-	float hi = 1; if (so.size() > 8) { std::sort(so.begin(), so.end()); hi = std::max(.10f, so[so.size() * 8 / 10]); }
-	for (size_t i = 0; i < n; ++i) a[i] = std::min(1.f, a[i] / top) * (hi > .25f ? zroad::sstep(.30f * hi, .55f * hi, L[i]) : 1.f); // เศษพื้นมืดรอบเส้นที่ติดมาในแผ่นเดียวกัน = โปร่งใส
+	for (float &v : a) v = std::min(1.f, v / top);
+	// เศษพื้นมืดรอบเส้นที่ติดมาในแผ่นเดียวกัน = โปร่งใส · แบ่งสว่าง/มืดแบบ Otsu จากรูปที่เบลอแล้ว (รอยสึกในเส้นไม่นับเป็นพื้น)
+	zpave::blur(W, H, L, int(std::min(W, H)) / 160 + 1, Lb);
+	double hist[64] = {}, tot = 0, all = 0; for (size_t i = 0; i < n; ++i) if (a[i] > .3f) { const int q = std::min(63, std::max(0, int(Lb[i] * 63))); hist[q] += 1; tot += 1; all += q; }
+	double w0 = 0, s0 = 0, best = -1, m0 = 0, m1 = 0, sh = 0; int th = 0;
+	for (int q = 0; q < 63 && tot > 0; ++q) {
+		w0 += hist[q]; s0 += hist[q] * q; if (w0 <= 0 || w0 >= tot) continue;
+		const double u0 = s0 / w0, u1 = (all - s0) / (tot - w0), v = w0 * (tot - w0) * (u1 - u0) * (u1 - u0);
+		if (v > best) { best = v; th = q; m0 = u0; m1 = u1; sh = w0 / tot; }
+	}
+	if (best > 0 && sh > .08 && m1 > m0 * 1.4 + 2) { const float c = (th + .5f) / 63.f, d = float(m1 - m0) / 63.f * .15f; for (size_t i = 0; i < n; ++i) a[i] *= zroad::sstep(c - d, c + d, Lb[i]); }
 	zpave::blur(W, H, a, std::min(W, H) >= 512 ? 2 : std::min(W, H) >= 128 ? 1 : 0, b);
-	for (size_t i = 0; i < n; ++i) { const float w = zroad::sstep(.34f, .52f, b[i]); (*al)[i * 4] += (w - (*al)[i * 4]) * amt; }
+	for (float &v : b) v = zroad::sstep(.34f, .52f, v);
+	zpave::fill_holes(W, H, b);
+	for (size_t i = 0; i < n; ++i) { const float w = b[i]; (*al)[i * 4] += (w - (*al)[i * 4]) * amt; }
 	fill();
 	return true;
 }
