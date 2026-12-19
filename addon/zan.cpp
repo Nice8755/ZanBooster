@@ -1530,7 +1530,7 @@ void on_bind_pipeline(command_list *cmd, pipeline_stage st, pipeline p)
 // ภาพจออ่านจาก back buffer ตอน present (ก่อน ReShade วาดเอฟเฟกต์และเมนู) · เฉพาะ D3D11 (FiveM)
 hshared g_pkMtx;                        // g_resHash g_pkView g_pkFlash
 std::unordered_map<uint64_t, uint64_t> g_resHash; // รูปของเกม -> รหัสรูป (ทุกรูปที่ keep)
-struct pk_view { uint64_t res; int slot; };       // slot = ชนิดมุมมอง (ใช้รูปชมพูชนิดเดียวกัน) · -1 = ไม่รองรับ
+struct pk_view { uint64_t res; int slot; resource_view_desc desc; };       // slot = ชนิดมุมมอง (ใช้รูปชมพูชนิดเดียวกัน) · -1 = ไม่รองรับ
 std::unordered_map<uint64_t, pk_view> g_pkView;   // มุมมองของเกม -> รูป
 std::unordered_set<uint64_t> g_pkFlash;           // รูปที่ตอนนี้เป็นชมพู
 std::atomic<int> g_pkOn{ 0 };
@@ -1651,12 +1651,46 @@ void pr_tick()
 struct fetch_t { uint64_t res = 0, hash = 0; resource stage = { 0 }; resource_desc d; int age = 0; };
 std::vector<fetch_t> g_fetch; std::unordered_set<uint64_t> g_noFetch; // g_noFetch = รูปที่แต่งไปแล้วตอนโหลด / คัดลอกไม่ได้
 int g_fetchN = 0;
+std::mutex g_fwMtx; // ล็อกสั้น: สามรายการนี้ ห้ามสั่งการ์ดจอตอนถือ
+std::unordered_map<uint64_t, uint64_t> g_fwant; std::vector<fetch_t> g_fwNew; std::vector<uint64_t> g_fwBad;
+std::atomic<int> g_fwN{ 0 }, g_fwLeft{ 0 };
+std::atomic<uint64_t> g_fwBloom[16] = {}; // มุมมองของรูปที่อยากได้ (กรองเร็ว ๆ ไม่ต้องรอล็อกทุกการผูก)
+inline uint32_t fw_bit(uint64_t v) { return uint32_t((v * 0x9E3779B97F4A7C15ull) >> 54); }
+// เกมกำลังผูกรูปนี้ = เกมถืออยู่ ยังไม่ถูกลบ → คัดลอกได้ปลอดภัย (เรียกตอนไม่ถือล็อก)
+void fetch_bind(command_list *cmd, uint32_t count, const resource_view *v)
+{
+	for (uint32_t i = 0; i < count; ++i) {
+		if (v[i].handle == 0) continue;
+		const uint32_t bit = fw_bit(v[i].handle);
+		if ((g_fwBloom[bit >> 6].load(std::memory_order_relaxed) >> (bit & 63) & 1) == 0) continue;
+		uint64_t res = 0;
+		{ std::shared_lock<hshared> lp(g_pkMtx); auto it = g_pkView.find(v[i].handle); if (it != g_pkView.end()) res = it->second.res; }
+		if (res == 0) continue;
+		fetch_t f;
+		{
+			std::lock_guard<std::mutex> l(g_fwMtx);
+			auto it = g_fwant.find(res);
+			if (it == g_fwant.end()) continue;
+			if (g_fwLeft.fetch_sub(1) <= 0) return;
+			f.res = res; f.hash = it->second; g_fwant.erase(it); g_fwN = int(g_fwant.size());
+		}
+		device *const dev = cmd->get_device();
+		self_scope self;
+		f.d = dev->get_resource_desc(resource{ res });
+		const bool ok = f.d.type == resource_type::texture_2d && f.d.texture.samples == 1 && tex_kind(f.d.texture.format) != tkind::none &&
+			dev->create_resource(resource_desc(f.d.texture.width, f.d.texture.height, tex_layers(f.d), tex_levels(f.d), f.d.texture.format, 1, memory_heap::gpu_to_cpu, resource_usage::copy_dest), nullptr, resource_usage::copy_dest, &f.stage);
+		if (ok) cmd->copy_resource(resource{ res }, f.stage);
+		std::lock_guard<std::mutex> l(g_fwMtx);
+		if (ok) g_fwNew.push_back(f); else g_fwBad.push_back(res);
+	}
+}
 void fetch_tick(device *dev, command_queue *queue) // เรียกตอนถือ g_mtx
 {
 	if (dev->get_api() != device_api::d3d11) return;
+	{ std::lock_guard<std::mutex> l(g_fwMtx); for (auto &f : g_fwNew) g_fetch.push_back(f); for (uint64_t r : g_fwBad) g_noFetch.insert(r); g_fwNew.clear(); g_fwBad.clear(); }
 	for (size_t i = 0, done = 0; i < g_fetch.size();) {
 		fetch_t &f = g_fetch[i];
-		if (++f.age < 5 || done >= 2) { ++i; continue; }
+		if (++f.age < 8 || done >= 2) { ++i; continue; }
 		++done;
 		const resource_desc &d = f.d; const uint32_t levels = tex_levels(d), layers = tex_layers(d);
 		auto o = std::make_shared<orig_tex>();
@@ -1671,13 +1705,14 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 			for (size_t r = 0; r < rows; ++r) memcpy(o->data[s].data() + r * rp, static_cast<const uint8_t *>(m.data) + r * m.row_pitch, rp);
 			dev->unmap_texture_region(f.stage, s);
 		}
+		if (ok) { bool any = false; for (uint8_t b : o->data[0]) if (b != 0) { any = true; break; } ok = any; } // คัดลอกยังไม่เกิดจริง = ว่าง ไม่เอา
 		{ self_scope self; dev->destroy_resource(f.stage); }
 		{
 			std::shared_lock<hshared> lp(g_pkMtx);
 			auto rh = g_resHash.find(f.res);
 			if (rh == g_resHash.end() || rh->second != f.hash || g_orig.count(f.res) || is_gone(f.res, false)) ok = false; // เกมลบรูปไปแล้ว
 			else if (!ok) g_noFetch.insert(f.res);
-			if (ok) for (auto &v : g_pkView) if (v.second.res == f.res && !is_gone(v.first, true)) { const resource_view gv = { v.first }; o->views.emplace_back(gv, dev->get_resource_view_desc(gv)); g_viewOwner[v.first] = f.res; }
+			if (ok) for (auto &v : g_pkView) if (v.second.res == f.res && !is_gone(v.first, true)) { const resource_view gv = { v.first }; o->views.emplace_back(gv, v.second.desc); g_viewOwner[v.first] = f.res; }
 		}
 		if (ok) {
 			auto a = g_auto.find(f.hash);
@@ -1692,27 +1727,24 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 		last = now; todo.clear();
 		std::shared_lock<hshared> lp(g_pkMtx);
 		for (auto &r : g_resHash) if (todo.size() < 128 && kind_of(r.second) > 0 && !g_orig.count(r.first) && !g_noFetch.count(r.first) && want_sig(r.second, nullptr) != 0) todo.emplace_back(r.first, r.second);
+		uint64_t bl[16] = {};
+		if (!todo.empty()) { std::unordered_set<uint64_t> ws; for (auto &t : todo) ws.insert(t.first); for (auto &v : g_pkView) if (ws.count(v.second.res)) { const uint32_t b = fw_bit(v.first); bl[b >> 6] |= 1ull << (b & 63); } }
+		for (int i = 0; i < 16; ++i) g_fwBloom[i] = bl[i];
 	}
-	for (int k = 0; k < 2 && !todo.empty() && g_fetch.size() < 12 && g_origBytes < g_origCap + g_origCap / 2; ++k) {
-		const auto t = todo.back(); todo.pop_back();
-		bool dup = g_orig.count(t.first) != 0; for (auto &f : g_fetch) dup |= f.res == t.first;
-		if (dup) continue;
-		std::shared_lock<hshared> lp(g_pkMtx); // ถืออยู่ = เกมยังลบรูปนี้ไม่ได้
-		auto rh = g_resHash.find(t.first);
-		if (rh == g_resHash.end() || rh->second != t.second || is_gone(t.first, false)) continue;
-		fetch_t f; f.res = t.first; f.hash = t.second; f.d = dev->get_resource_desc(resource{ t.first });
-		self_scope self;
-		if (f.d.type != resource_type::texture_2d || f.d.texture.samples != 1 || tex_kind(f.d.texture.format) == tkind::none ||
-		    !dev->create_resource(resource_desc(f.d.texture.width, f.d.texture.height, tex_layers(f.d), tex_levels(f.d), f.d.texture.format, 1, memory_heap::gpu_to_cpu, resource_usage::copy_dest), nullptr, resource_usage::copy_dest, &f.stage)) { g_noFetch.insert(t.first); continue; }
-		queue->get_immediate_command_list()->copy_resource(resource{ t.first }, f.stage);
-		g_fetch.push_back(f);
+	{ // 4.21.19 ห้ามแตะรูปของเกมจากตรงนี้: เกมอาจปล่อยไปแล้วแต่การ์ดจอยังไม่ลบ (แตะ = หน่วยความจำพัง เกมล้ม) → ฝากไว้ให้คัดลอกตอนเกมผูกรูปนั้น (ยังมีชีวิตแน่นอน)
+		std::lock_guard<std::mutex> l(g_fwMtx);
+		g_fwant.clear();
+		if (g_fetch.size() < 12 && g_origBytes < g_origCap + g_origCap / 2) for (auto &t : todo) if (!g_orig.count(t.first) && !g_noFetch.count(t.first)) g_fwant[t.first] = t.second;
+		for (auto &f : g_fetch) g_fwant.erase(f.res);
+		g_fwN = int(g_fwant.size()); g_fwLeft = 2;
 	}
+
 }
 
 // เกมผูกรูปเข้ากับการวาด → ถ้าเป็นรูปที่มีแบบใหม่ ผูกรูปของตัวเสริมแทน (เฉพาะตอนมีรูปที่สลับอยู่)
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
-	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0 && !g_pkRecOn.load(std::memory_order_relaxed) && !g_prOn.load(std::memory_order_relaxed)) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
+	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0 && !g_pkRecOn.load(std::memory_order_relaxed) && !g_prOn.load(std::memory_order_relaxed) && g_fwN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
 	g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
 	if (g_prOn.load(std::memory_order_relaxed) && (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0) { // 4.21.07
@@ -1720,6 +1752,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		std::shared_lock<hshared> l(g_prMtx);
 		for (uint32_t i = 0; i < u.count; ++i) if (v[i].handle != 0) pr_bind(cmd, u.binding + i, v[i].handle);
 	}
+	if (g_fwN.load(std::memory_order_relaxed) > 0 && g_fwLeft.load(std::memory_order_relaxed) > 0 && t_hold == 0) fetch_bind(cmd, u.count, v); // 4.21.19
 	thread_local std::vector<resource_view> tmp;
 	thread_local std::vector<uint64_t> learn; // ยางมะตอยที่ตัววาดนี้วาด
 	const uint64_t ps = t_psCmd == cmd ? t_ps : 0;
@@ -2425,7 +2458,7 @@ void on_init_resource_view(device *dev, resource res, resource_usage usage, cons
 	if (t_self || t_hold != 0 || usage != resource_usage::shader_resource || res.handle == 0 || view.handle == 0) return;
 	gone_drain();
 	if (g_collect) collect_view(res.handle, view.handle);
-	{ std::unique_lock<hshared> lp(g_pkMtx); g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc) }; } // 4.20.93 ทุกรูป (รูปที่เกมใส่ข้อมูลทีหลังได้รหัสตอน update_texture)
+	{ std::unique_lock<hshared> lp(g_pkMtx); g_pkView[view.handle] = pk_view{ res.handle, pk_slot(dev, res, desc), desc }; } // 4.20.93 ทุกรูป (รูปที่เกมใส่ข้อมูลทีหลังได้รหัสตอน update_texture)
 	{ std::unique_lock<hshared> l(g_prMtx); auto p = g_prRes.find(res.handle); if (p != g_prRes.end()) g_prView[view.handle] = p->second; else g_prView.erase(view.handle); } // 4.21.07
 	std::lock_guard<hmutex> lock(g_mtx);
 	auto it = g_orig.find(res.handle);
