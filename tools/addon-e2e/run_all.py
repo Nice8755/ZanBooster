@@ -123,17 +123,17 @@ for run, frames in (('first', '1200'), ('second', '60')):
 # 4.21.15 falling petals on screen (ReShade effect the add-on writes itself) + PrintScreen saves a picture and copies it
 import ctypes
 petal = {}
-for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):
+for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own screenshot key F12 (ShotKey=123), the others ReShade's PrintScreen
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
     shots = os.path.join(dd, 'shots')
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=' + str(pv) + '\r\nShotClip=1\r\n')
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=' + str(pv) + '\r\nShotClip=1\r\n' + ('ShotKey=123\r\n' if pv == 3 else ''))
     u = ctypes.windll.user32
     if u.OpenClipboard(None): u.EmptyClipboard(); u.CloseClipboard()
-    env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY='1')
+    env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY='123' if pv == 3 else '44')
     try:
         out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1500'], cwd=dd, env=env, capture_output=True, text=True, timeout=240).stdout
     except subprocess.TimeoutExpired:

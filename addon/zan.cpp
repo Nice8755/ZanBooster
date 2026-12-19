@@ -40,6 +40,10 @@
 #include <wincodec.h>
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "oleaut32.lib")
+#pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "uuid.lib")
+#include <shlobj.h>
 
 using namespace reshade::api;
 
@@ -1762,6 +1766,9 @@ std::string g_upCur, g_upReq; // [ZAN] UpCur (โปรแกรมเขีย�
 bool g_shotClip = true; // [ZAN] ShotClip · ถ่ายรูปแล้วคัดลอกไว้ด้วย
 std::atomic<int> g_shotState{ 0 }; // 0 ยังไม่ถ่าย · 1 กำลังคัดลอก · 2 คัดลอกแล้ว · 3 คัดลอกไม่ได้
 std::atomic<bool> g_shotBusy{ false };
+uint32_t g_shotKey = 0; // [ZAN] ShotKey · 0 = ปุ่มถ่ายรูปของ ReShade (PrintScreen) · อื่น = ปุ่มที่ลูกค้าตั้งเอง ตัวเสริมถ่ายเอง
+bool g_shotBind = false; // กำลังรอให้กดปุ่มใหม่
+bool g_overlayOpen = false;
 
 void diag_tick()
 {
@@ -3120,15 +3127,108 @@ void petal_apply(effect_runtime *rt)
 	g_petalFound = found > 0 ? 1 : 0;
 }
 void on_reloaded_effects(effect_runtime *rt) { g_rt = rt; g_petalFound = -1; petal_apply(rt); } // หลังโหลดใหม่ ตัวจับ technique เดิมใช้ไม่ได้แล้ว
+void shot_save(std::vector<uint8_t> rgba, UINT w, UINT h);
 // ReShade บางรุ่นส่งเหตุการณ์โหลดเสร็จก่อนสร้าง technique → ลองหาซ้ำทุก ~1 วิ จนกว่าจะเจอ
 void on_reshade_present(effect_runtime *rt)
 {
 	static uint32_t n = 0;
 	g_rt = rt;
 	if (g_petalFound != 1 && ++n % 60 == 0) petal_apply(rt);
+	// ปุ่มถ่ายรูปที่ลูกค้าตั้งเอง (หลังวาดเอฟเฟกต์ครบแล้ว) · เปิดเมนูอยู่ / กำลังตั้งปุ่ม = ไม่ถ่าย
+	if (g_shotKey != 0 && !g_shotBind && !g_overlayOpen && rt->is_key_pressed(g_shotKey) && !g_shotBusy.exchange(true)) {
+		uint32_t w = 0, h = 0; rt->get_screenshot_width_and_height(&w, &h);
+		std::vector<uint8_t> px(size_t(w) * h * 4);
+		if (w > 0 && h > 0 && w <= 16384 && h <= 16384 && rt->capture_screenshot(px.data())) std::thread(shot_save, std::move(px), UINT(w), UINT(h)).detach();
+		else g_shotBusy = false;
+	}
 }
+bool on_open_overlay(effect_runtime *, bool open, input_source) { g_overlayOpen = open; if (!open) g_shotBind = false; return false; }
 
 // ReShade บันทึกรูปแล้ว → อ่านไฟล์ (WIC) ใส่คลิปบอร์ด ให้วางใน X / Discord ได้เลย (ทำในเธรดแยก ไม่หน่วงเกม)
+// ใส่รูป (BGRX 32 บิต เรียงบนลงล่าง) ลงคลิปบอร์ด
+bool clip_set(const uint8_t *bgrx, UINT w, UINT h)
+{
+	const size_t stride = size_t(w) * 4, bytes = stride * h;
+	HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + bytes);
+	if (g == nullptr) return false;
+	uint8_t *m = static_cast<uint8_t *>(GlobalLock(g));
+	BITMAPINFOHEADER bi = {}; bi.biSize = sizeof(bi); bi.biWidth = LONG(w); bi.biHeight = LONG(h); bi.biPlanes = 1; bi.biBitCount = 32; bi.biCompression = BI_RGB; bi.biSizeImage = DWORD(bytes);
+	memcpy(m, &bi, sizeof(bi));
+	for (UINT y = 0; y < h; ++y) memcpy(m + sizeof(bi) + size_t(h - 1 - y) * stride, bgrx + size_t(y) * stride, stride); // DIB เก็บจากล่างขึ้นบน
+	GlobalUnlock(g);
+	bool set = false;
+	for (int i = 0; i < 10 && !set; ++i) {
+		if (OpenClipboard(nullptr)) { EmptyClipboard(); set = SetClipboardData(CF_DIB, g) != nullptr; CloseClipboard(); }
+		if (!set) Sleep(100);
+	}
+	if (!set) GlobalFree(g);
+	return set;
+}
+
+// ชื่อปุ่มสำหรับโชว์ในเมนู
+std::string key_name(uint32_t vk)
+{
+	if (vk == VK_SNAPSHOT) return "PrintScreen";
+	if (vk >= VK_F1 && vk <= VK_F24) return "F" + std::to_string(vk - VK_F1 + 1);
+	UINT sc = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
+	switch (vk) { case VK_INSERT: case VK_DELETE: case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT: case VK_LEFT: case VK_RIGHT: case VK_UP: case VK_DOWN: case VK_DIVIDE: case VK_NUMLOCK: sc |= 0x100; }
+	char b[64] = {};
+	if (sc != 0 && GetKeyNameTextA(LONG(sc << 16), b, sizeof(b)) > 0) return b;
+	char t[16]; snprintf(t, sizeof(t), "ปุ่ม %u", vk); return t;
+}
+
+// ที่เก็บรูป: ตามที่ตั้งใน ReShade ([SCREENSHOT] SavePath) ไม่มี = รูปภาพ\Zan Booster\FiveM
+std::wstring shot_dir()
+{
+	char v[1024] = {}; size_t n = sizeof(v);
+	std::wstring d;
+	if (reshade::get_config_value(nullptr, "SCREENSHOT", "SavePath", v, &n) && v[0] != 0) {
+		const int k = MultiByteToWideChar(CP_UTF8, 0, v, -1, nullptr, 0);
+		d.resize(k > 0 ? k - 1 : 0);
+		if (k > 1) MultiByteToWideChar(CP_UTF8, 0, v, -1, &d[0], k);
+	}
+	if (d.empty()) {
+		PWSTR pic = nullptr;
+		if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Pictures, 0, nullptr, &pic))) { d = pic; CoTaskMemFree(pic); }
+		d += L"\\Zan Booster";
+		CreateDirectoryW(d.c_str(), nullptr);
+		d += L"\\FiveM";
+	}
+	CreateDirectoryW(d.c_str(), nullptr);
+	return d;
+}
+
+// ปุ่มที่ตั้งเอง: เก็บ JPG 95 (WIC) + คัดลอก (เธรดแยก)
+void shot_save(std::vector<uint8_t> rgba, UINT w, UINT h)
+{
+	g_shotState = 1;
+	for (size_t i = 0; i < size_t(w) * h; ++i) { uint8_t *p = &rgba[i * 4]; std::swap(p[0], p[2]); p[3] = 255; } // RGBA → BGRX
+	bool ok = false;
+	const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+	SYSTEMTIME st; GetLocalTime(&st);
+	wchar_t name[96]; swprintf(name, 96, L"\\FiveM %04d-%02d-%02d %02d-%02d-%02d-%03d.jpg", st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds);
+	const std::wstring path = shot_dir() + name;
+	IWICImagingFactory *fac = nullptr; IWICStream *str = nullptr; IWICBitmapEncoder *enc = nullptr; IWICBitmapFrameEncode *fr = nullptr; IPropertyBag2 *bag = nullptr;
+	if (SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&fac))) &&
+	    SUCCEEDED(fac->CreateStream(&str)) && SUCCEEDED(str->InitializeFromFilename(path.c_str(), GENERIC_WRITE)) &&
+	    SUCCEEDED(fac->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &enc)) && SUCCEEDED(enc->Initialize(str, WICBitmapEncoderNoCache)) &&
+	    SUCCEEDED(enc->CreateNewFrame(&fr, &bag))) {
+		PROPBAG2 opt = {}; opt.pstrName = const_cast<LPOLESTR>(L"ImageQuality");
+		VARIANT val; VariantInit(&val); val.vt = VT_R4; val.fltVal = .95f;
+		bag->Write(1, &opt, &val);
+		std::vector<uint8_t> bgr(size_t(w) * h * 3);
+		for (size_t i = 0; i < size_t(w) * h; ++i) memcpy(&bgr[i * 3], &rgba[i * 4], 3);
+		WICPixelFormatGUID pf = GUID_WICPixelFormat24bppBGR;
+		ok = SUCCEEDED(fr->Initialize(bag)) && SUCCEEDED(fr->SetSize(w, h)) && SUCCEEDED(fr->SetPixelFormat(&pf)) && pf == GUID_WICPixelFormat24bppBGR &&
+		     SUCCEEDED(fr->WritePixels(h, w * 3, UINT(bgr.size()), bgr.data())) && SUCCEEDED(fr->Commit()) && SUCCEEDED(enc->Commit());
+	}
+	if (bag) bag->Release(); if (fr) fr->Release(); if (enc) enc->Release(); if (str) str->Release(); if (fac) fac->Release();
+	if (SUCCEEDED(co)) CoUninitialize();
+	if (g_shotClip) ok = clip_set(rgba.data(), w, h) && ok;
+	g_shotState = ok ? 2 : 3;
+	g_shotBusy = false;
+}
+
 void shot_to_clip(std::wstring path)
 {
 	g_shotState = 1;
@@ -3143,22 +3243,8 @@ void shot_to_clip(std::wstring path)
 	if (dec != nullptr && SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(fac->CreateFormatConverter(&cv)) &&
 	    SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
 	    SUCCEEDED(cv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
-		const size_t stride = size_t(w) * 4, bytes = stride * h;
-		if (HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + bytes)) {
-			uint8_t *m = static_cast<uint8_t *>(GlobalLock(g));
-			BITMAPINFOHEADER bi = {}; bi.biSize = sizeof(bi); bi.biWidth = LONG(w); bi.biHeight = LONG(h); bi.biPlanes = 1; bi.biBitCount = 32; bi.biCompression = BI_RGB; bi.biSizeImage = DWORD(bytes);
-			memcpy(m, &bi, sizeof(bi));
-			std::vector<uint8_t> px(bytes);
-			bool got = SUCCEEDED(cv->CopyPixels(nullptr, UINT(stride), UINT(bytes), px.data()));
-			if (got) for (UINT y = 0; y < h; ++y) memcpy(m + sizeof(bi) + size_t(h - 1 - y) * stride, px.data() + size_t(y) * stride, stride); // DIB เก็บจากล่างขึ้นบน
-			GlobalUnlock(g);
-			bool set = false;
-			for (int i = 0; got && i < 10 && !set; ++i) {
-				if (OpenClipboard(nullptr)) { EmptyClipboard(); set = SetClipboardData(CF_DIB, g) != nullptr; CloseClipboard(); }
-				if (!set) Sleep(100);
-			}
-			if (set) ok = true; else GlobalFree(g);
-		}
+		std::vector<uint8_t> px(size_t(w) * 4 * h);
+		if (SUCCEEDED(cv->CopyPixels(nullptr, w * 4, UINT(px.size()), px.data()))) ok = clip_set(px.data(), w, h);
 	}
 	if (cv) cv->Release(); if (fr) fr->Release(); if (dec) dec->Release(); if (fac) fac->Release();
 	if (SUCCEEDED(co)) CoUninitialize();
@@ -3181,6 +3267,7 @@ void extra_load()
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotKey", v, &n)) g_shotKey = uint32_t(std::max(0, std::min(atoi(v), 254)));
 }
 
 bool draw_world()
@@ -3418,9 +3505,24 @@ bool draw_world()
 			card_begin("ถ่ายรูปติดรีเชด", GOLD, g_shotState == 2 ? "คัดลอกแล้ว" : nullptr, GREEN);
 			{
 				ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
-				ImGui::TextUnformatted("กด PrintScreen ในเกม รูปมีเอฟเฟกต์ครบ ไม่ติดเมนู");
+				ImGui::Text("กด %s ในเกม รูปมีเอฟเฟกต์ครบ ไม่ติดเมนู", g_shotKey != 0 ? key_name(g_shotKey).c_str() : "PrintScreen");
 				ImGui::TextDisabled("เก็บที่ รูปภาพ\\Zan Booster\\FiveM (โปรแกรมตั้งให้)");
 				ImGui::PopTextWrapPos();
+				row_label("ปุ่มถ่ายรูป");
+				if (g_shotBind) {
+					const uint32_t k = g_rt != nullptr ? g_rt->last_key_pressed() : 0;
+					if (k == VK_ESCAPE) g_shotBind = false;
+					else if (k > VK_XBUTTON2 && k != VK_SHIFT && k != VK_CONTROL && k != VK_MENU && k != VK_LWIN && k != VK_RWIN && k != VK_HOME) {
+						g_shotKey = k == VK_SNAPSHOT ? 0 : k; g_shotBind = false;
+						char t[8]; snprintf(t, sizeof(t), "%u", g_shotKey); reshade::set_config_value(nullptr, "ZAN", "ShotKey", t);
+					}
+					if (tile("กดปุ่มที่ต้องการ... (Esc ยกเลิก)", true, 240, GOLD, 30)) g_shotBind = false;
+				} else {
+					if (tile((g_shotKey != 0 ? key_name(g_shotKey) : std::string("PrintScreen")).c_str(), false, 130, GOLD, 30)) g_shotBind = true;
+					ImGui::SameLine(0, 6);
+					if (tile("เปลี่ยนปุ่ม", false, 100, GOLD, 30)) g_shotBind = true;
+					if (g_shotKey != 0) { ImGui::SameLine(0, 6); if (tile("กลับเป็น PrintScreen", false, 150, GREY, 30)) { g_shotKey = 0; reshade::set_config_value(nullptr, "ZAN", "ShotKey", "0"); } }
+				}
 				row_label("คัดลอกรูป");
 				if (toggle("##shotclip", &g_shotClip)) reshade::set_config_value(nullptr, "ZAN", "ShotClip", g_shotClip ? "1" : "0");
 				ImGui::SameLine(0, 10);
@@ -3946,6 +4048,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::reshade_reloaded_effects>(on_reloaded_effects);
 		reshade::register_event<reshade::addon_event::reshade_screenshot>(on_screenshot);
 		reshade::register_event<reshade::addon_event::reshade_present>(on_reshade_present);
+		reshade::register_event<reshade::addon_event::reshade_open_overlay>(on_open_overlay);
 		reshade::register_overlay("Zan", draw_overlay);
 		break;
 	}

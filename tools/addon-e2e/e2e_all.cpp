@@ -6,6 +6,7 @@
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cmath>
 #include <algorithm>
@@ -114,9 +115,9 @@ int main(int argc, char **argv)
 		ctx->Draw(3, 0);
 		static const bool post = GetEnvironmentVariableA("ZAN_POST", nullptr, 0) > 0; // 4.21.15 อ่านภาพหลัง ReShade วาดเอฟเฟกต์ (ของร่วงบนจอ)
 		if (post && f + 1 == frames) { sc->Present(0, 0); Sleep(8); }
-		static const bool shotKey = GetEnvironmentVariableA("ZAN_SHOTKEY", nullptr, 0) > 0; // 4.21.15 กด PrintScreen ให้ ReShade ถ่ายรูป
-		if (shotKey && f == frames / 3) PostMessageW(hwnd, WM_KEYDOWN, VK_SNAPSHOT, 0x01370001);
-		if (shotKey && f == frames / 3 + 6) PostMessageW(hwnd, WM_KEYUP, VK_SNAPSHOT, 0xC1370001);
+		static const UINT shotKey = [] { char v[16] = {}; return GetEnvironmentVariableA("ZAN_SHOTKEY", v, 16) > 0 ? UINT(atoi(v)) : 0u; }(); // 4.21.15 กดปุ่มถ่ายรูป (44 = PrintScreen ของ ReShade, อื่น = ปุ่มที่ตั้งเองในตัวเสริม)
+		if (shotKey && f == frames / 3) PostMessageW(hwnd, WM_KEYDOWN, shotKey, 0x00000001);
+		if (shotKey && f == frames / 3 + 6) PostMessageW(hwnd, WM_KEYUP, shotKey, 0xC0000001);
 		if (f + 1 == frames) {
 			ctx->CopyResource(st, bb);
 			D3D11_MAPPED_SUBRESOURCE m;
