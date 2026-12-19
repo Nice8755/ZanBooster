@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -315,6 +316,8 @@ func (a *app) micAsync(op string, arg string, reqID int) bool {
 			r = a.micAutotune(arg == "on")
 		case "undo":
 			r = a.micUndo()
+		case "karaoke":
+			r = a.micKaraoke(arg)
 		case "graillon":
 			openURL("https://www.auburnsounds.com/products/Graillon.html")
 			r = micResult{Ok: true}
@@ -807,4 +810,71 @@ func procByPath(exe string) []*os.Process {
 		}
 	}
 	return out
+}
+
+// micKaraoke เปิด YouTube ใน Edge แล้วตั้งให้เสียงของ Edge ออก Voicemeeter AUX Input (เพลงเข้าหูฟัง + ไมค์ในเกม)
+// แยกเป็น Edge เพื่อไม่ให้เบราว์เซอร์ที่ใช้ทั่วไปส่งเสียงอื่นเข้าไมค์ · arg = คำค้น (ว่าง = karaoke)
+func (a *app) micKaraoke(q string) micResult {
+	c := a.micLoad()
+	r := micResult{Vm: vmDir() != "", Setup: c.Setup, Preset: c.Preset, Autotune: c.Autotune}
+	if !c.Setup {
+		r.Msg = "กดตั้งค่าให้อัตโนมัติก่อน"
+		return r
+	}
+	edge := ""
+	for _, d := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
+		if p := filepath.Join(d, "Microsoft", "Edge", "Application", "msedge.exe"); fileExists(p) {
+			edge = p
+			break
+		}
+	}
+	if edge == "" {
+		r.Need, r.Msg = "mixer", "ไม่เจอ Microsoft Edge เปิดเพลงในแอปอื่นแล้วตั้งเสียงออก Voicemeeter AUX Input ในหน้าตั้งเสียงแยกแอป"
+		return r
+	}
+	q = strings.TrimSpace(q)
+	if q == "" {
+		q = "karaoke"
+	}
+	u := "https://www.youtube.com/results?search_query=" + strings.ReplaceAll(url.QueryEscape(q), "+", "%20")
+	// เปิดผ่าน explorer (microsoft-edge:) ให้ Edge ไม่ติดสิทธิ์ Admin ของ Zan Booster
+	cmd := exec.Command(filepath.Join(os.Getenv("WINDIR"), "explorer.exe"), "microsoft-edge:"+u)
+	_ = cmd.Start()
+	if cmd.Process != nil {
+		_ = cmd.Process.Release()
+	}
+	aux := ""
+	for _, d := range audioList(0) {
+		if strings.HasPrefix(strings.ToLower(d.name), "voicemeeter aux input") {
+			aux = d.id
+			break
+		}
+	}
+	if aux == "" {
+		r.Need, r.Msg = "mixer", "ไม่เจอช่อง Voicemeeter AUX Input ลองกดตั้งค่าใหม่อีกครั้ง"
+		return r
+	}
+	// รอ Edge เปิดโปรเซสเสียง แล้วตั้งทุกโปรเซสของ Edge (Windows จำไว้ให้ครั้งต่อไป)
+	var lastErr error
+	for i := 0; i < 8; i++ {
+		time.Sleep(1500 * time.Millisecond)
+		if n, err := appRoute(pidsByName("msedge.exe"), aux); err == nil && n > 0 {
+			r.Ok = true
+			lastErr = nil
+			if i >= 2 {
+				break
+			}
+		} else {
+			lastErr = err
+		}
+	}
+	if !r.Ok {
+		r.Need = "mixer"
+		r.Msg = "ตั้งให้ Edge ออกไมค์เองไม่ได้ ตั้งเองครั้งเดียว: ในหน้าที่เปิดให้ เลือก Microsoft Edge แล้วเปลี่ยน Output เป็น Voicemeeter AUX Input"
+		if lastErr != nil {
+			r.Msg += " (" + lastErr.Error() + ")"
+		}
+		openURL("ms-settings:apps-volume")
+	}
+	return r
 }

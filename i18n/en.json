@@ -1577,5 +1577,11 @@
 "ปิดออโต้จูนแล้ว": "Autotune off",
 "คืนค่าเสียง Windows แล้ว": "Windows sound restored",
 "ตั้งค่าเสร็จ พร้อมร้อง": "All set, ready to sing",
-"กดตั้งค่าให้อัตโนมัติก่อน": "Click set up automatically first"
+"กดตั้งค่าให้อัตโนมัติก่อน": "Click set up automatically first",
+"ดนตรี": "Music",
+"ชื่อเพลง (ว่างไว้ = คาราโอเกะ)": "Song name (empty = karaoke)",
+"เปิดเพลงคาราโอเกะ": "Play karaoke music",
+"เปิด YouTube ใน Edge แล้วตั้งให้เสียงของ Edge ออกไมค์ให้เอง เพลงดังในหูฟังและคนในเกมได้ยินพร้อมเสียงร้อง (ใช้ Edge แยกไว้เปิดเพลง เบราว์เซอร์ที่ใช้ปกติจะไม่ส่งเสียงอื่นเข้าไมค์)": "Opens YouTube in Edge and sends Edge's sound into the mic for you. You hear the music in your headphones and players in-game hear it with your voice (Edge is kept just for music, so your usual browser never leaks other sounds into the mic)",
+"เปิดเพลงจากแอปอื่น เช่น Spotify: ตั้งแอปนั้นให้ส่งเสียงออก": "Music from another app like Spotify: set that app's output to",
+"เปิดเพลงแล้ว เสียงจาก Edge ออกไมค์": "Music opened, Edge sound goes to the mic"
 }
