@@ -78,7 +78,7 @@ float3 ZsStars(float3 d, float sc, float dens, float t)
 	float3 p = d * sc, c = floor(p), h = ZsH3(c);
 	if (h.x > dens) return 0.0;
 	float3 q = frac(p) - 0.5 - (ZsH3(c + 19.7) - 0.5) * 0.5;
-	float b = smoothstep(0.16, 0.0, length(q)) * (0.35 + 0.65 * h.y * h.y);
+	float b = smoothstep(0.20, 0.0, length(q)) * (0.45 + 1.1 * h.y * h.y * h.y);
 	b *= 0.82 + 0.18 * sin(t * (1.0 + h.z * 2.5) + h.y * 40.0); // กระพริบเบา ๆ
 	return b * lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.90, 0.76), h.z);
 }
@@ -94,27 +94,33 @@ float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 d
 }
 float3 ZsAurora(float3 d, float t)
 {
+	// ม่านแสง: เส้นคดเคี้ยวบนฟ้า ไล่ขึ้นเป็นแถบตั้ง ล่างเขียวคม บนม่วงจาง
 	float3 col = 0.0;
-	float z = max(d.z, 0.02);
-	[loop] for (int i = 0; i < 14; ++i) { // ม่านแสงเป็นชั้น ๆ ล่างเขียว บนม่วง
-		float k = i / 13.0;
-		float2 p = d.xy / (z + 0.10) * (0.62 + k * 0.34);
-		float w = ZsN(p * 0.8 + float2(t * 0.020, 0.0)) * 2.4;
-		float r = abs(ZsN(float2(p.x * 0.9 + w, p.y * 0.55 - t * 0.014) + 4.0) - 0.5) * 2.0;
-		float b = pow(saturate(1.0 - r), 9.0) * (0.55 + 0.45 * ZsN(p * 5.0 + float2(t * 0.10, k)));
-		float3 c = lerp(float3(0.10, 1.00, 0.52), float3(0.55, 0.22, 1.00), smoothstep(0.15, 0.95, k));
-		col += c * b * (1.0 - k * 0.72);
+	float z = max(d.z, 0.03);
+	[loop] for (int i = 0; i < 24; ++i) {
+		float k = i / 23.0;
+		float2 p = d.xy / (z + 0.05) * (0.90 + k * 0.55);
+		float2 w = float2(ZsN(p * 0.55 + float2(t * 0.016, 3.0)), ZsN(p * 0.55 + float2(9.0, -t * 0.013))) - 0.5;
+		float2 q = p + w * 2.6;
+		float r = abs(ZsN(float2(q.x * 0.75 + 4.0, q.y * 0.75 + t * 0.010)) - 0.5);
+		float line0 = exp(-r * r * 900.0) + 0.16 * exp(-r * r * 60.0);
+		float ray = 0.35 + 0.65 * ZsN(float2(q.x * 7.0 + q.y * 3.0 + t * 0.12, q.y * 5.0)); // ริ้วตั้ง
+		float on = smoothstep(0.32, 0.62, ZsN(p * 0.35 + 21.0 + t * 0.006)); // มีเป็นช่วง ไม่เต็มฟ้า
+		float3 c = lerp(float3(0.10, 1.00, 0.45), float3(0.15, 0.75, 0.80), smoothstep(0.0, 0.45, k));
+		c = lerp(c, float3(0.62, 0.20, 0.95), smoothstep(0.35, 1.0, k));
+		col += c * line0 * ray * on * exp(-k * 2.2);
 	}
-	return col * 0.22 * smoothstep(0.02, 0.28, d.z);
+	return col * 0.20 * smoothstep(0.07, 0.26, d.z);
 }
 float3 ZsSky(float3 d, int st, float t)
 {
+	float3 res = 0.0;
 	float z = saturate(d.z), h = pow(1.0 - z, 4.0);
 	if (st == 1) {
 		float3 c = lerp(float3(0.010, 0.020, 0.055), float3(0.030, 0.085, 0.120), h);
-		return c + ZsStars(d, 95.0, 0.055, t) + ZsStars(d, 190.0, 0.05, t) * 0.6 + ZsAurora(d, t);
+		c += ZsStars(d, 62.0, 0.07, t) + ZsStars(d, 120.0, 0.09, t) * 0.6 + ZsAurora(d, t); res = c;
 	}
-	if (st == 2) {
+	else if (st == 2) {
 		float3 c = lerp(float3(0.008, 0.010, 0.035), float3(0.045, 0.045, 0.105), h);
 		float3 nrm = normalize(float3(0.62, -0.36, 0.70));
 		float g = dot(d, nrm);
@@ -123,29 +129,32 @@ float3 ZsSky(float3 d, int st, float t)
 		float n = ZsFbm(p * 1.3 + 2.0), m = ZsFbm(p * 2.6 + 11.0);
 		float band = exp(-g * g * 13.0);
 		float3 neb = lerp(float3(0.16, 0.20, 0.52), float3(0.62, 0.30, 0.58), smoothstep(0.35, 0.65, n));
-		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.6);
-		c += neb * band * smoothstep(0.22, 0.80, n) * (1.0 - 0.75 * smoothstep(0.48, 0.66, m) * exp(-g * g * 45.0)) * 1.25;
-		return c + ZsStars(d, 95.0, 0.07, t) * 1.1 + ZsStars(d, 210.0, 0.05 + 0.16 * band, t) * 0.75;
+		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.45);
+		c += neb * band * smoothstep(0.22, 0.80, n) * (1.0 - 0.75 * smoothstep(0.48, 0.66, m) * exp(-g * g * 45.0)) * 0.85;
+		c += ZsStars(d, 62.0, 0.09, t) * 1.1 + ZsStars(d, 130.0, 0.10 + 0.25 * band, t) * 0.7; res = c;
 	}
-	if (st == 3) {
+	else if (st == 3) {
 		float3 c = lerp(float3(0.17, 0.18, 0.44), float3(0.80, 0.35, 0.46), smoothstep(0.60, 0.14, z));
 		c = lerp(c, float3(1.00, 0.62, 0.30), smoothstep(0.22, 0.0, z));
 		float sun = saturate(dot(d, normalize(float3(-0.95, 0.28, 0.05))));
 		c += float3(1.0, 0.56, 0.22) * (pow(sun, 7.0) * 0.30 + pow(sun, 160.0) * 0.5 + smoothstep(0.99940, 0.99965, sun));
-		return ZsClouds(c, d, t, 0.46, float3(1.00, 0.56, 0.42), float3(0.42, 0.24, 0.44));
+		res = ZsClouds(c, d, t, 0.46, float3(1.00, 0.56, 0.42), float3(0.42, 0.24, 0.44));
 	}
-	if (st == 4) {
+	else if (st == 4) {
 		float3 c = lerp(float3(0.62, 0.80, 0.95), float3(0.12, 0.36, 0.76), pow(z, 0.55));
-		return ZsClouds(c, d, t, 0.49, float3(1.00, 1.00, 1.00), float3(0.66, 0.73, 0.83));
+		res = ZsClouds(c, d, t, 0.49, float3(1.00, 1.00, 1.00), float3(0.66, 0.73, 0.83));
 	}
-	if (st == 5) {
+	else if (st == 5) {
 		float3 c = lerp(float3(0.95, 0.16, 0.62), float3(0.22, 0.05, 0.42), smoothstep(0.0, 0.24, z));
 		c = lerp(c, float3(0.030, 0.015, 0.120), smoothstep(0.16, 0.75, z));
 		c += ZsStars(d, 110.0, 0.05, t) * smoothstep(0.1, 0.4, z);
-		return ZsClouds(c, d, t, 0.50, float3(0.62, 0.16, 0.70), float3(0.09, 0.04, 0.24));
+		res = ZsClouds(c, d, t, 0.50, float3(0.62, 0.16, 0.70), float3(0.09, 0.04, 0.24));
 	}
+	else {
 	float3 c = lerp(float3(1.00, 0.80, 0.82), float3(0.60, 0.70, 0.98), pow(z, 0.6));
-	return ZsClouds(c, d, t, 0.45, float3(1.00, 0.95, 0.97), float3(0.84, 0.72, 0.92));
+	res = ZsClouds(c, d, t, 0.45, float3(1.00, 0.95, 0.97), float3(0.84, 0.72, 0.92));
+	}
+	return res;
 }
 
 float4 ZsSkyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
