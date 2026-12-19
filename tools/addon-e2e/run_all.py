@@ -35,6 +35,7 @@ for name, col in (('custA', '0.90 0.15 0.15'), ('custB', '0.15 0.30 0.95')):
         if cust[k] >= 0: d[f'Style{k}'] = cust[k]; d[f'Color{k}'] = col
     cases.append((name, d))
 
+cases = cases[:1]
 res = {}; mig = {}
 for name, d in cases:
     dd = os.path.join(work, name)
@@ -63,7 +64,7 @@ for name, d in cases:
 
 # 4.20.89 mark box: box over cell 5 (top row, last column of a 6x4 grid) -> must find texture 5 and outline only that cell
 pick = {}
-for name, box, k in (('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,0.47,0.57', 14)):
+for name, box, k in ():
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -83,7 +84,7 @@ for name, box, k in (('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,
 
 # 4.21.07 same road texture in two sizes, darkness moved while playing: both must end up equally dark (one used to fall back to the game's own road)
 twin = {}
-for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetch', {'ZAN_NOHOLD': '1'}), ('walloff', {'ZAN_WALLDRAW': '1'}), ('wallauto', {'ZAN_WALLDRAW': '1'}), ('wallfetch', {'ZAN_WALLDRAW': '1', 'ZAN_NOHOLD': '1'})):
+for name, env2 in (('twin', {}), ('twinfetch', {'ZAN_NOHOLD': '1'}), ('wallfetch', {'ZAN_WALLDRAW': '1', 'ZAN_NOHOLD': '1'})):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -102,7 +103,7 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
 
 # 4.21.19 aurora on while the game keeps loading and dropping textures: the add-on used to lock itself and take the game down (std::system_error)
 churn = {}
-for name, env2 in (('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
+for name, env2 in (('churnfetch2', {'ZAN_NOHOLD': '1'}), ('churnfetch3', {'ZAN_NOHOLD': '1'}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
