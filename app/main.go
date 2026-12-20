@@ -252,8 +252,7 @@ func main() {
 	}
 	cleanupOldExe()
 	go a.ensureGameModeHelper()
-	go a.micEngineEnsure()      // ไมค์ร้องเพลงตั้งไว้แล้ว: เปิดตัวทำเสียงร้องต่อ
-	go karaGuard()
+	go a.micGuard()      // ไมค์ร้องเพลงตั้งไว้แล้ว: เปิดตัวทำเสียงร้องต่อ
 	go a.gameModeRelay()
 	a.loadRemoteConfig()
 	go a.licRecheck()

@@ -3,19 +3,23 @@
 package main
 
 // micengine.go (4.21.28): ตัวทำเสียงร้องของ Zan (ZanBooster.exe --mic) ทำงานเบื้องหลัง ปิดหน้าโปรแกรมแล้วยังร้องต่อได้
-// รับเสียงจากช่อง insert ของ Voicemeeter (VBVMR_AudioCallback) -> vocal.go -> คืนช่องเดิม · ไม่ต้องใช้ Light Host / Graillon แล้ว
-// ตัวนี้ปิด/พัง = Voicemeeter ปล่อยเสียงไมค์ผ่านตรง ๆ ไม่เงียบ
+// ไมค์ -> vocal.go -> CABLE Input (VB-CABLE) -> เกมเห็นเป็นไมค์ชื่อ CABLE Output
+// เพลง = สำเนาเสียงของหน้าต่างคาราโอเกะ/Spotify (micwasapi.go wsTap) ผสมเข้าไปพร้อมกัน หน่วงให้ตรงกับเสียงร้อง
+// ตัวนี้เปิดอยู่ = ไมค์หลักของ Windows เป็น CABLE Output · ปิดหรือปิดเครื่อง = คืนไมค์จริงให้ก่อน จะได้ไม่เงียบในเกม
 // หน้าโปรแกรมสั่งผ่าน mic.json (Rev เพิ่มทุกครั้งที่เปลี่ยน) และอ่านสถานะสดผ่านหน่วยความจำร่วม (ไม่เขียนดิสก์)
 
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -27,12 +31,6 @@ const (
 	micMutexName = `Local\ZanBoosterMicEngine`
 	micLiveName  = `Local\ZanBoosterMicLive`
 	micLiveSize  = 4096
-)
-
-// ช่องของ Potato: 5 ช่องเครื่อง x2, VAIO 10-17, AUX 18-25, VAIO3 26-33
-const (
-	chMic   = 0
-	chMusic = 18
 )
 
 type micLive struct {
@@ -51,6 +49,7 @@ type micLive struct {
 	Minor  bool    `json:"minor"`
 	Found  bool    `json:"found"` // หาคีย์จากเพลงเจอแล้ว
 	Bpm    float64 `json:"bpm"`
+	MusErr string  `json:"musErr,omitempty"`
 }
 
 // ---- สถานะสด: 4 ไบต์แรก = ความยาว ตามด้วย JSON ----
@@ -91,66 +90,164 @@ func micLiveRead() (l micLive, ok bool) {
 
 // ---- เธรดเสียง ----
 
-type vmAudioInfo struct{ sr, nbs int32 }
+const musicWait = wsRate * 30 / 1000 // หน่วงเพลงให้ตรงกับเสียงร้อง (หูฟัง + ไมค์ + ตัวทำเสียง)
 
-type vmAudioBuf struct {
-	sr, nbs, nbi, nbo int32
-	r, w              [128]*float32
+type micCore struct {
+	par    atomic.Pointer[vocalParams] // ค่าใหม่ที่รอให้เธรดเสียงหยิบ
+	voc    atomic.Pointer[vocal]
+	blocks atomic.Uint32
+	err    atomic.Value
+	mic    atomic.Value // id ของไมค์
+	mon    atomic.Bool
+	stop   atomic.Bool
+	cable  *ring
+	ear    *ring
+	mus    [2]*ring // คาราโอเกะ, Spotify
+	done   chan struct{}
 }
 
-var (
-	mePar     atomic.Pointer[vocalParams] // ค่าใหม่ที่รอให้เธรดเสียงหยิบ
-	meCur     vocalParams
-	meVoc     atomic.Pointer[vocal]
-	meRestart atomic.Bool
-	meBlocks  atomic.Uint32
-)
-
-func micAudioCB(_, cmd, data, _ uintptr) uintptr {
-	p := *(*unsafe.Pointer)(unsafe.Pointer(&data))
-	switch int32(cmd) {
-	case 1: // STARTING
-		if i := (*vmAudioInfo)(p); i != nil && i.sr >= 8000 {
-			v := newVocal(float64(i.sr))
-			v.set(meCur)
-			meVoc.Store(v)
+func (m *micCore) run() {
+	defer close(m.done)
+	defer audioThread()()
+	for !m.stop.Load() {
+		err := func() (err error) {
+			defer func() {
+				if x := recover(); x != nil {
+					err = fmt.Errorf("%v", x)
+				}
+			}()
+			return m.capture()
+		}()
+		m.voc.Store(nil)
+		if err != nil {
+			m.err.Store(err.Error())
 		}
-	case 3: // CHANGE
-		meRestart.Store(true)
-	case 10: // BUFFER_IN
-		b := (*vmAudioBuf)(p)
-		if b == nil || b.nbs <= 0 {
-			return 0
+		for i := 0; i < 10 && !m.stop.Load(); i++ {
+			time.Sleep(100 * time.Millisecond)
 		}
-		n := int(b.nbs)
-		for c := 0; c < int(b.nbi) && c < int(b.nbo) && c < 128; c++ {
-			if b.r[c] != nil && b.w[c] != nil && b.r[c] != b.w[c] {
-				copy(unsafe.Slice(b.w[c], n), unsafe.Slice(b.r[c], n))
-			}
-		}
-		v := meVoc.Load()
-		if np := mePar.Swap(nil); np != nil {
-			meCur = *np
-			if v != nil {
-				v.set(meCur)
-			}
-		}
-		if v == nil || v.sr != float64(b.sr) || int(b.nbo) < 34 || int(b.nbi) < 34 {
-			return 0
-		}
-		s := func(x *float32) []float32 { return unsafe.Slice(x, n) }
-		v.process(s(b.r[chMic]), s(b.r[chMic+1]), s(b.w[chMic]), s(b.w[chMic+1]),
-			s(b.r[chMusic]), s(b.r[chMusic+1]), s(b.w[chMusic]), s(b.w[chMusic+1]))
-		meBlocks.Add(1)
 	}
-	return 0
 }
 
-// ---- ค่าที่ตั้งใน Voicemeeter ตอนตัวนี้ทำงาน: ปิดเอฟเฟกต์ของ Voicemeeter ทั้งหมด (วัดแล้วอยู่หลังช่อง insert เสมอ = กินหางรีเวิร์บ)
+func (m *micCore) capture() error {
+	id, _ := m.mic.Load().(string)
+	if id == "" {
+		return errors.New("ไม่เจอไมค์ เสียบไมค์แล้วรอสักครู่")
+	}
+	w, err := wsOpen(id, 1)
+	if err != nil {
+		if strings.Contains(err.Error(), "80070005") {
+			return errors.New("Windows ไม่ให้ใช้ไมค์ เปิดที่ การตั้งค่า > ความเป็นส่วนตัว > ไมโครโฟน")
+		}
+		return errors.New("เปิดไมค์ไม่ได้ " + err.Error())
+	}
+	defer w.close()
+	v := newVocal(wsRate)
+	var cur vocalParams
+	var lev musLevel
+	const N = 2048
+	var b [12][]float32
+	for i := range b {
+		b[i] = make([]float32, N)
+	}
+	if err := hrErr("Start", w.c.call(10)); err != nil {
+		return err
+	}
+	bad := 0
+	for !m.stop.Load() {
+		if np := m.par.Swap(nil); np != nil {
+			cur = *np
+			v.set(cur)
+			m.voc.Store(v)
+		}
+		if s, _ := windows.WaitForSingleObject(w.ev, 500); s != windows.WAIT_OBJECT_0 {
+			if bad++; bad > 4 {
+				return errors.New("ไมค์ไม่ส่งเสียง ลองถอดเสียบใหม่")
+			}
+			continue
+		}
+		bad = 0
+		g := float32(dbAmp(cur.MusDb))
+		err := w.read(b[0], b[1], func(l, r []float32, _ uint64) {
+			n := len(l)
+			oL, oR, mL, mR, dL, dR := b[2][:n], b[3][:n], b[4][:n], b[5][:n], b[6][:n], b[7][:n]
+			clear(mL)
+			clear(mR)
+			for _, q := range m.mus {
+				if q.pull(b[8][:n], b[9][:n]) {
+					for i := range mL {
+						mL[i] += b[8][i]
+						mR[i] += b[9][i]
+					}
+				}
+			}
+			lev.run(mL, mR)
+			v.process(l, r, oL, oR, mL, mR, dL, dR)
+			if m.mon.Load() {
+				m.ear.push(oL, oR)
+			}
+			for i := range oL {
+				oL[i] = softTop(oL[i] + dL[i]*g)
+				oR[i] = softTop(oR[i] + dR[i]*g)
+			}
+			m.cable.push(oL, oR)
+			m.blocks.Add(1)
+		})
+		if err != nil {
+			return errors.New("ไมค์หลุด กำลังต่อใหม่")
+		}
+	}
+	return nil
+}
 
-func micEngineLines(p micPreset) []string {
-	return append(micPresetLines(micPreset{Music: p.Music}),
-		"Patch.insert[0]=0", "Patch.insert[1]=0", "Patch.PostFxInsert=0")
+// musLevel ปรับเพลงให้ดังเท่ากันทุกเครื่อง: หูฟังบางรุ่นมีตัวเร่งเสียงใน Windows สำเนาที่ดักได้ดังเกินจริงถึง 20 dB
+// ช่วงแรกของเพลงจับไว แล้วค่อย ๆ ไหล ท่อนเบา/ดังของเพลงยังอยู่
+type musLevel struct {
+	p, g float64
+	n, q int
+}
+
+func (m *musLevel) run(l, r []float32) {
+	e := 0.0
+	for i := range l {
+		e += float64(l[i])*float64(l[i]) + float64(r[i])*float64(r[i])
+	}
+	e /= float64(2*len(l)) + 1e-9
+	if m.g == 0 {
+		m.g = 1
+	}
+	if e > 1e-7 {
+		m.q = 0
+		if m.n == 0 {
+			m.p = e
+		}
+		m.n += len(l)
+		tau := 8.0
+		if m.n < 3*wsRate {
+			tau = .5
+		}
+		m.p += (e - m.p) * (1 - math.Exp(-float64(len(l))/wsRate/tau))
+	} else if m.q += len(l); m.q > 3*wsRate {
+		m.n = 0
+	}
+	to := math.Max(dbAmp(-30), math.Min(dbAmp(14), dbAmp(-19)/math.Sqrt(m.p+1e-12)))
+	if m.n == 0 {
+		to = m.g
+	}
+	st := (to - m.g) / float64(len(l))
+	for i := range l {
+		m.g += st
+		l[i] *= float32(m.g)
+		r[i] *= float32(m.g)
+	}
+}
+
+// softTop กันเสียงแตกตอนเพลงกับเสียงร้องดังพร้อมกัน
+func softTop(x float32) float32 {
+	a := math.Abs(float64(x))
+	if a <= .8 {
+		return x
+	}
+	return float32(math.Copysign(.8+.2*math.Tanh((a-.8)/.2), float64(x)))
 }
 
 func (c *micCfg) params(musDb float64) vocalParams {
@@ -164,153 +261,254 @@ func (c *micCfg) params(musDb float64) vocalParams {
 // keyNum ค่าใน mic.json: 0 = หาจากเพลง (ไฟล์เก่าไม่มีค่านี้), 1..12 = C..B, 13 = ทุกโน้ต
 func (c *micCfg) keyNum() int { return c.Key - 1 }
 
+// micFind id ของไมค์ที่ตั้งไว้ (ถอดเสียบช่องใหม่ชื่อยังเหมือนเดิม)
+func micFind(name string) string {
+	for _, d := range audioList(1) {
+		if d.name == name {
+			return d.id
+		}
+	}
+	return ""
+}
+
+// earID หูฟังที่ใช้ฟังเสียงตัวเอง = ลำโพงหลักของ Windows
+func earID() string {
+	if d := winDefault(0); !virtualDev.MatchString(d.name) {
+		return d.id
+	}
+	return ""
+}
+
+// karaPid โปรเซสเจ้าของหน้าต่างเพลง
+func karaPid() uint32 {
+	t, _ := windows.UTF16PtrFromString(karaTitle)
+	h, _, _ := pFindWindowW.Call(0, uintptr(unsafe.Pointer(t)))
+	if h == 0 {
+		return 0
+	}
+	var pid uint32
+	windows.GetWindowThreadProcessId(windows.HWND(h), &pid)
+	return pid
+}
+
+// treeRoot ตัวแม่ของกลุ่ม = ตัวที่มีที่เหลือทั้งหมดเป็นลูกหลาน (ดักเสียงตัวนี้ตัวเดียวได้ทั้งกลุ่ม)
+func treeRoot(l []uint32, exe string) uint32 {
+	for _, p := range l {
+		if len(childPids(p, exe)) == len(l)-1 {
+			return p
+		}
+	}
+	return 0
+}
+
+// karaSound ตัวเล่นเสียงของหน้าต่างเพลง · ดักที่ตัวหน้าต่างเองไม่ได้ Windows ไม่นับ WebView2 เป็นลูกของมัน
+func karaSound() uint32 {
+	p := karaPid()
+	if p == 0 {
+		return 0
+	}
+	return treeRoot(childPids(p, "msedgewebview2.exe"), "msedgewebview2.exe")
+}
+
+func spotifyPid() uint32 { return treeRoot(pidsByName("Spotify.exe"), "Spotify.exe") }
+
+// onShutdown เรียก f ตอน Windows กำลังปิดเครื่อง/ออกจากระบบ
+func onShutdown(f func()) {
+	go func() {
+		runtime.LockOSThread()
+		u := windows.NewLazySystemDLL("user32.dll")
+		c, _ := windows.UTF16PtrFromString("STATIC")
+		n, _ := windows.UTF16PtrFromString("ZanBoosterMic")
+		h, _, _ := u.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(n)), 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		if h == 0 {
+			return
+		}
+		def := u.NewProc("DefWindowProcW")
+		cb := windows.NewCallback(func(h, msg, w, l uintptr) uintptr {
+			if msg == 0x0011 { // QUERYENDSESSION
+				return 1
+			}
+			if msg == 0x0016 && w != 0 { // ENDSESSION
+				f()
+				return 0
+			}
+			r, _, _ := def.Call(h, msg, w, l)
+			return r
+		})
+		u.NewProc("SetWindowLongPtrW").Call(h, ^uintptr(3), cb)
+		get, disp := u.NewProc("GetMessageW"), u.NewProc("DispatchMessageW")
+		var m [8]uintptr
+		for {
+			if r, _, _ := get.Call(uintptr(unsafe.Pointer(&m[0])), 0, 0, 0); int32(r) <= 0 {
+				return
+			}
+			disp.Call(uintptr(unsafe.Pointer(&m[0])))
+		}
+	}()
+}
+
 func runMicEngine() {
 	mn, _ := windows.UTF16PtrFromString(micMutexName)
-	m, err := windows.CreateMutex(nil, false, mn)
+	mx, err := windows.CreateMutex(nil, false, mn)
 	if err != nil {
 		return
 	}
-	defer windows.CloseHandle(m)
+	defer windows.CloseHandle(mx)
 	runtime.LockOSThread()
+	pCoInitializeEx.Call(0, 0)
 	debug.SetGCPercent(400)
 	a := &app{dataDir: filepath.Join(os.Getenv("ProgramData"), "ZanBooster")}
 	live, done := micLiveMap()
 	defer done()
 	var st micLive
-	publish := func() {
-		if live == nil {
-			return
-		}
-		st.Ver, st.At = appVersion, time.Now().UnixMilli()
-		b, _ := json.Marshal(st)
-		if len(b) < micLiveSize-4 {
-			copy(live[4:], b)
-			binary.LittleEndian.PutUint32(live, uint32(len(b)))
-		}
+	c := a.micLoad()
+	var off atomic.Bool
+	giveBack := func() { // คืนไมค์จริงให้ Windows
+		off.Store(true)
+		micDefaultReal(a.micLoad())
 	}
-	cb := windows.NewCallback(micAudioCB)
-	for {
-		c, ok := a.micLoadOk()
-		if ok && (!c.Setup || c.EngVer != appVersion) {
-			return
-		}
-		st = micLive{Rev: c.Rev, Err: "Voicemeeter ยังไม่เปิด"}
-		publish()
-		if v, err := vmOpen(false); err == nil {
-			quit := a.micEngineRun(v, cb, &st, publish)
-			v.logout.Call()
-			if quit {
-				return
+	onShutdown(giveBack)
+	defer giveBack()
+
+	m := &micCore{cable: newRing(96, false), ear: newRing(96, false), done: make(chan struct{})}
+	for i := range m.mus {
+		m.mus[i] = newRing(musicWait, true)
+	}
+	m.mic.Store(micFind(c.Mic))
+	out := newOut(m.cable, true, cableIn)
+	var ear *wsOut
+	var taps [2]*wsTap
+	go m.run()
+	defer func() {
+		m.stop.Store(true)
+		for _, t := range taps {
+			if t != nil {
+				t.stop.Store(true)
 			}
 		}
-		time.Sleep(1500 * time.Millisecond)
-	}
-}
+		select {
+		case <-m.done:
+		case <-time.After(2 * time.Second):
+		}
+		out.close()
+		ear.close()
+	}()
 
-// micEngineRun ทำงานจน Voicemeeter ปิด (false) หรือถูกสั่งเลิก (true)
-func (a *app) micEngineRun(v *vmAPI, cb uintptr, st *micLive, publish func()) bool {
-	c := a.micLoad()
-	pr := c.params(micPresets[c.Preset].Music)
-	meCur = pr
-	meVoc.Store(nil)
-	name := make([]byte, 64)
-	copy(name, "Zan Booster")
-	r, _, _ := v.cbReg.Call(1, cb, 0, uintptr(unsafe.Pointer(&name[0])))
-	if int32(r) != 0 {
-		st.Err = "มีโปรแกรมอื่นใช้ช่องเสียงของ Voicemeeter อยู่: " + windows.ByteSliceToString(name)
-		if int32(r) < 0 {
-			st.Err = "ต่อช่องเสียงของ Voicemeeter ไม่ได้"
-		}
-		publish()
-		time.Sleep(2 * time.Second)
-		return false
-	}
-	defer v.cbUnreg.Call()
-	defer v.cbStop.Call()
-	vmSet(v, micEngineLines(micPresets[c.Preset]))
-	v.cbStart.Call()
 	var mod time.Time
-	last, stale := meBlocks.Load(), 0
-	mus := micPresets[c.Preset].Music
-	gain, _ := windows.BytePtrFromString("Strip[6].Gain")
+	last, stale := uint32(0), 0
 	for tick := 0; ; tick++ {
-		time.Sleep(200 * time.Millisecond)
-		if meRestart.Swap(false) {
-			v.cbStart.Call()
-		}
-		v.dirty.Call()
-		var t int32
-		if rr, _, _ := v.vtype.Call(uintptr(unsafe.Pointer(&t))); rr != 0 {
-			return false // Voicemeeter ปิดไปแล้ว
-		}
-		changed := false
 		if fi, err := os.Stat(a.micCfgPath()); err == nil && !fi.ModTime().Equal(mod) {
 			if n, ok := a.micLoadOk(); ok {
 				mod = fi.ModTime()
-				if !n.Setup || n.EngVer != appVersion { // เลิก/มีรุ่นใหม่: คืนปุ่มของ Voicemeeter ให้ใช้แทน
-					vmSet(v, micPresetLines(micPresets[n.Preset]))
-					vmSettle(v) // รอให้รับค่าก่อนออกจากระบบ
-					return true
+				if !n.Setup || !n.Cable || n.EngVer != appVersion {
+					return
 				}
-				if n.Rev != c.Rev || st.Rev != n.Rev {
-					vmSet(v, micEngineLines(micPresets[n.Preset]))
-					mus = micPresets[n.Preset].Music
+				if n.Mic != c.Mic {
+					m.mic.Store(micFind(n.Mic))
+					m.stop.Store(true) // เปิดไมค์ตัวใหม่
+					<-m.done
+					m.stop.Store(false)
+					m.done = make(chan struct{})
+					go m.run()
 				}
-				c, changed = n, true
+				c = n
+				p := c.params(micPresets[c.Preset] + c.MusVol)
+				m.par.Store(&p)
+				m.mon.Store(!c.NoMon)
 			}
 		}
-		if tick%5 == 4 && !changed { // ลูกค้าเลื่อนความดังเพลงเอง = เสียงร้องปรับตาม
-			var g float32
-			if rr, _, _ := v.getF.Call(uintptr(unsafe.Pointer(gain)), uintptr(unsafe.Pointer(&g))); rr == 0 && math.Abs(float64(g)-mus) > .2 {
-				mus, changed = float64(g), true
+		if m.voc.Load() == nil && m.par.Load() == nil { // ไมค์เปิดใหม่: ส่งค่าให้อีกรอบ
+			p := c.params(micPresets[c.Preset] + c.MusVol)
+			m.par.Store(&p)
+		}
+		if m.mon.Load() != (ear != nil) {
+			if ear == nil {
+				ear = newOut(m.ear, false, earID)
+			} else {
+				ear.close()
+				ear = nil
 			}
 		}
-		if changed {
-			np := c.params(mus)
-			mePar.Store(&np)
+		if tick%4 == 0 {
+			want := [2]uint32{karaSound(), 0}
+			if c.Spot {
+				want[1] = spotifyPid()
+			}
+			for i, t := range taps {
+				if t != nil && (t.dead.Load() || (want[i] != 0 && t.pid != want[i]) || (i == 1 && !c.Spot)) {
+					t.stop.Store(true)
+					if s, _ := t.err.Load().(string); s != "" {
+						st.MusErr = s
+					}
+					taps[i], t = nil, nil
+				}
+				if t == nil && want[i] != 0 {
+					taps[i] = newTap(want[i], m.mus[i])
+				}
+			}
 		}
-		b := meBlocks.Load()
+		if tick%50 == 49 { // ไมค์หลุดแล้วเสียบใหม่
+			if id := micFind(c.Mic); id != "" {
+				m.mic.Store(id)
+			}
+		}
+		b := m.blocks.Load()
 		if b == last {
 			stale++
 		} else {
 			stale = 0
 		}
 		last = b
-		if stale == 10 { // เสียงไม่เดิน 2 วินาที (เปลี่ยนไมค์/หูฟัง): สั่งเริ่มใหม่
-			v.cbStart.Call()
-			stale = 0
-			st.Err = "รอเสียงจาก Voicemeeter"
-			st.Ok = false
-		} else if b > 0 && stale == 0 {
-			st.Ok, st.Err = true, ""
+		st.Err = ""
+		if s, _ := m.err.Load().(string); stale > 4 {
+			st.Err = s
 		}
-		st.Rev, st.Blocks = c.Rev, b
-		if x := meVoc.Load(); x != nil {
+		if !out.ok.Load() && tick > 10 {
+			s, _ := out.err.Load().(string)
+			st.Err = "ส่งเสียงเข้าสายเสียงเสมือนไม่ได้ ลองรีสตาร์ทเครื่องหนึ่งรอบ " + s
+		}
+		ok := b > 0 && stale < 5 && out.ok.Load()
+		if ok && !st.Ok && !off.Load() { // เสียงเดินแล้วค่อยสลับไมค์หลัก
+			_ = winSetDefaultByName(1, cableOutName)
+		}
+		st.Ok, st.Rev, st.Blocks = ok, c.Rev, b
+		if ok {
+			st.Err = ""
+		}
+		if x := m.voc.Load(); x != nil {
 			st.Sing, st.Lvl = x.Sing, math.Round(ampDb(x.Level))
 			st.In, st.Note = 0, 0
 			if hz := x.Hz; hz > 0 {
 				st.In, st.Note = math.Round(hzMidi(hz)*100)/100, x.Note
 			}
 			st.Music = x.ear.level > 1e-6
-			k := x.ear.key
-			st.Found = k >= 0
+			if st.Music {
+				st.MusErr = ""
+			}
+			st.Found = x.ear.key >= 0
 			st.Key, st.Minor = x.curKey()
 			st.Bpm = 0
 			if bt := x.ear.beat; bt > 0 {
 				st.Bpm = math.Round(60 / bt)
 			}
 		}
-		publish()
+		if live != nil {
+			st.Ver, st.At = appVersion, time.Now().UnixMilli()
+			if j, _ := json.Marshal(st); len(j) < micLiveSize-4 {
+				copy(live[4:], j)
+				binary.LittleEndian.PutUint32(live, uint32(len(j)))
+			}
+		}
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
 // micEngineEnsure เปิดตัวทำเสียงถ้ายังไม่มี / เปลี่ยนตัวเก่าหลังอัปเดต · เรียกหลัง micSave แล้ว
 func (a *app) micEngineEnsure() {
 	c := a.micLoad()
-	if !c.Setup || vmDir() == "" {
+	if !c.Setup || !c.Cable || cableIn() == "" {
 		return
 	}
-	lhCleanup()
 	if c.EngVer != appVersion {
 		c.EngVer = appVersion
 		a.micSave(c)
@@ -331,16 +529,20 @@ func (a *app) micEngineEnsure() {
 	}
 }
 
+// micGuard หน้าโปรแกรมคอยดูว่าตัวทำเสียงยังอยู่
+func (a *app) micGuard() {
+	runtime.LockOSThread()
+	for {
+		a.micEngineEnsure()
+		time.Sleep(10 * time.Second)
+	}
+}
+
 // micApply บันทึกค่าใหม่แล้วรอจนตัวทำเสียงรับไปใช้จริง คืนข้อความถ้าไม่สำเร็จ
 func (a *app) micApply(c micCfg) string {
 	c.Rev++
 	c.EngVer = a.micLoad().EngVer
 	a.micSave(c)
-	if v, err := vmOpen(true); err != nil { // เปิด Voicemeeter ให้ถ้าปิดอยู่
-		return err.Error()
-	} else {
-		vmClose(v)
-	}
 	a.micEngineEnsure()
 	msg := "ตัวทำเสียงไม่ตอบ ลองกดใหม่อีกครั้ง"
 	for i := 0; i < 60; i++ {
@@ -348,7 +550,9 @@ func (a *app) micApply(c micCfg) string {
 			if l.Ok {
 				return ""
 			}
-			msg = l.Err
+			if l.Err != "" {
+				msg = l.Err
+			}
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
