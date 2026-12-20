@@ -50,6 +50,7 @@ type micLive struct {
 	Found  bool    `json:"found"` // หาคีย์จากเพลงเจอแล้ว
 	Bpm    float64 `json:"bpm"`
 	MusErr string  `json:"musErr,omitempty"`
+	Cab    float64 `json:"cab"` // ดีเลย์ในสายเสียงเสมือน (ms)
 }
 
 // ---- สถานะสด: 4 ไบต์แรก = ความยาว ตามด้วย JSON ----
@@ -375,7 +376,7 @@ func runMicEngine() {
 		m.mus[i] = newRing(musicWait, true)
 	}
 	m.mic.Store(micFind(c.Mic))
-	out := newOut(m.cable, true, cableIn)
+	out := newOut(m.cable, true, cableIn, cableOut)
 	var ear *wsOut
 	var taps [2]*wsTap
 	go m.run()
@@ -423,7 +424,7 @@ func runMicEngine() {
 		}
 		if m.mon.Load() != (ear != nil) {
 			if ear == nil {
-				ear = newOut(m.ear, false, earID)
+				ear = newOut(m.ear, false, earID, nil)
 			} else {
 				ear.close()
 				ear = nil
@@ -463,7 +464,7 @@ func runMicEngine() {
 		if s, _ := m.err.Load().(string); stale > 4 {
 			st.Err = s
 		}
-		if !out.ok.Load() && tick > 10 {
+		if !out.ok.Load() && tick > 50 {
 			s, _ := out.err.Load().(string)
 			st.Err = "ส่งเสียงเข้าสายเสียงเสมือนไม่ได้ ลองรีสตาร์ทเครื่องหนึ่งรอบ " + s
 		}
@@ -472,6 +473,7 @@ func runMicEngine() {
 			_ = winSetDefaultByName(1, cableOutName)
 		}
 		st.Ok, st.Rev, st.Blocks = ok, c.Rev, b
+		st.Cab = math.Round(math.Float64frombits(out.cab.Load()))
 		if ok {
 			st.Err = ""
 		}
