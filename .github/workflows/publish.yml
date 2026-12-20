@@ -183,6 +183,12 @@ jobs:
           if ($t) { throw "flagged by $t, not published (rebuild or report a false positive first)" }
           'no major antivirus flags'
 
+      # ไม่ผ่าน: เก็บไฟล์ที่โดนทักไว้ส่งตรวจที่ Microsoft (ไม่ได้ปล่อยให้ใคร)
+      - name: Keep the flagged exe for a false positive report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: flagged-exe, path: "${{ runner.temp }}/ZanBooster.exe", retention-days: 14, if-no-files-found: ignore }
+
       - name: Keep the cloud work on rebuild-4x
         if: steps.q.outputs.stage == 'owner' && github.event_name == 'push'
         run: |
