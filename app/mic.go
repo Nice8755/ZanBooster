@@ -5,18 +5,13 @@ package main
 // mic.go: ไมค์ร้องเพลง (4.21.20) · ไมค์ USB ตัวเดียวร้องสดในเกม ไม่ต้องมีซาวด์การ์ด/มิกเซอร์
 // Voicemeeter Potato (ฟรี) = มิกเซอร์ + เอฟเฟกต์เสียงร้อง สั่งผ่าน VoicemeeterRemote64.dll
 //   ไมค์ (Strip 0) -> A1 หูฟัง + B1 ไมค์เสมือน · เพลง (AUX, Strip 6) -> A1 + B1 · เสียงเกม (VAIO, Strip 5) -> A1 เท่านั้น
-// ออโต้จูน = Light Host (โอเพนซอร์ส) + Graillon 2 Free ใน Patch Insert ของ Strip 0 (ก่อน Comp/Reverb ทุกพรีเซ็ตได้ด้วย)
+// เสียงร้อง (ออโต้จูน รีเวิร์บ เอคโค่ ปรับเข้ากับเพลง) ทำในตัวเองตั้งแต่ 4.21.28: vocal.go + micengine.go
 // ตั้งไมค์/ลำโพงหลักของ Windows ผ่าน IPolicyConfig · ทุกอย่างที่เปลี่ยนเก็บค่าเดิมใน mic.json คืนได้ (micUndo)
 
 import (
-	"debug/pe"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +24,6 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
-	"golang.org/x/sys/windows/registry"
 )
 
 type micPreset struct {
@@ -56,6 +50,13 @@ type micCfg struct {
 	OldPlay string `json:"oldPlay"`
 	OldRec  string `json:"oldRec"`
 	Setup   bool   `json:"setup"`
+	// ออโต้จูน: ดู keyNum · Speed 0 เนียน 1 ชัด 2 หุ่นยนต์
+	Key    int    `json:"key"`
+	Minor  bool   `json:"minor"`
+	Speed  int    `json:"speed"`
+	NoMon  bool   `json:"noMon"` // ไม่ฟังเสียงตัวเองในหูฟัง (เสียงย้อนมาช้ากว่าปากนิดหนึ่ง)
+	Rev    int    `json:"rev"`
+	EngVer string `json:"engVer"`
 }
 
 type micResult struct {
@@ -73,29 +74,47 @@ type micResult struct {
 	Preset   string   `json:"preset,omitempty"`
 	Autotune bool     `json:"autotune"`
 	Setup    bool     `json:"setup"`
-	Lh       bool     `json:"lh"`
-	Gr       bool     `json:"gr"`
-	LhDev    bool     `json:"lhDev,omitempty"`
-	LhPlug   bool     `json:"lhPlug,omitempty"`
+	Key      int      `json:"key"`
+	Minor    bool     `json:"minor"`
+	Speed    int      `json:"speed"`
+	Mon      bool     `json:"mon"`
+	Live     *micLive `json:"live,omitempty"`
 	WinSet   bool     `json:"winSet,omitempty"`
 }
 
 func (a *app) micCfgPath() string { return filepath.Join(a.dataDir, "mic.json") }
 
-func (a *app) micLoad() micCfg {
-	var c micCfg
+func (a *app) micLoad() micCfg { c, _ := a.micLoadOk(); return c }
+
+func (a *app) micLoadOk() (micCfg, bool) {
+	c := micCfg{Speed: 1}
+	ok := false
 	if b, err := os.ReadFile(a.micCfgPath()); err == nil {
-		_ = json.Unmarshal(b, &c)
+		ok = json.Unmarshal(b, &c) == nil
 	}
-	if _, ok := micPresets[c.Preset]; !ok {
+	if _, has := micPresets[c.Preset]; !has {
 		c.Preset = "ballad"
 	}
-	return c
+	if c.Key < 0 || c.Key > 13 {
+		c.Key = 0
+	}
+	if c.Speed < 0 || c.Speed > 2 {
+		c.Speed = 1
+	}
+	return c, ok
+}
+
+// micBase สถานะปัจจุบันที่หน้าจอต้องรู้ทุกครั้ง
+func (a *app) micBase(c micCfg) micResult {
+	return micResult{Vm: vmDir() != "", Mic: c.Mic, Hp: c.Hp, Preset: c.Preset, Autotune: c.Autotune, Setup: c.Setup, Key: c.Key, Minor: c.Minor, Speed: c.Speed, Mon: !c.NoMon}
 }
 
 func (a *app) micSave(c micCfg) {
 	b, _ := json.MarshalIndent(c, "", " ")
-	_ = os.WriteFile(a.micCfgPath(), b, 0644)
+	tmp := a.micCfgPath() + ".tmp" // ตัวทำเสียงอ่านไฟล์นี้อยู่ ห้ามให้เห็นครึ่งไฟล์
+	if os.WriteFile(tmp, b, 0644) == nil && os.Rename(tmp, a.micCfgPath()) != nil {
+		_ = os.WriteFile(a.micCfgPath(), b, 0644)
+	}
 }
 
 // ---------------------------------------------------------------- Voicemeeter --
@@ -124,7 +143,7 @@ func vmExe() string {
 }
 
 type vmAPI struct {
-	login, logout, run, vtype, dirty, setW, inN, inDesc, outN, outDesc *windows.LazyProc
+	login, logout, run, vtype, dirty, setW, inN, inDesc, outN, outDesc, getF, cbReg, cbStart, cbStop, cbUnreg *windows.LazyProc
 }
 
 var vmOnce *vmAPI
@@ -147,6 +166,8 @@ func vmLoad() (*vmAPI, error) {
 		dirty: dll.NewProc("VBVMR_IsParametersDirty"), setW: dll.NewProc("VBVMR_SetParametersW"),
 		inN: dll.NewProc("VBVMR_Input_GetDeviceNumber"), inDesc: dll.NewProc("VBVMR_Input_GetDeviceDescW"),
 		outN: dll.NewProc("VBVMR_Output_GetDeviceNumber"), outDesc: dll.NewProc("VBVMR_Output_GetDeviceDescW"),
+		getF: dll.NewProc("VBVMR_GetParameterFloat"), cbReg: dll.NewProc("VBVMR_AudioCallbackRegister"), cbStart: dll.NewProc("VBVMR_AudioCallbackStart"),
+		cbStop: dll.NewProc("VBVMR_AudioCallbackStop"), cbUnreg: dll.NewProc("VBVMR_AudioCallbackUnregister"),
 	}
 	vmOnce = v
 	return v, nil
@@ -313,14 +334,28 @@ func (a *app) micAsync(op string, arg string, reqID int) bool {
 		case "preset":
 			r = a.micPresetApply(arg)
 		case "autotune":
-			r = a.micAutotune(arg == "on")
+			c := a.micLoad()
+			c.Autotune = arg == "on"
+			r = a.micSetTo(c)
+		case "tune": // {"key":0..13,"minor":bool,"speed":0..2}
+			c := a.micLoad()
+			_ = json.Unmarshal([]byte(arg), &struct {
+				Key   *int  `json:"key"`
+				Minor *bool `json:"minor"`
+				Speed *int  `json:"speed"`
+			}{&c.Key, &c.Minor, &c.Speed})
+			r = a.micSetTo(c)
+		case "monitor": // ได้ยินเสียงตัวเองในหูฟัง
+			r = a.micMonitor(arg == "on")
+		case "live":
+			r = a.micBase(a.micLoad())
+			if l, ok := micLiveRead(); ok {
+				r.Ok, r.Live = true, &l
+			}
 		case "undo":
 			r = a.micUndo()
 		case "karaoke":
 			r = a.micKaraoke(arg)
-		case "graillon":
-			openURL("https://www.auburnsounds.com/products/Graillon.html")
-			r = micResult{Ok: true}
 		case "vm":
 			if e := vmExe(); e != "" {
 				openURL(e)
@@ -336,18 +371,51 @@ func (a *app) micAsync(op string, arg string, reqID int) bool {
 
 func (a *app) micInfo() micResult {
 	c := a.micLoad()
-	r := micResult{Ok: true, Vm: vmDir() != "", Mic: c.Mic, Hp: c.Hp, Preset: c.Preset, Autotune: c.Autotune, Setup: c.Setup}
-	r.Lh = lhFind() != ""
-	r.Gr = graillonDll("") != "" || graillonAny()
+	r := a.micBase(c)
+	r.Ok = true
 	if r.Vm {
 		if v, err := vmOpen(false); err == nil {
 			r.Running = true
 			r.Mics = vmDevices(v, true)
 			r.Outs = vmDevices(v, false)
+			if g, ok := vmGet(v, "Strip[0].A1"); ok && c.Setup && (g == 0) != c.NoMon { // ปรับใน Voicemeeter เอง = ใช้ค่านั้น
+				c.NoMon = g == 0
+				a.micSave(c)
+				r.Mon = !c.NoMon
+			}
 			vmClose(v)
 		}
 	}
 	return r
+}
+
+func vmGet(v *vmAPI, name string) (float32, bool) {
+	var g float32
+	p, _ := windows.BytePtrFromString(name)
+	r, _, _ := v.getF.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&g)))
+	return g, r == 0
+}
+
+func (a *app) micMonitor(on bool) micResult {
+	c := a.micLoad()
+	v, err := vmOpen(true)
+	if err != nil {
+		return micResult{Msg: err.Error()}
+	}
+	defer vmClose(v)
+	vmSet(v, []string{fmt.Sprintf("Strip[0].A1=%d", b2i(on))})
+	c.NoMon = !on
+	a.micSave(c)
+	r := a.micBase(c)
+	r.Ok = true
+	return r
+}
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func (a *app) micInstall() micResult {
@@ -411,13 +479,12 @@ func (a *app) micSetup(arg string) micResult {
 	}
 	rt = append(rt,
 		`Strip[0].Label="Mic"`, `Strip[5].Label="Game"`, `Strip[6].Label="Music"`,
-		"Strip[0].A1=1", "Strip[0].B1=1", // ไมค์ -> หูฟัง + ไมค์เสมือน
+		fmt.Sprintf("Strip[0].A1=%d", b2i(!c.NoMon)), "Strip[0].B1=1", // ไมค์ -> หูฟัง + ไมค์เสมือน
 		"Strip[6].A1=1", "Strip[6].B1=1", // เพลง -> หูฟัง + ไมค์เสมือน
 		"Strip[5].A1=1", // เสียงเกม -> หูฟังอย่างเดียว ไม่ย้อนเข้าไมค์
 		"Strip[0].Mute=0", "Strip[0].Gain=0", "Bus[0].Mute=0", "Bus[5].Mute=0",
 	)
 	fail = append(fail, vmSet(v, rt)...)
-	fail = append(fail, vmSet(v, micPresetLines(micPresets[c.Preset]))...)
 	vmClose(v)
 
 	// ค่าเดิมของ Windows เก็บครั้งแรกครั้งเดียว
@@ -430,82 +497,37 @@ func (a *app) micSetup(arg string) micResult {
 	}
 	vmAutostart(true)
 	c.Mic, c.Hp, c.Setup = mic, hp, true
-	a.micSave(c)
-	return micResult{Ok: true, Vm: true, Running: true, Setup: true, Mic: mic, Hp: hp, Preset: c.Preset, Autotune: c.Autotune, Fail: fail, WinSet: winSet}
+	msg := a.micApply(c)
+	if msg != "" { // ตัวทำเสียงไม่ขึ้น: ใช้ปุ่มเอฟเฟกต์ของ Voicemeeter ไปก่อน
+		if v, err := vmOpen(false); err == nil {
+			vmSet(v, micPresetLines(micPresets[c.Preset]))
+			vmClose(v)
+		}
+	}
+	r := a.micBase(c)
+	r.Ok, r.Running, r.Fail, r.WinSet, r.Msg = true, true, fail, winSet, msg
+	return r
 }
 
 func (a *app) micPresetApply(name string) micResult {
-	p, ok := micPresets[name]
-	if !ok {
+	if _, ok := micPresets[name]; !ok {
 		return micResult{Msg: "ไม่มีพรีเซ็ตนี้"}
 	}
 	c := a.micLoad()
-	v, err := vmOpen(true)
-	if err != nil {
-		return micResult{Msg: err.Error(), Vm: vmDir() != ""}
-	}
-	fail := vmSet(v, micPresetLines(p))
-	vmClose(v)
 	c.Preset = name
-	a.micSave(c)
-	return micResult{Ok: len(fail) == 0, Vm: true, Running: true, Preset: name, Fail: fail, Setup: c.Setup, Autotune: c.Autotune}
+	return a.micSetTo(c)
 }
 
-func (a *app) micAutotune(on bool) micResult {
-	c := a.micLoad()
-	r := micResult{Vm: vmDir() != "", Preset: c.Preset, Setup: c.Setup}
-	if on {
-		lh := lhFind()
-		if lh == "" {
-			if err := lhDownload(); err != nil {
-				openURL("https://github.com/rolandoislas/LightHost/releases")
-				r.Need, r.Msg = "lighthost", "โหลด Light Host เองไม่ได้ ("+err.Error()+") เปิดหน้าดาวน์โหลดให้แล้ว ลงเสร็จกดเปิดออโต้จูนอีกครั้ง"
-				return r
-			}
-			lh = lhFind()
-		}
-		r.Lh = lh != ""
-		arch := peArch(lh)
-		gr := graillonDll(arch)
-		r.Gr = gr != "" || graillonAny()
-		if !r.Gr {
-			openURL("https://www.auburnsounds.com/products/Graillon.html")
-			r.Need, r.Msg = "graillon", "ยังไม่มี Graillon 2 (ออโต้จูนฟรี) เปิดหน้าโหลดให้แล้ว เลือก FREE edition ตอนติดตั้งติ๊ก VST2 64-bit ด้วย แล้วกดเปิดออโต้จูนอีกครั้ง"
-			return r
-		}
-		dev, plug := lhConfigure(lh, gr)
-		r.LhDev, r.LhPlug = dev, plug
-		startDetached(lh)
-		lhAutostart(lh, true)
-	}
-	v, err := vmOpen(true)
-	if err != nil {
-		r.Msg = err.Error()
-		return r
-	}
-	val := 0
-	if on {
-		val = 1
-	}
-	// insert ก่อน FX = ออโต้จูนก่อน Comp/Reverb
-	r.Fail = vmSet(v, []string{"Patch.PostFxInsert=0", fmt.Sprintf("Patch.insert[0]=%d", val), fmt.Sprintf("Patch.insert[1]=%d", val)})
-	vmClose(v)
-	if !on {
-		lhAutostart("", false)
-	}
-	c.Autotune = on
-	a.micSave(c)
-	r.Ok, r.Running, r.Autotune = true, true, on
+func (a *app) micSetTo(c micCfg) micResult {
+	msg := a.micApply(c)
+	r := a.micBase(a.micLoad())
+	r.Ok, r.Running, r.Msg = msg == "", true, msg
 	return r
 }
 
 // micUndo คืนลำโพง/ไมค์หลักของ Windows เป็นค่าเดิม ปิดออโต้จูน เอา Voicemeeter ออกจากเปิดเครื่อง (ไม่ถอนโปรแกรม)
 func (a *app) micUndo() micResult {
 	c := a.micLoad()
-	if v, err := vmOpen(false); err == nil {
-		vmSet(v, []string{"Patch.insert[0]=0", "Patch.insert[1]=0"})
-		vmClose(v)
-	}
 	if c.OldPlay != "" {
 		_ = winSetDefaultID(c.OldPlay)
 	}
@@ -513,7 +535,7 @@ func (a *app) micUndo() micResult {
 		_ = winSetDefaultID(c.OldRec)
 	}
 	vmAutostart(false)
-	lhAutostart("", false)
+	lhCleanup()
 	c.Setup, c.Autotune = false, false
 	a.micSave(c)
 	return micResult{Ok: true, Vm: vmDir() != ""}
@@ -536,345 +558,3 @@ func autoLnk(name, target string, on bool) {
 }
 
 func vmAutostart(on bool)            { autoLnk("Voicemeeter (Zan Mic)", vmExe(), on) }
-func lhAutostart(lh string, on bool) { autoLnk("Light Host (Zan Mic)", lh, on) }
-
-func startDetached(p string) {
-	c := exec.Command(p)
-	c.Dir = filepath.Dir(p)
-	_ = c.Start()
-	if c.Process != nil {
-		_ = c.Process.Release()
-	}
-}
-
-// ---------------------------------------------------------------- Light Host + Graillon --
-
-func lhRoot() string { return filepath.Join(os.Getenv("LOCALAPPDATA"), "ZanBooster", "LightHost") }
-
-func lhFind() string {
-	roots := []string{lhRoot(), filepath.Join(os.Getenv("ProgramFiles"), "Light Host"), filepath.Join(os.Getenv("ProgramFiles(x86)"), "Light Host")}
-	for _, r := range roots {
-		var hit string
-		_ = filepath.WalkDir(r, func(p string, d os.DirEntry, err error) error {
-			if err != nil || hit != "" {
-				return nil
-			}
-			if d.IsDir() && strings.Count(strings.TrimPrefix(p, r), string(os.PathSeparator)) > 3 {
-				return filepath.SkipDir
-			}
-			n := strings.ToLower(d.Name())
-			if !d.IsDir() && strings.HasSuffix(n, ".exe") && strings.Contains(n, "light") && strings.Contains(n, "host") && !strings.Contains(n, "setup") && !strings.Contains(n, "unins") {
-				hit = p
-			}
-			return nil
-		})
-		if hit != "" {
-			return hit
-		}
-	}
-	return ""
-}
-
-func lhDownload() error {
-	req, _ := http.NewRequest("GET", "https://api.github.com/repos/rolandoislas/LightHost/releases/latest", nil)
-	req.Header.Set("User-Agent", "ZanBooster")
-	resp, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	var rel struct {
-		Assets []struct {
-			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
-		} `json:"assets"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
-		return err
-	}
-	pick := -1
-	for i, as := range rel.Assets {
-		n := strings.ToLower(as.Name)
-		if !(strings.HasSuffix(n, ".exe") || strings.HasSuffix(n, ".zip")) || strings.Contains(n, "mac") || strings.Contains(n, "linux") {
-			continue
-		}
-		if pick < 0 || strings.Contains(n, "win") {
-			pick = i
-		}
-	}
-	if pick < 0 {
-		return errors.New("ไม่เจอไฟล์สำหรับ Windows")
-	}
-	as := rel.Assets[pick]
-	if err := os.MkdirAll(lhRoot(), 0755); err != nil {
-		return err
-	}
-	dst := filepath.Join(lhRoot(), filepath.Base(as.Name))
-	r2, err := (&http.Client{Timeout: 120 * time.Second}).Get(as.URL)
-	if err != nil {
-		return err
-	}
-	defer r2.Body.Close()
-	f, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	_, err = io.Copy(f, r2.Body)
-	f.Close()
-	if err != nil {
-		return err
-	}
-	n := strings.ToLower(as.Name)
-	if strings.HasSuffix(n, ".zip") {
-		return unzipTo(dst, lhRoot())
-	}
-	if strings.Contains(n, "setup") || strings.Contains(n, "install") {
-		c := exec.Command(dst)
-		return c.Run()
-	}
-	return nil
-}
-
-func peArch(p string) string {
-	f, err := pe.Open(p)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	switch f.FileHeader.Machine {
-	case pe.IMAGE_FILE_MACHINE_AMD64:
-		return "x64"
-	case pe.IMAGE_FILE_MACHINE_I386:
-		return "x86"
-	}
-	return ""
-}
-
-func vstRoots() []string {
-	pf, pf86, cf := os.Getenv("ProgramFiles"), os.Getenv("ProgramFiles(x86)"), os.Getenv("CommonProgramFiles")
-	return []string{filepath.Join(cf, "VST2"), filepath.Join(pf, "VSTPlugins"), filepath.Join(pf, "Steinberg", "VSTPlugins"),
-		filepath.Join(cf, "Steinberg", "VST2"), filepath.Join(pf86, "VSTPlugins"), filepath.Join(pf86, "Steinberg", "VSTPlugins")}
-}
-
-// graillonDll หา Graillon แบบ VST2 (.dll) ที่ตรงกับ Light Host (x64/x86) · arch ว่าง = ตัวไหนก็ได้
-func graillonDll(arch string) string {
-	for _, r := range vstRoots() {
-		var hit string
-		_ = filepath.WalkDir(r, func(p string, d os.DirEntry, err error) error {
-			if err != nil || hit != "" {
-				return nil
-			}
-			n := strings.ToLower(d.Name())
-			if !d.IsDir() && strings.Contains(n, "graillon") && strings.HasSuffix(n, ".dll") && (arch == "" || peArch(p) == arch) {
-				hit = p
-			}
-			return nil
-		})
-		if hit != "" {
-			return hit
-		}
-	}
-	return ""
-}
-
-func graillonAny() bool {
-	m, _ := filepath.Glob(filepath.Join(os.Getenv("CommonProgramFiles"), "VST3", "*Graillon*"))
-	return len(m) > 0
-}
-
-// lhConfigure เขียนไฟล์ตั้งค่าของ Light Host เอง (%APPDATA%\Light Host\Light Host.settings, รูปแบบ JUCE PropertiesFile)
-// เสียง = ASIO "Voicemeeter Insert" ช่อง 1+2 (ไมค์) · ใส่ Graillon (VST2) เข้าเชน · สำรองไฟล์เดิมเป็น .zanbak
-func lhConfigure(lh, gr string) (dev, plug bool) {
-	for _, p := range procByPath(lh) {
-		_ = p.Kill()
-	}
-	time.Sleep(800 * time.Millisecond)
-	asio := ""
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\ASIO`, registry.ENUMERATE_SUB_KEYS); err == nil {
-		names, _ := k.ReadSubKeyNames(-1)
-		k.Close()
-		for _, n := range names {
-			l := strings.ToLower(n)
-			if strings.Contains(l, "voicemeeter") && strings.Contains(l, "insert") {
-				asio = n
-				break
-			}
-		}
-	}
-	dir := filepath.Join(os.Getenv("APPDATA"), "Light Host")
-	_ = os.MkdirAll(dir, 0755)
-	file := filepath.Join(dir, "Light Host.settings")
-	vals := lhRead(file)
-	if b, err := os.ReadFile(file); err == nil {
-		bak := file + ".zanbak"
-		if !fileExists(bak) {
-			_ = os.WriteFile(bak, b, 0644)
-		}
-	}
-	if asio != "" {
-		vals["audioDeviceState"] = lhVal{Xml: fmt.Sprintf(`<DEVICESETUP deviceType="ASIO" audioOutputDeviceName=%q audioInputDeviceName=%q audioDeviceRate="48000" audioDeviceBufferSize="256" audioDeviceInChans="11" audioDeviceOutChans="11"/>`, xmlEsc(asio), xmlEsc(asio))}
-		dev = true
-	}
-	if gr != "" {
-		name, ver, fmtName := "Graillon 2", "", "VST"
-		st, _ := os.Stat(gr)
-		ft := int64(0)
-		if st != nil {
-			ft = st.ModTime().UnixMilli()
-		}
-		pl := fmt.Sprintf(`<KNOWNPLUGINS><PLUGIN name=%q format=%q category="Effect" manufacturer="Auburn Sounds" version=%q file=%q uid="0" isInstrument="0" fileTime="%x" numInputs="2" numOutputs="2" isShell="0"/></KNOWNPLUGINS>`,
-			name, fmtName, ver, xmlEsc(gr), ft)
-		vals["pluginList"] = lhVal{Xml: pl}
-		vals["pluginListActive"] = lhVal{Xml: pl}
-		vals["plugin-order-"+name+ver+fmtName] = lhVal{Val: "1"}
-		vals["plugin-bypass-"+name+ver+fmtName] = lhVal{Val: "0"}
-		plug = true
-	}
-	_ = lhWrite(file, vals)
-	return
-}
-
-type lhVal struct{ Val, Xml string }
-
-func xmlEsc(s string) string {
-	var b strings.Builder
-	_ = xml.EscapeText(&b, []byte(s))
-	return b.String()
-}
-
-// lhRead อ่าน <PROPERTIES><VALUE name val/> หรือ <VALUE name><xml/></VALUE>
-func lhRead(file string) map[string]lhVal {
-	m := map[string]lhVal{}
-	b, err := os.ReadFile(file)
-	if err != nil {
-		return m
-	}
-	var doc struct {
-		Values []struct {
-			Name  string `xml:"name,attr"`
-			Val   string `xml:"val,attr"`
-			Inner string `xml:",innerxml"`
-		} `xml:"VALUE"`
-	}
-	if xml.Unmarshal(b, &doc) != nil {
-		return m
-	}
-	for _, v := range doc.Values {
-		if in := strings.TrimSpace(v.Inner); in != "" {
-			m[v.Name] = lhVal{Xml: in}
-		} else {
-			m[v.Name] = lhVal{Val: v.Val}
-		}
-	}
-	return m
-}
-
-func lhWrite(file string, m map[string]lhVal) error {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var b strings.Builder
-	b.WriteString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n\r\n<PROPERTIES>\r\n")
-	for _, k := range keys {
-		v := m[k]
-		if v.Xml != "" {
-			fmt.Fprintf(&b, "  <VALUE name=\"%s\">\r\n    %s\r\n  </VALUE>\r\n", xmlEsc(k), v.Xml)
-		} else {
-			fmt.Fprintf(&b, "  <VALUE name=\"%s\" val=\"%s\"/>\r\n", xmlEsc(k), xmlEsc(v.Val))
-		}
-	}
-	b.WriteString("</PROPERTIES>\r\n")
-	return os.WriteFile(file, []byte(b.String()), 0644)
-}
-
-func procByPath(exe string) []*os.Process {
-	var out []*os.Process
-	if exe == "" {
-		return out
-	}
-	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
-	if err != nil {
-		return out
-	}
-	defer windows.CloseHandle(snap)
-	var pe32 windows.ProcessEntry32
-	pe32.Size = uint32(unsafe.Sizeof(pe32))
-	base := strings.ToLower(filepath.Base(exe))
-	for err = windows.Process32First(snap, &pe32); err == nil; err = windows.Process32Next(snap, &pe32) {
-		if strings.ToLower(windows.UTF16ToString(pe32.ExeFile[:])) == base {
-			if p, e := os.FindProcess(int(pe32.ProcessID)); e == nil {
-				out = append(out, p)
-			}
-		}
-	}
-	return out
-}
-
-// micKaraoke เปิด YouTube ใน Edge แล้วตั้งให้เสียงของ Edge ออก Voicemeeter AUX Input (เพลงเข้าหูฟัง + ไมค์ในเกม)
-// แยกเป็น Edge เพื่อไม่ให้เบราว์เซอร์ที่ใช้ทั่วไปส่งเสียงอื่นเข้าไมค์ · arg = คำค้น (ว่าง = karaoke)
-func (a *app) micKaraoke(q string) micResult {
-	c := a.micLoad()
-	r := micResult{Vm: vmDir() != "", Setup: c.Setup, Preset: c.Preset, Autotune: c.Autotune}
-	if !c.Setup {
-		r.Msg = "กดตั้งค่าให้อัตโนมัติก่อน"
-		return r
-	}
-	edge := ""
-	for _, d := range []string{os.Getenv("ProgramFiles(x86)"), os.Getenv("ProgramFiles")} {
-		if p := filepath.Join(d, "Microsoft", "Edge", "Application", "msedge.exe"); fileExists(p) {
-			edge = p
-			break
-		}
-	}
-	if edge == "" {
-		r.Need, r.Msg = "mixer", "ไม่เจอ Microsoft Edge เปิดเพลงในแอปอื่นแล้วตั้งเสียงออก Voicemeeter AUX Input ในหน้าตั้งเสียงแยกแอป"
-		return r
-	}
-	q = strings.TrimSpace(q)
-	if q == "" {
-		q = "karaoke"
-	}
-	u := "https://www.youtube.com/results?search_query=" + strings.ReplaceAll(url.QueryEscape(q), "+", "%20")
-	// เปิดผ่าน explorer (microsoft-edge:) ให้ Edge ไม่ติดสิทธิ์ Admin ของ Zan Booster
-	cmd := exec.Command(filepath.Join(os.Getenv("WINDIR"), "explorer.exe"), "microsoft-edge:"+u)
-	_ = cmd.Start()
-	if cmd.Process != nil {
-		_ = cmd.Process.Release()
-	}
-	aux := ""
-	for _, d := range audioList(0) {
-		if strings.HasPrefix(strings.ToLower(d.name), "voicemeeter aux input") {
-			aux = d.id
-			break
-		}
-	}
-	if aux == "" {
-		r.Need, r.Msg = "mixer", "ไม่เจอช่อง Voicemeeter AUX Input ลองกดตั้งค่าใหม่อีกครั้ง"
-		return r
-	}
-	// รอ Edge เปิดโปรเซสเสียง แล้วตั้งทุกโปรเซสของ Edge (Windows จำไว้ให้ครั้งต่อไป)
-	var lastErr error
-	for i := 0; i < 8; i++ {
-		time.Sleep(1500 * time.Millisecond)
-		if n, err := appRoute(pidsByName("msedge.exe"), aux); err == nil && n > 0 {
-			r.Ok = true
-			lastErr = nil
-			if i >= 2 {
-				break
-			}
-		} else {
-			lastErr = err
-		}
-	}
-	if !r.Ok {
-		r.Need = "mixer"
-		r.Msg = "ตั้งให้ Edge ออกไมค์เองไม่ได้ ตั้งเองครั้งเดียว: ในหน้าที่เปิดให้ เลือก Microsoft Edge แล้วเปลี่ยน Output เป็น Voicemeeter AUX Input"
-		if lastErr != nil {
-			r.Msg += " (" + lastErr.Error() + ")"
-		}
-		openURL("ms-settings:apps-volume")
-	}
-	return r
-}

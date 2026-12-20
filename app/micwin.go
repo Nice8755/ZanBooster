@@ -237,7 +237,10 @@ func appRoute(pids []uint32, devID string) (int, error) {
 		}
 		defer f.call(2)
 		full := `\\?\SWD#MMDEVAPI#` + devID + `#{e6327cad-dcec-4949-ae8a-991e976a79d2}`
-		h, err := hstr(full)
+		var h uintptr // ว่าง = คืนค่าเริ่มต้นของ Windows
+		if devID != "" {
+			h, err = hstr(full)
+		}
 		if err != nil {
 			return err
 		}
