@@ -9,9 +9,9 @@
     "notes": "ไมค์ร้องเพลงใหม่ ดีเลย์น้อยลงมาก ไม่ใช้ Voicemeeter แล้ว ออโต้จูนเลือกคีย์ได้ เสียงร้อง 7 แบบ"
   },
   "vip": {
-    "version": "4.21.27",
-    "sha256": "384cf35ac32fbc95ece647e1ea469c8982c6c2d65adf161a5266359da1b43b48",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/fc31b5649c17fca58fa28b2bbf193221478a9823/ZanBooster.exe",
-    "notes": "พรีเซ็ต Zan ชุดใหม่ ฟ้าไม่มีเส้น แสงไฟถนนเปลี่ยนสีตามหลอด"
+    "version": "4.21.28",
+    "sha256": "76a079cef06ac095c913c120399e01cfe05dcdab2c982e1d523ee9fe7dfd3995",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/9abe4db027912d0a25308e50e28758d067a86d33/ZanBooster.exe",
+    "notes": "ไมค์ร้องเพลงใหม่ ดีเลย์น้อยลงมาก ไม่ใช้ Voicemeeter แล้ว ออโต้จูนเลือกคีย์ได้ เสียงร้อง 7 แบบ"
   }
 }
