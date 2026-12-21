@@ -149,7 +149,11 @@ int main(int argc, char **argv)
 	ID3D11DeviceContext *dc[16] = {}; std::vector<ID3D11ShaderResourceView *> wide;
 	if (many) { for (auto &c : dc) if (FAILED(dev->CreateDeferredContext(0, &c))) { printf("E2E deferred failed\n"); return 2; } for (int i = 0; i < 128; ++i) wide.push_back(srv[i % N]); }
 	LARGE_INTEGER qf, q0; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); double worst = 0, total = 0; int slow = 0;
+	// 4.21.34 ZAN_ENDAT=มิลลิวินาที: ถ่ายที่เวลาเดียวกันทุกรอบ (นาฬิกาของเอฟเฟกต์เริ่มตอนสร้าง swap chain) เทียบของที่ขยับได้
+	const ULONGLONG endAt = [] { char b[16] = {}; return GetEnvironmentVariableA("ZAN_ENDAT", b, 16) > 0 ? ULONGLONG(atoi(b)) : 0ull; }(), loop0 = GetTickCount64();
+	if (endAt) frames = 0x7FFFFFF0;
 	for (int f = 0; f < frames; ++f) {
+		if (endAt && frames == 0x7FFFFFF0 && GetTickCount64() - loop0 >= endAt) { printf("E2E endat frame %d\n", f); frames = f + 1; }
 		if (dragT && f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); } // run_pick.py moves the mouse from outside
 		{ LARGE_INTEGER q1; QueryPerformanceCounter(&q1); const double ms = (q1.QuadPart - q0.QuadPart) * 1000.0 / qf.QuadPart; q0 = q1; if (f > 300) { worst = std::max(worst, ms); total += ms; slow += ms > 200; } if (many && total > 90000) { printf("E2E STALL at frame %d\n", f); break; } }
 		MSG msg;
