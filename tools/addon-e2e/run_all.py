@@ -211,7 +211,7 @@ for name, pv in mine((('petal0', 0), ('petal1', 1), ('petal3', 3))):  # petal3 =
     if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l or 'creenshot' in l or 'arning' in l)[:4000])
 
 # 4.21.24 screenshot like FiveM: BGRA screen + HUD drawn after the scene -> saved picture has true colours and no HUD
-shotr = {}
+shotr = {}; linkr = {}
 for name, key in mine((('shotK', 123), ('shotP', 44))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
@@ -219,13 +219,36 @@ for name, key in mine((('shotK', 123), ('shotP', 44))):
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
     shots = os.path.join(dd, 'shots')
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=0\r\nShotClip=1\r\n' + ('ShotKey=123\r\n' if key != 44 else ''))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=0\r\nShotClip=1\r\nShotLink=1\r\n' + ('ShotKey=123\r\n' if key != 44 else ''))
+    # 4.21.31 stand-in for the Zan Booster program: answer the add-on's link request
+    import threading, time
+    LINK = 'https://zan-stats.zanhub.workers.dev/i/' + name.lower() + 'e2etest.jpg'; asked = []; stop = threading.Event()
+    def answer():
+        rq = os.path.join(dd, 'Zan_Shot.req')
+        while not stop.is_set():
+            time.sleep(.1)
+            try:
+                q = open(rq, encoding='utf-8').read().splitlines(); os.remove(rq)
+                asked.append(q); open(os.path.join(dd, 'Zan_Shot.tmp'), 'w', newline='').write(q[0] + '\n' + LINK + '\n')
+                os.replace(os.path.join(dd, 'Zan_Shot.tmp'), os.path.join(dd, 'Zan_Shot.res'))
+            except OSError: pass
+    th = threading.Thread(target=answer, daemon=True); th.start()
     env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY=str(key), ZAN_BGRA='1', ZAN_SKYTEST='0')
     try:
         subprocess.run([os.path.join(dd, 'e2e_all.exe'), '900'], cwd=dd, env=env, capture_output=True, text=True, timeout=240)
     except subprocess.TimeoutExpired:
         pass
-    import time; time.sleep(1.5)
+    time.sleep(1.5); stop.set(); th.join(2)
+    ctypes.windll.kernel32.GlobalLock.restype = ctypes.c_void_p; ctypes.windll.kernel32.GlobalLock.argtypes = [ctypes.c_void_p]
+    ctypes.windll.kernel32.GlobalUnlock.argtypes = [ctypes.c_void_p]; u = ctypes.windll.user32; u.GetClipboardData.restype = ctypes.c_void_p
+    text = ''
+    if u.OpenClipboard(None):
+        hg = u.GetClipboardData(13)
+        if hg:
+            text = ctypes.wstring_at(ctypes.windll.kernel32.GlobalLock(hg)); ctypes.windll.kernel32.GlobalUnlock(hg)
+        u.CloseClipboard()
+    linkr[name] = (text == LINK, bool(u.IsClipboardFormatAvailable(8)), bool(asked) and os.path.exists(asked[-1][1]))
+    print('LINK', name, 'text', repr(text), 'picture+file', linkr[name][1:], 'asked', asked)
     jp = sorted(f for f in os.listdir(shots) if f.lower().endswith('.jpg')) if os.path.isdir(shots) else []
     lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
     pl = next((l for l in log.splitlines() if l.startswith('petal=')), 'no petal line')
@@ -327,7 +350,7 @@ for name, pv, fr in mine((('land0', 0, 1400), ('land1', 1, 1400), ('land1b', 1, 
     print('LAND', name, [l for l in log.splitlines() if l.startswith(('campos=', 'petal=', 'late='))], 'errors', errs[:3])
     if errs: lampbad.append(name + ': effect does not compile ' + errs[0][-300:])
 
-NAMES = ('res', 'mig', 'pick', 'twin', 'clean', 'churn', 'disk', 'petal', 'shotr', 'sky', 'lamp', 'lampbad', 'land')
+NAMES = ('res', 'mig', 'pick', 'twin', 'clean', 'churn', 'disk', 'petal', 'shotr', 'linkr', 'sky', 'lamp', 'lampbad', 'land')
 if PART:
     import pickle, glob
     pdir = os.path.join(root, 'parts'); os.makedirs(pdir, exist_ok=True)
@@ -465,6 +488,7 @@ for name in ('petal1', 'petal3'):
     if not any(f.lower().endswith('.jpg') for f in jp): bad.append(f'{name}: PrintScreen saved no jpg ({jp})')
     if not clip: bad.append(f'{name}: picture not copied to the clipboard ({pl})')
 for name in ('shotK', 'shotP'):
+    if linkr.get(name) != (True, True, True): bad.append(f'{name}: link not pasteable (text, picture, file) {linkr.get(name)}')
     jp, pl, shres = shotr.get(name, ([], '', None))
     if not jp: bad.append(f'{name}: no picture saved'); continue
     if shres is None: bad.append(f'{name}: picture unreadable'); continue
