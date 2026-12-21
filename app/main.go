@@ -86,6 +86,14 @@ func main() {
 		runGameModeHelper()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--mic" {
+		runMicEngine()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--karaoke" {
+		runKaraoke(strings.Join(os.Args[2:], " "))
+		return
+	}
 	if handleLinkArg() { // เปิดจากลิงก์ zanbooster:// ขณะหน้าโปรแกรมเปิดอยู่: ส่งต่อให้ตัวเดิมแล้วจบ
 		return
 	}
@@ -244,6 +252,7 @@ func main() {
 	}
 	cleanupOldExe()
 	go a.ensureGameModeHelper()
+	go a.micGuard()      // ไมค์ร้องเพลงตั้งไว้แล้ว: เปิดตัวทำเสียงร้องต่อ
 	go a.gameModeRelay()
 	a.loadRemoteConfig()
 	go a.licRecheck()

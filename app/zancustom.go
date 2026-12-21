@@ -69,6 +69,9 @@ func (a *app) zanCustom(dir, arg string) reshadeState {
 			return reshadeState{Msg: "ชื่อพรีเซ็ตไม่ถูกต้อง"}
 		}
 		nf := filepath.Join(plugins, "Zan_"+name+".ini")
+		if b, err := os.ReadFile(nf); err == nil && string(b) != zanCustomBody(opt) { // 4.21.27 ลูกค้าปรับเองในเกมไว้ = เก็บของเดิมไว้ข้าง ๆ
+			_ = os.WriteFile(nf+".zanbak", b, 0o644)
+		}
 		if err := os.WriteFile(nf, []byte(zanCustomBody(opt)), 0o644); err != nil {
 			return reshadeState{Msg: "เขียนไฟล์พรีเซ็ตไม่ได้: " + err.Error()}
 		}

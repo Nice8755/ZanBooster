@@ -9,7 +9,7 @@ import (
 
 func TestZanAssets(t *testing.T) {
 	zgLoad()
-	if !strings.HasPrefix(zgSrc, "// ZanGrade.fx") || len(zgSrc) != 26626 {
+	if !strings.HasPrefix(zgSrc, "// ZanGrade.fx") || len(zgSrc) != 28748 {
 		t.Fatalf("ZanGrade.fx ถอดไม่ถูก (%d)", len(zgSrc))
 	}
 	if !strings.Contains(zsTmpl, "ZAN_SHARP_ON %s") {

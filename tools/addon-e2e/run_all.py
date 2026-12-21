@@ -100,6 +100,28 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
     if os.path.exists(lg): print(''.join('LOG ' + l for l in open(lg) if 'pair' in l or 'slots' in l or 'jobs' in l))
     print('TWIN', name, 'small', twin[name][0] if twin[name] else out[-200:], 'full', twin[name][1] if twin[name] else '')
 
+# 4.21.26 clean roads: litter decal must vanish (alpha 0), a worn line must become one solid colour that follows the line colour slider (cells are drawn over magenta)
+clean = {}
+for name, conf, env2 in (('cleanoff', 'World=0', {}), ('clean', 'World=1\r\nStyle1=14', {}), ('cleanfetch', 'World=1\r\nStyle1=14', {'ZAN_NOHOLD': '1'}), ('cleanhue', 'World=1\r\nStyle1=14\r\nLineHue=0.5', {})):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\n' + conf + '\r\n')
+    try:
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1500'], cwd=dd, capture_output=True, text=True, timeout=240, env=dict(os.environ, ZAN_CLEANTEST='1', **env2)).stdout
+    except subprocess.TimeoutExpired:
+        out = 'TIMEOUT'
+    line = next((l for l in out.splitlines() if l.startswith('E2E cells')), '')
+    clean[name] = [tuple(map(float, c.split(','))) for c in line.split()[2:]]
+    print('CLEAN', name, 'litter', clean[name][0] if clean[name] else out[-200:], 'line', clean[name][7] if clean[name] else '')
+    try:
+        from PIL import Image
+        b = io.BytesIO(); Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB').crop((0, 0, 768, 256)).save(b, 'JPEG', quality=85); s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e)
+
 # 4.21.19 aurora on while the game keeps loading and dropping textures: the add-on used to lock itself and take the game down (std::system_error)
 churn = {}
 for name, env2 in (('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
@@ -177,7 +199,44 @@ for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own s
     print('PETAL', name, 'fx', fx, 'shots', jp, 'clipboard', clip, pl, 'errors', errs[:3])
     if errs or name == 'petal1': print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Zan' in l or 'rror' in l or 'creenshot' in l or 'arning' in l)[:4000])
 
-# 4.21.20 whole sky: only far pixels change, ground and HUD stay, the sky turns with the camera
+# 4.21.24 screenshot like FiveM: BGRA screen + HUD drawn after the scene -> saved picture has true colours and no HUD
+shotr = {}
+for name, key in (('shotK', 123), ('shotP', 44)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    shots = os.path.join(dd, 'shots')
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[INPUT]\r\nKeyScreenshot=44,0,0,0\r\n[SCREENSHOT]\r\nSavePath=' + shots + '\r\nFileFormat=2\r\nJPEGQuality=95\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=0\r\nShotClip=1\r\n' + ('ShotKey=123\r\n' if key != 44 else ''))
+    env = dict(os.environ, ZAN_POST='1', ZAN_SHOTKEY=str(key), ZAN_BGRA='1', ZAN_SKYTEST='0')
+    try:
+        subprocess.run([os.path.join(dd, 'e2e_all.exe'), '900'], cwd=dd, env=env, capture_output=True, text=True, timeout=240)
+    except subprocess.TimeoutExpired:
+        pass
+    import time; time.sleep(1.5)
+    jp = sorted(f for f in os.listdir(shots) if f.lower().endswith('.jpg')) if os.path.isdir(shots) else []
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    pl = next((l for l in log.splitlines() if l.startswith('petal=')), 'no petal line')
+    shres = None
+    try:
+        from PIL import Image
+        scr = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
+        pic = Image.open(os.path.join(shots, jp[-1])).convert('RGB')
+        for nm, im in (('screen', scr), ('photo', pic)):
+            b = io.BytesIO(); im.resize((384, 320)).save(b, 'JPEG', quality=85); s64 = base64.b64encode(b.getvalue()).decode()
+            for i in range(0, len(s64), 3000): print('IMG', name + nm, i, s64[i:i + 3000])
+        def mean(im, box):
+            c = im.crop(box); px = list(c.getdata()); n = len(px)
+            return [sum(p[k] for p in px) / n for k in range(3)]
+        hud = (152, 42, 208, 98)
+        # outside the HUD: the whole bottom part of the screen (cells 6..29)
+        rest = (0, 128, pic.size[0], pic.size[1])
+        shres = (mean(scr, hud), mean(pic, hud), mean(scr, rest), mean(pic, rest), mean(pic, (130, 2, 148, 30)))
+    except Exception as e: print('no shot', name, e)
+    shotr[name] = (jp, pl, shres)
+    print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
+
 sky = {}
 for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('skynodepth', 4, None)):
     dd = os.path.join(work, name)
@@ -203,6 +262,36 @@ for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3'
     except Exception as e: print('no shot', name, e, out[-200:])
     print('SKY', name, next((l for l in log.splitlines() if l.startswith('fullsky=')), 'no line'), next((l for l in log.splitlines() if l.startswith('late=')), ''), 'errors', errs[:3])
     if errs: print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Sky' in l or 'rror' in l)[:3000])
+
+# 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
+lamp = {}; lampbad = []
+for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle16=%d\r\n' % st)
+    if name == 'lamp0':  # the colour effect of the program itself: must compile in the real ReShade
+        import gzip
+        raw = open(os.path.join(root, 'app', 'assets', 'zg.bin'), 'rb').read(); key = b'ZanBooster-fx'
+        fx = gzip.decompress(bytes(b ^ key[i % len(key)] for i, b in enumerate(raw)))
+        open(os.path.join(dd, 'ZanGrade.fx'), 'wb').write(fx)
+    env = dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_NIGHT=str(night))
+    try: subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired: pass
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    rl = os.path.join(dd, 'ReShade.log'); rlog = open(rl, encoding='utf-8', errors='replace').read() if os.path.exists(rl) else ''
+    errs = [l for l in rlog.splitlines() if ('ZanLight' in l or 'ZanGrade' in l) and ('rror' in l or 'ailed' in l)]
+    if errs: lampbad.append(name + ': effect does not compile ' + errs[0][-300:])
+    if name == 'lamp0':
+        g = [l for l in rlog.splitlines() if 'ZanGrade' in l]; print('GRADE', g[:4])
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
+        lamp[name] = [im.getpixel(p) for p in ((180, 420), (520, 420), (300, 300), (180, 70))]
+    except Exception as e: print('no shot', name, e)
+    print('LAMP', name, lamp.get(name), [l for l in log.splitlines() if l.startswith(('lamplight=', 'fullsky=', 'late='))], 'errors', errs[:3])
 
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
@@ -253,6 +342,14 @@ for name, (k, qh, txt) in pick.items():
     x0, y0, x1, y1 = map(int, m['box'].split(','))
     if x0 < cx - 16 or y0 < cy - 16 or x1 > cx + 144 or y1 > cy + 144 or int(m['cells']) < 30: bad.append(f'{name}: outline wrong ({txt})')
     else: print(f'{name}: mark box PASS ({txt})')
+co = clean.get('cleanoff', [])
+if len(co) != N or diff(co[0], (255, 0, 255)) < 60: bad.append(f'cleanoff: test litter not visible {co[:1]}')
+for name in ('clean', 'cleanfetch', 'cleanhue'):
+    c = clean.get(name, [])
+    if len(c) != N: bad.append(f'{name}: no result'); continue
+    if diff(c[0], (255, 0, 255)) > 1.5: bad.append(f'{name}: litter still there {c[0]}')
+    if name != 'cleanhue' and abs(c[7][1] - 112) > 10: bad.append(f'{name}: line is not solid white {c[7]} (want green near 112)')
+if len(clean.get('cleanhue', [])) == N and len(clean.get('clean', [])) == N and diff(clean['cleanhue'][7], clean['clean'][7]) < 40: bad.append('line colour slider does nothing')
 for name, t in twin.items():
     if len(t) != N: bad.append(f'{name}: no result'); continue
     if name.startswith('wall'): # walls found from how the game draws them (nothing marked)
@@ -281,6 +378,15 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
+bad += lampbad
+l0, l3, d0, d3 = (lamp.get(n) for n in ('lamp0', 'lamp3', 'lampday0', 'lampday'))
+if not (l0 and l3 and d0 and d3): bad.append('lamp: no picture')
+else:
+    if l3[0][2] - l3[0][0] < 40: bad.append(f'lamp: light on the ground keeps its colour {l3[0]}')
+    if diff(l3[1], l0[1]) > 12: bad.append(f'lamp: strong colours touched {l0[1]} {l3[1]}')
+    if diff(l3[2], l0[2]) > 3: bad.append(f'lamp: dark ground touched {l0[2]} {l3[2]}')
+    if diff(l3[3], l0[3]) > 3: bad.append(f'lamp: HUD touched {l0[3]} {l3[3]}')
+    if max(diff(x, y) for x, y in zip(d0, d3)) > 3: bad.append(f'lamp: day changed {d0} {d3}')
 def pxdiff(a, b):
     if a is None or b is None or a.size != b.size: return -1
     from PIL import ImageChops
@@ -297,6 +403,15 @@ for name in ('petal1', 'petal3'):
     if not (0.005 < frac < 0.25): bad.append(f'{name}: petals cover {frac * 100:.2f}% of the screen (want 0.5-25%)')
     if not any(f.lower().endswith('.jpg') for f in jp): bad.append(f'{name}: PrintScreen saved no jpg ({jp})')
     if not clip: bad.append(f'{name}: picture not copied to the clipboard ({pl})')
+for name in ('shotK', 'shotP'):
+    jp, pl, shres = shotr.get(name, ([], '', None))
+    if not jp: bad.append(f'{name}: no picture saved'); continue
+    if shres is None: bad.append(f'{name}: picture unreadable'); continue
+    sh, ph, sr, pr, pc = shres
+    if 'nohud=1' not in pl: bad.append(f'{name}: not taken before the HUD ({pl})')
+    if max(abs(a - b) for a, b in zip(sr, pr)) > 10: bad.append(f'{name}: colours differ from the screen {[round(v) for v in sr]} vs {[round(v) for v in pr]}')
+    if max(abs(a - b) for a, b in zip(ph, pc)) > 14: bad.append(f'{name}: HUD still in the picture (HUD area {[round(v) for v in ph]}, scene {[round(v) for v in pc]})')
+    if max(abs(a - b) for a, b in zip(sh, ph)) < 10: bad.append(f'{name}: test HUD not visible on screen')
 if p0[0] is not None and 'found=1' not in p0[4]: bad.append(f'petal0: technique not found ({p0[4]})')
 if bad:
     print('E2E FAIL:'); [print('  ' + b) for b in bad]; sys.exit(1)

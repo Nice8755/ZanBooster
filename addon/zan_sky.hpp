@@ -95,7 +95,12 @@ inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, ui
 		const float fl = std::floor(x); const int i = int(fl); const float f = x - fl, e = f * f * (3 - 2 * f);
 		const int a = ((i % per) + per) % per, b = (a + 1) % per;
 		return rnd(uint32_t(a), 7, s) + (rnd(uint32_t(b), 7, s) - rnd(uint32_t(a), 7, s)) * e; };
-	const float drift = t * TAU;
+	// 4.21.25 เคลื่อนไหวแบบจริง: ม่านแทบอยู่กับที่ รูปทรงค่อย ๆ เปลี่ยน แสงสว่างขึ้นแล้วจางเป็นช่วง ๆ (เดิมคลื่นทั้งเส้นวิ่งรอบฟ้า)
+	// mo = ลายที่ค่อย ๆ กลายเป็นลายอื่นแล้ววนกลับมาต่อกันพอดี ไม่มีการเลื่อนซ้ายขวา
+	const float w1 = t * TAU, c1 = std::cos(w1), s1 = std::sin(w1);
+	auto mo = [&](float x, int per, uint32_t s, int k, float off) {
+		const float an = w1 * k + off;
+		return .5f + .75f * ((n1(x, per, s) - .5f) * std::cos(an) + (n1(x + .37f, per, s + 977) - .5f) * std::sin(an)) + .25f * (n1(x, per, s + 313) - .5f); };
 	for (uint32_t y = 0; y < H; ++y)
 		for (uint32_t x = 0; x < W; ++x) {
 			float *p = &px[(size_t(y) * W + x) * 4];
@@ -103,18 +108,18 @@ inline void aurora(uint32_t W, uint32_t H, std::vector<float> &px, float amt, ui
 			float g[3] = { 0, 0, 0 };
 			for (int i = 0; i < 2; ++i) {
 				// แนวม่าน: คลื่นใหญ่ช้า + พับเล็ก ๆ
-				const float v0 = .56f - .09f * i + .07f * std::sin(TAU * u + ph + i * 2.4f + drift) + .025f * std::sin(TAU * 4 * u + ph * 3 + i * 1.3f - drift * 2)
+				const float v0 = .56f - .09f * i + .07f * std::sin(TAU * u + ph + i * 2.4f) + .025f * std::sin(TAU * 4 * u + ph * 3 + i * 1.3f)
+					+ .030f * (c1 * std::sin(TAU * 2 * u + ph * 2 + i) + s1 * std::sin(TAU * 3 * u + ph + i * 1.7f))
 					+ .012f * (n1(u * 24 + i * 5, 24, seed + 3 + i) - .5f);
 				const float dy = v0 - v; // บวก = สูงกว่าขอบล่าง
-				const float h = .16f + .10f * n1(u * 6 + t * 6, 6, seed + 11 + i); // ความสูงม่านไม่เท่ากัน
+				const float h = .16f + .10f * mo(u * 6, 6, seed + 11 + i, 1, i * 2.f); // ความสูงม่านไม่เท่ากัน
 				const float body = dy < 0 ? std::exp(-dy * dy * 2600.f) : std::exp(-dy / h) * (1 - .55f * std::exp(-dy * 90.f)) + .55f * std::exp(-dy * 90.f);
 				// ริ้วแสง: สองชั้น ละเอียด + กลาง (ขยับช้า ๆ ตามจังหวะ)
 				// ริ้วอยู่กับที่ (เลื่อนทีละจังหวะแล้วกระตุก) ม่านกับความแรงตามแนวยาวไหลแทน · เลื่อนครบรอบพอดี = วนต่อกันไม่สะดุด
-				const float sh = t;
-				const float r1 = n1(u * 96, 96, seed + 21 + i), r2 = n1(u * 34 + sh * 2, 34, seed + 41 + i);
-				const float rays = .35f + .65f * std::pow(r1 * .55f + r2 * .45f, 2.2f) * 1.6f;
+				const float r1 = mo(u * 96, 96, seed + 21 + i, 4, 1.f), r2 = mo(u * 34, 34, seed + 41 + i, 3, i * 1.f);
+				const float rays = .35f + .65f * std::pow(std::max(0.f, r1 * .55f + r2 * .45f), 2.2f) * 1.6f;
 				// ความแรงตามแนวยาว: มีช่วงจาง/ขาด ไม่ใช่สว่างทั้งเส้น
-				const float along = sstep(.25f, .75f, n1(u * 5 + i * 2 + sh * 5, 5, seed + 61 + i));
+				const float along = sstep(.25f, .75f, mo(u * 5 + i * 2, 5, seed + 61 + i, 2, i * 2.f));
 				const float w = body * rays * (.15f + .85f * along) * (i ? .55f : 1.f);
 				const float top = sstep(.02f, .20f, dy); // สูงขึ้น = เขียวจางลง ม่วงแดงอ่อน
 				const float edge = std::exp(-std::fabs(dy) * 140.f); // ขอบล่างขาวอมเขียว
