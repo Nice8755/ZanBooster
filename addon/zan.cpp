@@ -2120,7 +2120,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.33 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.34 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);

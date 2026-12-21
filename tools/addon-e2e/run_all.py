@@ -281,7 +281,7 @@ for name, key in mine((('shotK', 123), ('shotP', 44))):
     print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
 
 sky = {}
-for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky3h', 3, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None))):
+for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky3h', 3, 30), ('skynodepth', 4, None))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -290,8 +290,9 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
     open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nFullSky=%d\r\n' % st + ('FullSkyAmt=0.5\r\n' if name == 'sky3h' else ''))
     env = dict(os.environ, ZAN_POST='1')
     if yaw is not None: env['ZAN_SKYTEST'] = str(yaw)
+    if name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky5', 'sky6'): env['ZAN_MOVE'] = '1'
     try:
-        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '2000' if name.endswith('m') else '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300).stdout
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300).stdout
     except subprocess.TimeoutExpired:
         out = 'TIMEOUT'
     lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
@@ -299,9 +300,11 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
     errs = [l for l in rlog.splitlines() if 'ZanSky' in l and ('rror' in l or 'ailed' in l)]
     try:
         from PIL import Image
-        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB'); sky[name] = im
-        b = io.BytesIO(); im.resize((768, 640)).save(b, 'JPEG', quality=80); s64 = base64.b64encode(b.getvalue()).decode()
-        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+        for fn, nm in (("shot.bmp", name), ("shot_a.bmp", name + "a")):
+            if not os.path.exists(os.path.join(dd, fn)): continue
+            im = Image.open(os.path.join(dd, fn)).convert("RGB"); sky[nm] = im
+            b = io.BytesIO(); im.crop((0, 0, 768, 262)).save(b, "JPEG", quality=80); s64 = base64.b64encode(b.getvalue()).decode()
+            for i in range(0, len(s64), 3000): print("IMG", nm, i, s64[i:i + 3000])
     except Exception as e: print('no shot', name, e, out[-200:])
     print('SKY', name, next((l for l in log.splitlines() if l.startswith('fullsky=')), 'no line'), next((l for l in log.splitlines() if l.startswith('late=')), ''), 'errors', errs[:3])
     if errs: print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Sky' in l or 'rror' in l)[:3000])
@@ -471,14 +474,14 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
     if a < 15: bad.append(f'{name}: sky not replaced ({a:.1f})')
     if not 0 <= g < .6: bad.append(f'{name}: ground touched ({g:.2f})')
     if not 0 <= h < 2: bad.append(f'{name}: HUD covered ({h:.2f})')
-for name in ('sky1', 'sky2', 'sky4'):  # 4.21.30 the same sky a few seconds later must have moved
-    mv = part(sky.get(name), sky.get(name + 'm'), SKYB)
-    if name == 'sky1' and sky.get(name) and sky.get(name + 'm'):  # most of this sky is dark: mean colour of 48 px blocks (twinkling stars alone stay under 3.5, the curtain moves 10-31)
-        from PIL import Image
-        small = [sky[k].crop((0, 104, 720, 200)).resize((15, 2), Image.BOX) for k in (name, name + 'm')]
-        mv = max(max(abs(p - q) for p, q in zip(c, d)) for c, d in zip(*(list(i.getdata()) for i in small)))
-    print(f'SKY move {name}: {mv:.2f}')
-    if mv < {'sky1': 6, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
+for name, want in (('sky1', 8), ('sky2', 2), ('sky3', 8), ('sky4', 8), ('sky5', 5), ('sky6', 5)):  # 4.21.34 every sky must visibly move in 3 seconds (colour of 24 px blocks, stars do not count)
+    a, b = sky.get(name + 'a'), sky.get(name)
+    if a is None or b is None: bad.append(f'{name}: no second picture'); continue
+    from PIL import Image
+    small = [list(i.crop((0, 104, 768, 248)).resize((32, 6), Image.BOX).getdata()) for i in (a, b)]
+    v = sorted((max(abs(p - q) for p, q in zip(c, d)) for c, d in zip(*small)), reverse=True); mv = sum(v[:19]) / 19
+    print(f'SKY move {name}: {mv:.2f} max {v[0]}')
+    if mv < want: bad.append(f'{name}: sky stands still ({mv:.2f})')
 h0, h1, h2 = part(sky.get('sky3h'), s0, SKYB), part(sky.get('sky3'), s0, SKYB), part(sky.get('sky3h'), sky.get('sky3'), SKYB)
 print(f'SLIDER sky: half {h0:.1f} full {h1:.1f}')
 if not (3 < h0 < h1 - 3 and h2 > 3): bad.append(f'slider sky does not follow (half {h0:.1f} full {h1:.1f})')

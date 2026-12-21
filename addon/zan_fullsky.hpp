@@ -81,14 +81,14 @@ float3 ZsStars(float3 d, float sc, float dens, float t)
 	if (h.x > dens) return 0.0;
 	float3 q = frac(p) - 0.5 - (ZsH3(c + 19.7) - 0.5) * 0.5;
 	float b = smoothstep(0.20, 0.0, length(q)) * (0.45 + 1.1 * h.y * h.y * h.y);
-	b *= 0.70 + 0.30 * sin(t * (1.0 + h.z * 2.5) + h.y * 40.0); // กระพริบเบา ๆ
+	b *= 0.62 + 0.38 * sin(t * (1.0 + h.z * 2.5) + h.y * 40.0); // กระพริบเบา ๆ
 	return b * lerp(float3(0.75, 0.85, 1.0), float3(1.0, 0.90, 0.76), h.z);
 }
 float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 dark)
 {
 	float z = max(d.z, 0.0);
-	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.013, 0.0065);
-	float e = ZsFbm(p * 0.7 + 3.1 + float2(-t * 0.010, t * 0.012)); // ก้อนเมฆเปลี่ยนรูปไปด้วย ไม่ใช่เลื่อนทั้งแผ่น
+	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.050, 0.024); // 4.21.34 เจ้าของ: ต้องเห็นว่าเมฆลอยจริง (เดิม 0.013 เหมือนภาพนิ่ง)
+	float e = ZsFbm(p * 0.7 + 3.1 + float2(-t * 0.034, t * 0.040)); // ก้อนเมฆเปลี่ยนรูปไปด้วย ไม่ใช่เลื่อนทั้งแผ่น
 	float n = ZsFbm(p + e * 0.6);
 	float m = smoothstep(cover, cover + 0.26, n);
 	float s = ZsFbm(p + float2(0.10, 0.07) + e * 0.6); // หนาไปทางแสงไหม = เงาในก้อนเมฆ
@@ -97,30 +97,31 @@ float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 d
 })FX" R"FX(
 float3 ZsAurora(float3 d, float t)
 {
-	// 4.21.30 เจ้าของ: ต้องเห็นว่าขยับ ไม่ใช่ภาพนิ่ง (4.21.25 ลดจนแทบมองไม่ออก) · ม่านพลิ้วราว 2 องศาต่อวินาที เห็นชัดใน 3-5 วินาที
+	// 4.21.30 เจ้าของ: ต้องเห็นว่าขยับ ไม่ใช่ภาพนิ่ง (4.21.25 ลดจนแทบมองไม่ออก) · 4.21.34 เร็วขึ้นราว 4 เท่า + ม่านพลิ้วไปกลับแบบผ้า (แกว่งในขอบเขต ไม่วิ่ง)
 	// ม่านแสง: เส้นคดเคี้ยวบนฟ้า ไล่ขึ้นเป็นแถบตั้ง ล่างเขียวคม บนม่วงจาง
 	float3 col = 0.0;
 	float z = max(d.z, 0.03);
 	[loop] for (int i = 0; i < 24; ++i) {
 		float k = i / 23.0;
 		float2 p = d.xy / (z + 0.05) * (0.90 + k * 0.55);
-		float2 w = float2(ZsN(p * 0.55 + float2(t * 0.011, 3.0)), ZsN(p * 0.55 + float2(9.0, -t * 0.009))) - 0.5;
+		float2 w = float2(ZsN(p * 0.55 + float2(t * 0.042, 3.0)), ZsN(p * 0.55 + float2(9.0, -t * 0.036))) - 0.5;
 		float2 q = p + w * 2.6;
-		float r = abs(ZsN(float2(q.x * 0.75 + 4.0, q.y * 0.75 + t * 0.007)) - 0.5);
+		q.x += 0.13 * sin(q.y * 2.3 + t * 0.60) + 0.05 * sin(q.y * 5.7 - t * 0.95); // พลิ้ว
+		float r = abs(ZsN(float2(q.x * 0.75 + 4.0, q.y * 0.75 + t * 0.026)) - 0.5);
 		float line0 = exp(-r * r * 900.0) + 0.16 * exp(-r * r * 60.0);
-		float ray = 0.35 + 0.65 * ZsN(float2(q.x * 7.0 + q.y * 3.0, q.y * 5.0 + t * 0.11)); // ริ้วตั้ง ค่อย ๆ เปลี่ยน ไม่วิ่ง
-		ray *= 0.55 + 0.90 * ZsN(p * 1.1 + float2(t * 0.08, -t * 0.055)); // แสงสว่างขึ้นแล้วจางเป็นช่วง ๆ ตามม่าน
-		float on = smoothstep(0.32, 0.62, ZsN(p * 0.35 + 21.0 + t * 0.005)); // มีเป็นช่วง ไม่เต็มฟ้า
+		float ray = 0.35 + 0.65 * ZsN(float2(q.x * 7.0 + q.y * 3.0, q.y * 5.0 + t * 0.42)); // ริ้วตั้ง ค่อย ๆ เปลี่ยน ไม่วิ่ง
+		ray *= 0.55 + 0.90 * ZsN(p * 1.1 + float2(t * 0.26, -t * 0.18)); // แสงสว่างขึ้นแล้วจางเป็นช่วง ๆ ตามม่าน
+		float on = smoothstep(0.32, 0.62, ZsN(p * 0.35 + 21.0 + t * 0.014)); // มีเป็นช่วง ไม่เต็มฟ้า
 		float3 c = lerp(float3(0.10, 1.00, 0.45), float3(0.15, 0.75, 0.80), smoothstep(0.0, 0.45, k));
 		c = lerp(c, float3(0.62, 0.20, 0.95), smoothstep(0.35, 1.0, k));
 		col += c * line0 * ray * on * exp(-k * 2.2);
 	}
 	return col * 0.20 * smoothstep(0.07, 0.26, d.z);
 }
-// ดาวตก: ราว 11 วินาทีมีหนึ่งดวง
+// ดาวตก: ราว 8 วินาทีมีหนึ่งดวง
 float3 ZsMeteor(float3 d, float t)
 {
-	float n = floor(t / 11.0), u = (t - n * 11.0 - 2.0) / 0.9;
+	float n = floor(t / 8.0), u = (t - n * 8.0 - 2.0) / 0.9;
 	if (u <= 0.0 || u >= 1.0) return 0.0;
 	float3 h = ZsH3(float3(n + 3.0, n * 1.7 + 5.0, 11.0));
 	float3 a = normalize(float3(cos(h.x * 6.2832), sin(h.x * 6.2832), 0.55 + 0.6 * h.y));
@@ -132,7 +133,7 @@ float3 ZsMeteor(float3 d, float t)
 // ส่วนนุ่ม · w = เห็นดาวแค่ไหน (เมฆบัง)
 float4 ZsSoft(float3 d, int st, float t)
 {
-	float ra = t * 0.0022, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
+	float ra = t * 0.0090, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
 	float3 dr = float3(d.x * cr - d.y * sr, d.x * sr + d.y * cr, d.z);
 	float3 res = 0.0; float vis = 1.0;
 	float z = saturate(d.z), h = pow(1.0 - z, 4.0);
@@ -146,7 +147,7 @@ float4 ZsSoft(float3 d, int st, float t)
 		float g = dot(dr, nrm);
 		float2 p = float2(atan2(dot(dr, normalize(cross(nrm, float3(0, 0, 1)))), dot(dr, normalize(cross(nrm, cross(nrm, float3(0, 0, 1)))))) * 2.2, g * 5.0);
 		p.x = abs(p.x); // ไม่ให้เห็นรอยต่อ
-		float n = ZsFbm(p * 1.3 + 2.0 + float2(t * 0.012, -t * 0.008)), m = ZsFbm(p * 2.6 + 11.0 - float2(t * 0.015, t * 0.010));
+		float n = ZsFbm(p * 1.3 + 2.0 + float2(t * 0.055, -t * 0.036)), m = ZsFbm(p * 2.6 + 11.0 - float2(t * 0.065, t * 0.044));
 		float band = exp(-g * g * 13.0);
 		float3 neb = lerp(float3(0.16, 0.20, 0.52), float3(0.62, 0.30, 0.58), smoothstep(0.35, 0.65, n));
 		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.45);
@@ -179,7 +180,7 @@ float4 ZsSoft(float3 d, int st, float t)
 // ดาว/ดาวตก (เม็ดเล็ก ต้องเต็มความละเอียด)
 float3 ZsPoints(float3 d, int st, float t, float vis)
 {
-	float ra = t * 0.0022, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
+	float ra = t * 0.0090, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
 	float3 dr = float3(d.x * cr - d.y * sr, d.x * sr + d.y * cr, d.z);
 	if (st == 1) return ZsStars(dr, 62.0, 0.07, t) + ZsStars(dr, 120.0, 0.09, t) * 0.6 + ZsMeteor(d, t);
 	if (st == 2) return ZsStars(dr, 62.0, 0.09, t) * 1.1 + ZsStars(dr, 130.0, 0.10 + 0.25 * vis, t) * 0.7 + ZsMeteor(d, t);
