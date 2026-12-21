@@ -20,7 +20,8 @@ p = rd('Zan_Pick.txt'); print('PICK', p); qh = next((l for l in out.splitlines()
 if 'STALL' in out or 'TIMEOUT' in out: bad.append('stalled while searching')
 if 'phase=4' not in p or not qh or qh[5] not in p: bad.append('did not find the texture')
 out, rd = run('drag', {'ZAN_PICKOPEN': '1'}, 700)
-b = rd('Zan_Box.txt').splitlines(); print('\n'.join(b))
+b = rd('Zan_Box.txt').splitlines(); print('\n'.join(b)); b = [l for l in b if l.startswith('box ')]
+rl = rd('ReShade.log'); print('\n'.join('RS ' + l for l in rl.splitlines() if 'ERROR' in l or 'WARN' in l or 'verlay' in l))
 if not b: bad.append('no box log')
 else:
     x = [float(v) for v in b[-1].split()[3:7]]; want = [.36 + 60 / 768, .32 + 60 / 640, .64 - 20 / 768, .68 - 20 / 640]

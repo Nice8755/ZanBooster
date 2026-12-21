@@ -153,13 +153,14 @@ for name, env2 in mine((('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'}))):
 
 # 4.21.14 patterns saved to disk: same folder twice, the second run is short and must show the Zan pattern straight away
 disk = {}
-dd = os.path.join(work, 'disk')
+dd = os.path.join(work, 'disk'); _disk = mine([1])
 shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
-shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
-shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
-shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+if _disk:
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
 open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle1=14\r\nStyle2=15\r\n')
-for run, frames in (('first', '1200'), ('second', '60')) if mine([1]) else ():
+for run, frames in (('first', '1200'), ('second', '60')) if _disk else ():
     try:
         out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), frames], cwd=dd, capture_output=True, text=True, timeout=240).stdout
     except subprocess.TimeoutExpired:

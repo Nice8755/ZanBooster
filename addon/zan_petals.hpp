@@ -164,7 +164,7 @@ void ZpFall(uint id, int kind, int total, out float4 pos, out float2 q, out floa
 	if (air < 0.5 && kind != 2) w.z += 0.012 * q.y * q.y;
 	float3 vw = ZpView(w);
 	pos = float4(vw.xy, 0.0, vw.z);
-	a *= edge * smoothstep(0.35, 1.1, vc.z) * smoothstep(-9.0, -7.6, raw - ZpPos.z) * (1.0 - smoothstep(5.8, 7.0, raw - ZpPos.z));
+	a *= edge * smoothstep(0.8, 2.0, vc.z) * smoothstep(-9.0, -7.6, raw - ZpPos.z) * (1.0 - smoothstep(5.8, 7.0, raw - ZpPos.z));
 	// แสงรอบ ๆ จุดนั้น
 	float2 su = saturate(vc.xy / vc.z * float2(0.5, -0.5) + 0.5);
 	float3 amb = 0.0;
