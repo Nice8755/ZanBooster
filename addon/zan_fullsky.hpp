@@ -95,8 +95,8 @@ float3 ZsStars(float3 d, float sc, float dens, float t)
 float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 dark)
 {
 	float z = max(d.z, 0.0);
-	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.050, 0.024); // 4.21.34 เจ้าของ: ต้องเห็นว่าเมฆลอยจริง (เดิม 0.013 เหมือนภาพนิ่ง)
-	float e = ZsFbm(p * 0.7 + 3.1 + float2(-t * 0.034, t * 0.040)); // ก้อนเมฆเปลี่ยนรูปไปด้วย ไม่ใช่เลื่อนทั้งแผ่น
+	float2 p = d.xy / (z + 0.16) * 1.25 + t * float2(0.034, 0.016); // 4.21.34 เจ้าของ: ต้องเห็นว่าเมฆลอยจริง (เดิม 0.013 เหมือนภาพนิ่ง)
+	float e = ZsFbm(p * 0.7 + 3.1 + float2(-t * 0.024, t * 0.028)); // ก้อนเมฆเปลี่ยนรูปไปด้วย ไม่ใช่เลื่อนทั้งแผ่น
 	float n = ZsFbm(p + e * 0.6);
 	float m = smoothstep(cover, cover + 0.26, n);
 	float s = ZsFbm(p + float2(0.10, 0.07) + e * 0.6); // หนาไปทางแสงไหม = เงาในก้อนเมฆ
@@ -155,7 +155,7 @@ float4 ZsSoft(float3 d, int st, float t, float add)
 		float g = dot(dr, nrm);
 		float2 p = float2(atan2(dot(dr, normalize(cross(nrm, float3(0, 0, 1)))), dot(dr, normalize(cross(nrm, cross(nrm, float3(0, 0, 1)))))) * 2.2, g * 5.0);
 		p.x = abs(p.x); // ไม่ให้เห็นรอยต่อ
-		float n = ZsFbm(p * 1.3 + 2.0 + float2(t * 0.055, -t * 0.036)), m = ZsFbm(p * 2.6 + 11.0 - float2(t * 0.065, t * 0.044));
+		float n = ZsFbm(p * 1.3 + 2.0 + float2(t * 0.036, -t * 0.024)), m = ZsFbm(p * 2.6 + 11.0 - float2(t * 0.042, t * 0.030));
 		float band = exp(-g * g * 13.0);
 		float3 neb = lerp(float3(0.16, 0.20, 0.52), float3(0.62, 0.30, 0.58), smoothstep(0.35, 0.65, n));
 		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.45);
