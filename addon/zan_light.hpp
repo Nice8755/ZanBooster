@@ -1,7 +1,7 @@
 #pragma once
 // 4.21.27 แสงไฟถนนเปลี่ยนสีตามหลอด (เจ้าของสั่ง) · เอฟเฟกต์ ReShade ที่ตัวเสริมเขียนเอง ไม่แตะแสงของเกม
-// ย้อมส่วนที่โดนไฟตอนกลางคืน: รัศมีรอบหลอด เสา แสงบนพื้น · กลางวันไม่ทำอะไร
-// ของสีจัดอยู่แล้ว (ป้ายนีออน ไฟท้ายรถ) ไม่แตะ · ผนัง/หน้าต่างที่มีสีของตัวเองย้อมเบา (ดูทิศผิวจากระยะลึก)
+// 4.21.30 ภาพเจ้าของ: รถ เสื้อ ตึก ป้าย แดงไปหมด → ย้อมเฉพาะแสงที่ตกบนพื้นเท่านั้น (ดูทิศผิวจากระยะลึก + ของที่สูงกว่าพื้นรอบ ๆ ไม่นับ) ตัวหลอดเปลี่ยนด้วยรูปอยู่แล้ว
+// ไม่รู้ระยะลึกหรือทิศกล้อง = ไม่ทำอะไร
 // uniform ห้ามมีค่าเริ่มต้น (โหมด Performance จะกลายเป็นค่าคงที่)
 namespace zlight {
 constexpr const char *FILE_NAME = "ZanLight.fx";
@@ -64,34 +64,49 @@ float3 ZlEdge(float2 uv, float2 o, float3 p, float z, float rev)
 	float za = ZlZ(uv + o, rev), zb = ZlZ(uv - o, rev); // ใช้ฝั่งที่ใกล้กว่า กันขอบของ
 	return abs(za - z) < abs(zb - z) ? ZlDir(uv + o) * za - p : p - ZlDir(uv - o) * zb;
 }
+// หลังคารถ ฝากระโปรง ไหล่คน ก็หงายขึ้นเหมือนพื้น: ถ้ารอบ ๆ ในระยะ ~2 เมตรมีผิวที่ต่ำกว่าชัดเจน = เป็นของที่ตั้งอยู่บนพื้น
+float ZlRaised(float3 p, float3 n, float rev)
+{
+	static const float M = 8.3; // หน่วยต่อเมตร (ระยะใกล้สุดของกล้องเกมราว 0.12 เมตร)
+	float low = 0.0;
+	[loop] for (int k = 0; k < 18; ++k) {
+		float a = (k % 6) * 1.0472 + (k / 6) * 0.35, rad = (k < 6 ? 0.7 : k < 12 ? 1.3 : 2.2) * M;
+		float3 q = p + float3(cos(a), sin(a), 0.0) * rad;
+		float zq = dot(q, ZlFwd.xyz);
+		if (zq < 1.0) continue;
+		float2 v = float2(dot(q, ZlRight.xyz) / (zq * ZlRight.w), dot(q, ZlUp.xyz) / (zq * ZlUp.w)) * float2(0.5, -0.5) + 0.5;
+		if (any(v < 0.0) || any(v > 1.0)) continue;
+		float3 g = ZlDir(v) * ZlZ(v, rev);
+		float h = dot(g - p, n) / M;
+		if (h < -0.24 && h > -3.0) low += 1.0;
+	}
+	return saturate(low - 0.5);
+}
 float4 ZlLightPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
 	float4 scene = tex2Dlod(ZlS, float4(uv, 0, 0));
 	float4 s = tex2Dlod(ZlA, float4(0.5, 0.5, 0, 0));
 	float amt = saturate(ZlLamp.w) * (1.0 - smoothstep(0.24, 0.40, s.x)); // กลางวันไม่เปลี่ยน
-	if (amt <= 0.001) return scene;
+	if (amt <= 0.001 || s.z < 0.5 || ZlFwd.w < 0.5) return scene;
 	float3 c = scene.rgb;
-	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 0.001);
-	float own = smoothstep(0.10, 0.24, sat), w = 1.0, lo = max(0.15, s.x * 1.25);
-	if (s.z > 0.5 && ZlFwd.w > 0.5) {
-		float z = ZlZ(uv, s.y);
-		if (z > 600000.0) { lo += 0.06; w = 0.9; } // ฟ้า: รัศมีรอบหลอด
-		else {
-			float3 p = ZlDir(uv) * z;
-			float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT) * 2.0;
-			float3 n = cross(ZlEdge(uv, float2(px.x, 0), p, z, s.y), ZlEdge(uv, float2(0, px.y), p, z, s.y));
-			float up = smoothstep(0.55, 0.85, abs(n.z) / max(length(n), 1e-20));
-			float hi = smoothstep(0.02, 0.30, normalize(p).z);
-			w = lerp(1.0 - own * lerp(0.45, 0.88, hi), 1.0, up); // พื้นเต็ม · ผนังที่มีสีเอง / หน้าต่างข้างบนเบา
-		}
-	} else w = 1.0 - own * 0.5;
-	float a = smoothstep(lo, lo + 0.34, mx) * (1.0 - 0.85 * smoothstep(0.50, 0.85, sat)) * w;
-	a *= 1.0 - 0.30 * smoothstep(0.93, 1.0, mn); // ใจกลางหลอดยังสว่างขาวนิด ๆ
+	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 0.001), lo = max(0.15, s.x * 1.25);
+	float a = smoothstep(lo, lo + 0.45, mx) * (1.0 - smoothstep(0.45, 0.80, sat));
+	if (a <= 0.004) return scene;
+	float z = ZlZ(uv, s.y);
+	if (z > 4000.0) return scene; // ฟ้าและของไกลเกิน ~500 เมตร
+	float3 p = ZlDir(uv) * z;
+	float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT) * 2.0;
+	float3 n = cross(ZlEdge(uv, float2(px.x, 0), p, z, s.y), ZlEdge(uv, float2(0, px.y), p, z, s.y));
+	n /= max(length(n), 1e-20);
+	if (n.z < 0.0) n = -n;
+	a *= smoothstep(0.80, 0.94, n.z); // พื้นเท่านั้น ผนังไม่แตะ
+	if (a <= 0.004 || p.z > -2.0) return scene; // สูงกว่ากล้อง = ไม่ใช่พื้น
+	a *= 1.0 - ZlRaised(p, n, s.y);
 	if (ZlOpt.z > 0.5) a *= 1.0 - smoothstep(0.012, 0.045, ZlDiff(uv)); // HUD / แชท
 	float3 t = ZlLamp.rgb / max(max(ZlLamp.r, max(ZlLamp.g, ZlLamp.b)), 0.05);
 	float l0 = dot(c, float3(0.2126, 0.7152, 0.0722)), l1 = dot(t, float3(0.2126, 0.7152, 0.0722));
 	float3 r = lerp(c, l0.xxx, 0.5) * t * lerp(1.0, min(1.0 / max(l1, 0.25), 1.9), 0.45);
-	return float4(lerp(c, saturate(r), a * amt * 0.88), scene.a);
+	return float4(lerp(c, saturate(r), a * amt * 0.70), scene.a);
 }
 
 technique ZanLight < ui_label = "Zan Light (Zan Booster)"; >

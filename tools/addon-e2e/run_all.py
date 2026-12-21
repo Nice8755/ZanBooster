@@ -238,7 +238,7 @@ for name, key in (('shotK', 123), ('shotP', 44)):
     print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
 
 sky = {}
-for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('skynodepth', 4, None)):
+for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None)):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -248,7 +248,7 @@ for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3'
     env = dict(os.environ, ZAN_POST='1')
     if yaw is not None: env['ZAN_SKYTEST'] = str(yaw)
     try:
-        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300).stdout
+        out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '2000' if name.endswith('m') else '1400'], cwd=dd, env=env, capture_output=True, text=True, timeout=300).stdout
     except subprocess.TimeoutExpired:
         out = 'TIMEOUT'
     lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
@@ -289,7 +289,7 @@ for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('
     try:
         from PIL import Image
         im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB')
-        lamp[name] = [im.getpixel(p) for p in ((180, 420), (520, 420), (300, 300), (180, 70))]
+        lamp[name] = [im.getpixel(p) for p in ((180, 420), (520, 420), (300, 300), (180, 70), (340, 515), (690, 420), (300, 480))]
     except Exception as e: print('no shot', name, e)
     print('LAMP', name, lamp.get(name), [l for l in log.splitlines() if l.startswith(('lamplight=', 'fullsky=', 'late='))], 'errors', errs[:3])
 
@@ -375,6 +375,9 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
     if a < 15: bad.append(f'{name}: sky not replaced ({a:.1f})')
     if not 0 <= g < .6: bad.append(f'{name}: ground touched ({g:.2f})')
     if not 0 <= h < 2: bad.append(f'{name}: HUD covered ({h:.2f})')
+for name in ('sky1', 'sky2', 'sky4'):  # 4.21.30 the same sky a few seconds later must have moved
+    mv = part(sky.get(name), sky.get(name + 'm'), SKYB); print(f'SKY move {name}: {mv:.2f}')
+    if mv < {'sky1': 4, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
@@ -386,6 +389,7 @@ else:
     if diff(l3[1], l0[1]) > 12: bad.append(f'lamp: strong colours touched {l0[1]} {l3[1]}')
     if diff(l3[2], l0[2]) > 3: bad.append(f'lamp: dark ground touched {l0[2]} {l3[2]}')
     if diff(l3[3], l0[3]) > 3: bad.append(f'lamp: HUD touched {l0[3]} {l3[3]}')
+    if max(diff(l3[i], l0[i]) for i in (4, 5, 6)) > 6: bad.append(f'lamp: car or wall touched {l0[4:]} {l3[4:]}')
     if max(diff(x, y) for x, y in zip(d0, d3)) > 3: bad.append(f'lamp: day changed {d0} {d3}')
 def pxdiff(a, b):
     if a is None or b is None or a.size != b.size: return -1

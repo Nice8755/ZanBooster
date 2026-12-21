@@ -177,7 +177,8 @@ int main(int argc, char **argv)
 		if (skyT) {
 			const float zero[4] = {}; ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.f, 0);
 			ctx->OMSetDepthStencilState(dss, 0); ctx->OMSetRenderTargets(2, grt, dsv);
-			const float cp = std::cos(.35f), sp = std::sin(.35f), F[3] = { std::sin(yaw) * cp, std::cos(yaw) * cp, sp }, R[3] = { std::cos(yaw), -std::sin(yaw), 0 };
+			static const bool nightT = GetEnvironmentVariableA("ZAN_NIGHT", nullptr, 0) > 0; const float pit = nightT ? -.2f : .35f;
+			const float cp = std::cos(pit), sp = std::sin(pit), F[3] = { std::sin(yaw) * cp, std::cos(yaw) * cp, sp }, R[3] = { std::cos(yaw), -std::sin(yaw), 0 };
 			const float U[3] = { R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0] }, pos[3] = { 120.f, -340.f, 30.f };
 			const float ty = .47f, tx = ty * 6.f / 5.f;
 			float m[4][4][4] = {};
@@ -190,15 +191,24 @@ int main(int argc, char **argv)
 			ctx->VSSetConstantBuffers(1, 1, &cb);
 			const D3D11_VIEWPORT ground = { 0, float(CW * 2), float(CW * 6), float(CW * 3), .01f, .01f };
 			ctx->RSSetViewports(1, &vp); { D3D11_VIEWPORT far0 = vp; far0.MaxDepth = 0; ctx->RSSetViewports(1, &far0); ctx->Draw(3, 0); }
-			ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0);
+			if (nightT) { // 4.21.30 พื้นจริง (กล้องสูง 1.6 ม.) + รถ (ฝากระโปรงสูง 1 ม.) + ผนัง: ระยะลึกเขียนจาก shader
+				static ID3D11PixelShader *gps = nullptr;
+				if (!gps) {
+					char b[1200]; snprintf(b, sizeof(b), "float4 main(float4 p : SV_Position, out float d : SV_Depth) : SV_Target { float x = p.x / %d.0 * 2 - 1, y = 1 - p.y / %d.0 * 2; float dz = %f + y * %f * %f; float h = p.x > 260 && p.x < 420 && p.y > 470 && p.y < 560 ? 0.6 : 1.6; d = dz < 0 ? 0.1 * -dz / h : 0; if (p.x > 640 && p.x < 740 && p.y > 380 && p.y < 460) d = 0.03; return 0.2; }", CW * 6, CW * 5, sp, ty, cp);
+					ID3DBlob *o = nullptr, *e = nullptr; if (FAILED(D3DCompile(b, strlen(b), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &o, &e))) { printf("E2E ground shader failed %s\n", e ? (char *)e->GetBufferPointer() : ""); return 2; }
+					dev->CreatePixelShader(o->GetBufferPointer(), o->GetBufferSize(), nullptr, &gps);
+				}
+				ctx->RSSetViewports(1, &vp); ctx->PSSetShader(gps, nullptr, 0); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0); ctx->PSSetShader(ps, nullptr, 0);
+			} else { ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0); }
+
 			ctx->OMSetRenderTargets(1, rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->Draw(3, 0);
 			// 4.21.27 แสงไฟถนน: ฉากมืด (1) / กลางวัน (2) + แสงขาวบนพื้น + ของสีแดงจัด
 			static const int night = [] { char b[8] = {}; GetEnvironmentVariableA("ZAN_NIGHT", b, 8); return atoi(b); }();
 			if (night > 0) {
 				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
 				const float bg = night == 1 ? .05f : .60f, all[4] = { bg, bg, bg, 1 }, lit[4] = { .78f, .78f, .76f, 1 }, red[4] = { .85f, .06f, .05f, 1 };
-				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 };
-				c1->ClearView(rtv[0], all, nullptr, 0); c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->Release();
+				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 }, r3 = { 260, 470, 420, 560 }, r4 = { 640, 380, 740, 460 };
+				c1->ClearView(rtv[0], all, nullptr, 0); c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->ClearView(rtv[0], lit, &r3, 1); c1->ClearView(rtv[0], lit, &r4, 1); c1->Release();
 			}
 			const D3D11_VIEWPORT hud = { 150, 40, 60, 60, 0, 1 }; // HUD บนฟ้า (ช่อง 1 ได้สีของช่อง 5)
 			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
