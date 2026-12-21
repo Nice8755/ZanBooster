@@ -3819,7 +3819,7 @@ void on_reshade_present(effect_runtime *rt)
 	g_rt = rt;
 	if ((g_petalFound != 1 || g_fskyFound != 1) && ++n % 60 == 0) { petal_apply(rt); sky_apply(rt); }
 	lamp_tick(rt);
-	{ static int po = -1, fr = 0; if (po < 0) po = GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0; if (po == 1 && ++fr >= 150 && fr % 50 == 0) { const bool was = g_overlayOpen; const int res = was ? 2 : int(rt->open_overlay(true, input_source::mouse)); FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { fprintf(f, "dbg present=%d was=%d res=%d now=%d\n", fr, int(was), res, int(g_overlayOpen)); fclose(f); } } }
+	{ static int po = -1, fr = 0; if (po < 0) po = GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0; if (po == 1 && ++fr >= 150 && fr % 50 == 0) { const bool was = g_overlayOpen; const int res = was ? 2 : int(rt->open_overlay(true, input_source::mouse)); if (res == 1) g_overlayOpen = true; FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { fprintf(f, "dbg present=%d was=%d res=%d now=%d\n", fr, int(was), res, int(g_overlayOpen)); fclose(f); } } }
 	device *const dev = rt->get_device();
 	{ const resource bb = rt->get_current_back_buffer(); if (bb.handle != 0) g_bbRes = bb.handle; }
 	g_bbDraw = 0;
