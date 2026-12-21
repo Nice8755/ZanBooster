@@ -22,6 +22,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: built, path: "e2e.exe\ne2e_all.exe\napp/assets/addon/zan.addon64", retention-days: 3 }
   basic:
+    if: ${{ !contains(github.ref, 'only-box') }}
     needs: build
     runs-on: windows-latest
     steps:
@@ -47,6 +48,7 @@ jobs:
           powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
           python tools/addon-e2e/run_pick.py
   kinds:
+    if: ${{ !contains(github.ref, 'only-box') }}
     needs: build
     runs-on: windows-latest
     strategy:
@@ -65,6 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.part }}", path: parts, retention-days: 3 }
   check:
+    if: ${{ !contains(github.ref, 'only-box') }}
     needs: kinds
     runs-on: windows-latest
     steps:
