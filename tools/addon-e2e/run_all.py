@@ -448,9 +448,12 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
     if not 0 <= h < 2: bad.append(f'{name}: HUD covered ({h:.2f})')
 for name in ('sky1', 'sky2', 'sky4'):  # 4.21.30 the same sky a few seconds later must have moved
     mv = part(sky.get(name), sky.get(name + 'm'), SKYB)
-    if name == 'sky1': mv = max(part(sky.get(name), sky.get(name + 'm'), b) for b in [(x, y, x + 48, y + 48) for x in range(0, 720, 48) for y in range(104, 200, 48)]) # most of the sky is dark: look where the curtain is, stars alone stay under 2
+    if name == 'sky1' and sky.get(name) and sky.get(name + 'm'):  # most of this sky is dark: mean colour of 48 px blocks (twinkling stars alone stay under 3.5, the curtain moves 10-31)
+        from PIL import Image
+        small = [sky[k].crop((0, 104, 720, 200)).resize((15, 2), Image.BOX) for k in (name, name + 'm')]
+        mv = max(max(abs(p - q) for p, q in zip(c, d)) for c, d in zip(*(list(i.getdata()) for i in small)))
     print(f'SKY move {name}: {mv:.2f}')
-    if mv < {'sky1': 8, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
+    if mv < {'sky1': 6, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
