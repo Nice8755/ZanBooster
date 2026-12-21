@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.31",
-    "sha256": "04f17cf4ab0471d3cc3283ec86e1a2c0793484311a5187dd5a851a980bab3b8b",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/03fc8da057cd82180178a8e8834436f16d003c13/ZanBooster.exe",
-    "notes": "ถ่ายรูปในเกมแล้ววางเป็นลิงก์ได้ ใช้กับช่องลิงก์รูปในมือถือของเกม เปิดที่เมนู Zan > เอฟเฟกต์ > วางเป็นลิงก์"
+    "version": "4.21.32",
+    "sha256": "45f460d5131f835f80e47a1c30e0451f909bcf077b14bf6fff04bc63376b414e",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/b426d3ecd55491f9bd77dc7cbfb21ca040ed86db/ZanBooster.exe",
+    "notes": "แก้หลอดปรับทุกหลอดในเมนู Zan ให้ลากแล้วเปลี่ยนตามจริง และคืนค่าที่เคยตกไปเป็นศูนย์เองจนพื้นซีดขาว"
   },
   "vip": {
     "version": "4.21.31",
