@@ -424,8 +424,10 @@ for name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky4b', 'sky5', 'sky6'):
     if not 0 <= g < .6: bad.append(f'{name}: ground touched ({g:.2f})')
     if not 0 <= h < 2: bad.append(f'{name}: HUD covered ({h:.2f})')
 for name in ('sky1', 'sky2', 'sky4'):  # 4.21.30 the same sky a few seconds later must have moved
-    mv = part(sky.get(name), sky.get(name + 'm'), SKYB); print(f'SKY move {name}: {mv:.2f}')
-    if mv < {'sky1': 4, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
+    mv = part(sky.get(name), sky.get(name + 'm'), SKYB)
+    if name == 'sky1': mv = max(part(sky.get(name), sky.get(name + 'm'), b) for b in [(x, y, x + 48, y + 48) for x in range(0, 720, 48) for y in range(104, 200, 48)]) # most of the sky is dark: look where the curtain is, stars alone stay under 2
+    print(f'SKY move {name}: {mv:.2f}')
+    if mv < {'sky1': 8, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')

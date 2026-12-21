@@ -149,21 +149,8 @@ int main(int argc, char **argv)
 	ID3D11DeviceContext *dc[16] = {}; std::vector<ID3D11ShaderResourceView *> wide;
 	if (many) { for (auto &c : dc) if (FAILED(dev->CreateDeferredContext(0, &c))) { printf("E2E deferred failed\n"); return 2; } for (int i = 0; i < 128; ++i) wide.push_back(srv[i % N]); }
 	LARGE_INTEGER qf, q0; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); double worst = 0, total = 0; int slow = 0;
-	auto mouse = [&](int x, int y, DWORD fl) { POINT p = { x, y }; ClientToScreen(hwnd, &p); INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE; in.mi.dx = MulDiv(p.x, 65536, GetSystemMetrics(SM_CXSCREEN)) + 1; in.mi.dy = MulDiv(p.y, 65536, GetSystemMetrics(SM_CYSCREEN)) + 1; const UINT sent = SendInput(1, &in, sizeof(in)); in.mi.dx = in.mi.dy = 0; if (fl) { POINT c = {}; GetCursorPos(&c); const HWND u = WindowFromPoint(c); printf("E2E time mouse want=%ld,%ld at=%ld,%ld sent=%u over=%d fg=%d\n", p.x, p.y, c.x, c.y, sent, int(u == hwnd), int(GetForegroundWindow() == hwnd)); } if (fl) { in.mi.dwFlags = fl; SendInput(1, &in, sizeof(in)); } };
 	for (int f = 0; f < frames; ++f) {
-		if (dragT) { // กลางกรอบ (0.50) → ลากขวาลง 60 px · แล้วจับมุมขวาล่าง ลากเข้า 80 px
-			const int CWX = CW * 6, CHY = CW * 5;
-			if (f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); }
-			if (f == 300) mouse(CWX / 2, CHY / 2, 0);
-			if (f == 320) mouse(CWX / 2, CHY / 2, MOUSEEVENTF_LEFTDOWN);
-			if (f > 330 && f <= 360) mouse(CWX / 2 + (f - 330) * 2, CHY / 2 + (f - 330) * 2, 0);
-			if (f == 370) mouse(CWX / 2 + 60, CHY / 2 + 60, MOUSEEVENTF_LEFTUP);
-			const int x2 = int(CWX * .64f) + 60, y2 = int(CHY * .68f) + 60;
-			if (f == 420) mouse(x2, y2, 0);
-			if (f == 440) mouse(x2, y2, MOUSEEVENTF_LEFTDOWN);
-			if (f > 450 && f <= 490) mouse(x2 - (f - 450) * 2, y2 - (f - 450) * 2, 0);
-			if (f == 500) mouse(x2 - 80, y2 - 80, MOUSEEVENTF_LEFTUP);
-		}
+		if (dragT && f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); } // run_pick.py moves the mouse from outside
 		{ LARGE_INTEGER q1; QueryPerformanceCounter(&q1); const double ms = (q1.QuadPart - q0.QuadPart) * 1000.0 / qf.QuadPart; q0 = q1; if (f > 300) { worst = std::max(worst, ms); total += ms; slow += ms > 200; } if (many && total > 90000) { printf("E2E STALL at frame %d\n", f); break; } }
 		MSG msg;
  while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
