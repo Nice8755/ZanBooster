@@ -140,7 +140,7 @@ for name, env2 in mine((('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'}))):
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nRecord=1\r\nCollect=1\r\nStyle1=16\r\nStyle2=18\r\nStyle11=4\r\nWet=1\r\n')
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nRecord=2\r\nCollect=1\r\nStyle1=16\r\nStyle2=18\r\nStyle11=4\r\nWet=1\r\n')
     try:
         p = subprocess.run([os.path.join(dd, 'e2e_all.exe'), '4000'], cwd=dd, capture_output=True, text=True, timeout=400, env=dict(os.environ, ZAN_CHURN='1', **env2))
         rc, out = p.returncode, p.stdout

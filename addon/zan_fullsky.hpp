@@ -20,6 +20,8 @@ texture ZsDepthT : DEPTH;
 texture ZsPreT : ZANSKYPRE;
 texture ZsFinT : ZANSKYFIN;
 texture ZsStateA { Width = 1; Height = 1; Format = RGBA32F; };
+texture ZsHalfT { Width = BUFFER_WIDTH / 2; Height = BUFFER_HEIGHT / 2; Format = RGBA16F; }; // 4.21.30 ออโรร่า/เมฆ/ทางช้างเผือกคำนวณครึ่งความละเอียด (ภาพนุ่มอยู่แล้ว) ดาวยังเต็ม
+sampler ZsHalf { Texture = ZsHalfT; };
 texture ZsStateB { Width = 1; Height = 1; Format = RGBA32F; };
 sampler ZsS { Texture = ZsBack; };
 sampler ZsDepth { Texture = ZsDepthT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
@@ -127,15 +129,16 @@ float3 ZsMeteor(float3 d, float t)
 	if (dot(d, a) < 0.0 || x > head) return 0.0;
 	return float3(0.85, 0.93, 1.0) * smoothstep(0.0020, 0.0, abs(y)) * smoothstep(head - 0.15, head, x) * sin(u * 3.1416);
 }
-float3 ZsSky(float3 d, int st, float t)
+// ส่วนนุ่ม · w = เห็นดาวแค่ไหน (เมฆบัง)
+float4 ZsSoft(float3 d, int st, float t)
 {
 	float ra = t * 0.0022, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
 	float3 dr = float3(d.x * cr - d.y * sr, d.x * sr + d.y * cr, d.z);
-	float3 res = 0.0;
+	float3 res = 0.0; float vis = 1.0;
 	float z = saturate(d.z), h = pow(1.0 - z, 4.0);
 	if (st == 1) {
 		float3 c = lerp(float3(0.010, 0.020, 0.055), float3(0.030, 0.085, 0.120), h);
-		c += ZsStars(dr, 62.0, 0.07, t) + ZsStars(dr, 120.0, 0.09, t) * 0.6 + ZsMeteor(d, t) + ZsAurora(d, t); res = c;
+		res = c + ZsAurora(d, t);
 	}
 	else if (st == 2) {
 		float3 c = lerp(float3(0.008, 0.010, 0.035), float3(0.045, 0.045, 0.105), h);
@@ -148,7 +151,7 @@ float3 ZsSky(float3 d, int st, float t)
 		float3 neb = lerp(float3(0.16, 0.20, 0.52), float3(0.62, 0.30, 0.58), smoothstep(0.35, 0.65, n));
 		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.45);
 		c += neb * band * smoothstep(0.22, 0.80, n) * (1.0 - 0.75 * smoothstep(0.48, 0.66, m) * exp(-g * g * 45.0)) * 0.85;
-		c += ZsStars(dr, 62.0, 0.09, t) * 1.1 + ZsStars(dr, 130.0, 0.10 + 0.25 * band, t) * 0.7 + ZsMeteor(d, t); res = c;
+		res = c; vis = band;
 	}
 	else if (st == 3) {
 		float3 c = lerp(float3(0.17, 0.18, 0.44), float3(0.80, 0.35, 0.46), smoothstep(0.60, 0.14, z));
@@ -164,16 +167,46 @@ float3 ZsSky(float3 d, int st, float t)
 	else if (st == 5) {
 		float3 c = lerp(float3(0.95, 0.16, 0.62), float3(0.22, 0.05, 0.42), smoothstep(0.0, 0.24, z));
 		c = lerp(c, float3(0.030, 0.015, 0.120), smoothstep(0.16, 0.75, z));
-		c += ZsStars(dr, 110.0, 0.05, t) * smoothstep(0.1, 0.4, z);
 		res = ZsClouds(c, d, t, 0.50, float3(0.62, 0.16, 0.70), float3(0.09, 0.04, 0.24));
+		vis = ZsClouds(1.0, d, t, 0.50, 0.0, 0.0).x;
 	}
 	else {
 	float3 c = lerp(float3(1.00, 0.80, 0.82), float3(0.60, 0.70, 0.98), pow(z, 0.6));
 	res = ZsClouds(c, d, t, 0.45, float3(1.00, 0.95, 0.97), float3(0.84, 0.72, 0.92));
 	}
-	return res;
+	return float4(res, vis);
+}
+// ดาว/ดาวตก (เม็ดเล็ก ต้องเต็มความละเอียด)
+float3 ZsPoints(float3 d, int st, float t, float vis)
+{
+	float ra = t * 0.0022, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
+	float3 dr = float3(d.x * cr - d.y * sr, d.x * sr + d.y * cr, d.z);
+	if (st == 1) return ZsStars(dr, 62.0, 0.07, t) + ZsStars(dr, 120.0, 0.09, t) * 0.6 + ZsMeteor(d, t);
+	if (st == 2) return ZsStars(dr, 62.0, 0.09, t) * 1.1 + ZsStars(dr, 130.0, 0.10 + 0.25 * vis, t) * 0.7 + ZsMeteor(d, t);
+	if (st == 5) return ZsStars(dr, 110.0, 0.05, t) * smoothstep(0.1, 0.4, saturate(d.z)) * vis;
+	return 0.0;
 }
 
+float3 ZsDir(float2 uv)
+{
+	float2 n = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+	float3 r = float3(1, 0, 0), u = float3(0, -0.26, 0.966), f = float3(0, 0.966, 0.26);
+	float2 k = float2(0.84 * BUFFER_WIDTH * BUFFER_RCP_HEIGHT / 1.7778, 0.47);
+	if (ZsFwd.w > 0.5) { r = ZsRight.xyz; u = ZsUp.xyz; f = ZsFwd.xyz; k = float2(ZsRight.w, ZsUp.w); }
+	return normalize(f + r * n.x * k.x + u * n.y * k.y);
+}
+float ZsTime() { float t = ZsTimer * 0.001; return t - floor(t / 7200.0) * 7200.0; }
+float4 ZsHalfPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+	float4 s = tex2Dlod(ZsA, float4(0.5, 0.5, 0, 0));
+	int st = int(ZsOpt.x + 0.5);
+	if (s.x < 0.5 || st < 1) return 0.0;
+	float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT) * 3.0; // เผื่อขอบตึก ไม่ให้มีขอบดำ
+	float m = 0.0;
+	[loop] for (int y = -1; y <= 1; ++y) [loop] for (int x = -1; x <= 1; ++x) m += ZsFar(tex2Dlod(ZsDepth, float4(uv + px * float2(x, y), 0, 0)).x, s.y);
+	if (m <= 0.0) return 0.0;
+	return ZsSoft(ZsDir(uv), st, ZsTime());
+}
 float4 ZsSkyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
 	float4 scene = tex2Dlod(ZsS, float4(uv, 0, 0));
@@ -186,13 +219,9 @@ float4 ZsSkyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 	if (m <= 0.0) return scene;
 	if (ZsOpt.z > 0.5 && s.z < 0.6) m *= 1.0 - smoothstep(0.012, 0.045, ZsDiff(uv)); // HUD / แชท
 	if (m <= 0.0) return scene;
-	float2 n = float2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
-	float3 r = float3(1, 0, 0), u = float3(0, -0.26, 0.966), f = float3(0, 0.966, 0.26);
-	float2 k = float2(0.84 * BUFFER_WIDTH * BUFFER_RCP_HEIGHT / 1.7778, 0.47);
-	if (ZsFwd.w > 0.5) { r = ZsRight.xyz; u = ZsUp.xyz; f = ZsFwd.xyz; k = float2(ZsRight.w, ZsUp.w); }
-	float3 d = normalize(f + r * n.x * k.x + u * n.y * k.y);
-	float t = ZsTimer * 0.001; t -= floor(t / 7200.0) * 7200.0;
-	float3 c = ZsSky(d, st, t);
+	float3 d = ZsDir(uv); float t = ZsTime();
+	float4 sf = tex2Dlod(ZsHalf, float4(uv, 0, 0));
+	float3 c = sf.rgb + ZsPoints(d, st, t, sf.w);
 	c = c / (1.0 + max(0.0, max(c.r, max(c.g, c.b)) - 0.8)); // ไม่ขาวโพลน
 	c += (ZsH2(pos.xy) - 0.5) / 255.0; // ไม่เป็นแถบสี
 	return float4(lerp(scene.rgb, saturate(c), m * saturate(ZsOpt.y)), scene.a);
@@ -202,6 +231,7 @@ technique ZanSky < ui_label = "Zan Sky (Zan Booster)"; >
 {
 	pass { VertexShader = ZsVS; PixelShader = ZsStatePS; RenderTarget = ZsStateA; }
 	pass { VertexShader = ZsVS; PixelShader = ZsCopyPS; RenderTarget = ZsStateB; }
+	pass { VertexShader = ZsVS; PixelShader = ZsHalfPS; RenderTarget = ZsHalfT; }
 	pass { VertexShader = ZsVS; PixelShader = ZsSkyPS; }
 }
 )FX";

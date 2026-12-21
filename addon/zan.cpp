@@ -1113,6 +1113,7 @@ struct orig_tex {
 	size_t bytes = 0;
 	uint64_t baked = 0;  // แบบที่อยู่ในรูปของเกมเอง (แต่งตอนโหลด) · 0 = รูปเดิม
 	uint64_t shown = 0;  // แบบที่เห็นอยู่ตอนนี้ (baked หรือรูปที่สลับให้)
+	int8_t k = -1;       // 4.21.30 ชนิดตอนตรวจล่าสุด (ออโรร่าขยับ = ตรวจเฉพาะรูปดาว ไม่ไล่ทั้งเมือง)
 	uint64_t gen = 0;    // ตรวจกับ g_gen ล่าสุดแล้วหรือยัง
 	bool gate = false;   // 4.20.53 ทางเดิน/คอนกรีตที่หาเจอเอง: สลับเฉพาะตอนวาดด้วยตัววาดที่เคยวาดยางมะตอย (เมฆไม่โดน)
 	bool road = false;   // 4.20.53 ยางมะตอยที่หาเจอเอง: ใช้สอนว่าตัววาดไหนคือตัววาดพื้น (ยังเปลี่ยนทันทีเหมือนเดิม)
@@ -1136,7 +1137,25 @@ int g_live = 0, g_liveRep = 0; // จำนวนรูปที่จดไว�
 
 hshared g_repMtx; // ล็อกแยก: ตอนเกมผูกรูป (บ่อยมาก หลายเธรด) อ่านพร้อมกันได้ ไม่ต้องรอกัน
 struct rep_ent { resource_view v = { 0 }; uint64_t hash = 0; bool gate = false; };
-std::unordered_map<uint64_t, rep_ent> g_viewRep;
+// 4.21.30 ไม่หน่วง: เกมผูกรูปเป็นพันครั้งต่อเฟรมจากหลายเธรด ส่วนใหญ่ไม่ใช่รูปที่สลับ → ดูตัวกรองก่อน (ไม่ต้องรอล็อก) โดนจริงค่อยล็อกแล้วค้น
+struct rep_map {
+	std::unordered_map<uint64_t, rep_ent> m;
+	std::atomic<uint16_t> f[16384] = {};
+	static uint32_t at(uint64_t v) { return uint32_t((v * 0x9E3779B97F4A7C15ull) >> 50); }
+	bool may(uint64_t v) const { return f[at(v)].load(std::memory_order_acquire) != 0; }
+	rep_ent &operator[](uint64_t v) { auto r = m.try_emplace(v); if (r.second) f[at(v)].fetch_add(1, std::memory_order_release); return r.first->second; }
+	auto find(uint64_t v) { return m.find(v); }
+	auto end() { return m.end(); }
+	size_t size() const { return m.size(); }
+	void erase(std::unordered_map<uint64_t, rep_ent>::iterator i) { f[at(i->first)].fetch_sub(1, std::memory_order_release); m.erase(i); }
+	void erase(uint64_t v) { auto i = m.find(v); if (i != m.end()) erase(i); }
+};
+rep_map g_viewRep;
+// สถิติการวาด (จับคู่รูปถนน ตัววาดพื้น จดเอง) ไม่ต้องนับทุกเฟรม: ช่วงแรกนับหมดให้รู้เร็ว หลังจากนั้น 1 ใน 8 เฟรม
+std::atomic<bool> g_stat{ true };
+std::atomic<uint32_t> g_statEp{ 1 };
+uint32_t g_frameNo = 0;
+void stat_tick() { ++g_frameNo; const bool on = g_frameNo < 5000 || g_frameNo % 8 == 0; if (g_stat.load(std::memory_order_relaxed) != on) { ++g_statEp; g_stat = on; } }
 
 // ===== 4.20.42 ทำลายถนน Zan เบื้องหลัง + จำไว้ใช้ซ้ำ (เดิมทำตอนเกมโหลด/วาด → กระตุกนาน) =====
 // ลายถนน/ทางเดินของ Zan (surf) ใช้เวลานานต่อรูป → ให้เธรดเบื้องหลัง (ความสำคัญต่ำ) ทำ แล้วเก็บผลไว้ใน g_cache
@@ -1709,7 +1728,7 @@ void on_bind_states(command_list *cmd, uint32_t count, const dynamic_state *st, 
 {
 	for (uint32_t i = 0; i < count; ++i) if (st[i] == dynamic_state::front_stencil_reference_value) { t_refCmd = cmd; t_ref = v[i]; }
 }
-struct pr_group { command_list *cmd = nullptr; int n = 0; pr_t *e[8] = {}; uint8_t slot[8] = {}; };
+struct pr_group { command_list *cmd = nullptr; uint32_t ep = 0; int n = 0; pr_t *e[8] = {}; uint8_t slot[8] = {}; };
 thread_local pr_group t_pr;
 
 void pr_bind(command_list *cmd, uint32_t slot, uint64_t view) // เรียกตอนถือ g_prMtx
@@ -1727,6 +1746,7 @@ void pr_bind(command_list *cmd, uint32_t slot, uint64_t view) // เรียก
 void pr_draw(command_list *cmd)
 {
 	if (t_pr.cmd != cmd || t_pr.n == 0) return;
+	if (t_pr.ep != g_statEp.load(std::memory_order_relaxed)) { t_pr.n = 0; return; }
 	const int n = t_pr.n; t_pr.n = 0;
 	if (n > 6) return;
 	const int D = g_prSlot.load(std::memory_order_relaxed);
@@ -1767,8 +1787,9 @@ void pr_tick()
 	pr_dump();
 	g_prOn = g_world && (g_wet > 0 || g_style[1] > 0 || g_style[3] > 0 || g_style[6] > 0);
 	static uint64_t last = 0; const uint64_t now = GetTickCount64();
-	if (!g_prOn || now - last < 1000) return;
-	last = now;
+	static size_t bk = 0, bn = 0; // 4.21.30 ไล่ทีละส่วนทุกเฟรม (เดิมทั้งหมดในเฟรมเดียวทุก 1 วิ = กระตุก)
+	if (!g_prOn || (bk == 0 && now - last < 1000)) return;
+	if (bk == 0) last = now;
 	uint32_t lt = 0, rt = 0; int best = 0;
 	for (int i = 0; i < 16; ++i) { lt += g_prLeaf[i]; rt += g_prRoad[i]; if (g_prLeaf[i] > g_prLeaf[best]) best = i; }
 	const bool sure = lt >= 500 && g_prLeaf[best] >= lt / 10 * 9 && rt >= 100 && g_prRoad[best] >= rt / 2;
@@ -1776,8 +1797,10 @@ void pr_tick()
 	const bool main = rt >= 100 && g_prRoad[g_prSlot] >= rt / 2; // รูปหน้าตาถนนส่วนใหญ่อยู่ช่องนี้ = ช่องรูปสีถูกแล้ว
 	std::unordered_set<uint64_t> ch;
 	std::shared_lock<hshared> l(g_prMtx);
-	for (auto &e : g_prHash) {
-		const pr_t &p = *e.second; const uint8_t c = p.cls; const uint32_t on = p.on, off = p.off, pair = p.pair, non = p.non;
+	if (bn != g_prHash.bucket_count()) { bn = g_prHash.bucket_count(); bk = 0; }
+	const size_t be = std::min(bn, bk + std::max<size_t>(256, bn / 40));
+	for (size_t b = bk; b < be; ++b) for (auto e = g_prHash.begin(b); e != g_prHash.end(b); ++e) {
+		const pr_t &p = *e->second; const uint8_t c = p.cls; const uint32_t on = p.on, off = p.off, pair = p.pair, non = p.non;
 		auto cur = g_pair.find(p.hash);
 		int want = cur == g_pair.end() ? -1 : cur->second;
 		if (want == 22) { if (non * 2 > pair) want = -1; }
@@ -1797,6 +1820,7 @@ void pr_tick()
 		if (want == -1) g_pair.erase(cur); else g_pair[p.hash] = want;
 		ch.insert(p.hash);
 	}
+	bk = be >= bn ? 0 : be;
 	if (ch.empty()) return;
 	for (auto &e : g_orig) if (ch.count(e.second->hash)) { e.second->gen = 0; if (listed(e.second->hash)) e.second->gate = false; }
 	g_scan = true;
@@ -1877,15 +1901,21 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 		}
 		g_fetch[i] = g_fetch.back(); g_fetch.pop_back();
 	}
-	static std::vector<std::pair<uint64_t, uint64_t>> todo; static uint64_t last = 0;
+	static std::vector<std::pair<uint64_t, uint64_t>> todo, next; static uint64_t last = 0; static size_t bk = 0, bn = 0;
 	const uint64_t now = GetTickCount64();
-	if (g_world && now - last > 1500) {
-		last = now; todo.clear();
+	if (g_world && (bk != 0 || now - last > 1500)) { // 4.21.30 ไล่ทีละส่วนทุกเฟรม (เดิมทุกรูปของเมืองในเฟรมเดียว = กระตุกทุก 1.5 วิ)
+		if (bk == 0) { last = now; next.clear(); }
 		std::shared_lock<hshared> lp(g_pkMtx);
-		for (auto &r : g_resHash) if (todo.size() < 128 && kind_of(r.second) > 0 && !g_orig.count(r.first) && !g_noFetch.count(r.first) && want_sig(r.second, nullptr) != 0) todo.emplace_back(r.first, r.second);
+		if (bn != g_resHash.bucket_count()) { bn = g_resHash.bucket_count(); bk = 0; next.clear(); }
+		const size_t be = std::min(bn, bk + std::max<size_t>(512, bn / 40));
+		for (size_t b = bk; b < be; ++b) for (auto it = g_resHash.begin(b); it != g_resHash.end(b); ++it) if (const auto &r = *it; next.size() < 128 && kind_of(r.second) > 0 && !g_orig.count(r.first) && !g_noFetch.count(r.first) && want_sig(r.second, nullptr) != 0) next.emplace_back(r.first, r.second);
+		bk = be >= bn ? 0 : be;
+		if (bk == 0) {
+		todo = next;
 		uint64_t bl[16] = {};
 		if (!todo.empty()) { std::unordered_set<uint64_t> ws; for (auto &t : todo) ws.insert(t.first); for (auto &v : g_pkView) if (ws.count(v.second.res)) { const uint32_t b = fw_bit(v.first); bl[b >> 6] |= 1ull << (b & 63); } }
 		for (int i = 0; i < 16; ++i) g_fwBloom[i] = bl[i];
+		}
 	}
 	{ // 4.21.19 ห้ามแตะรูปของเกมจากตรงนี้: เกมอาจปล่อยไปแล้วแต่การ์ดจอยังไม่ลบ (แตะ = หน่วยความจำพัง เกมล้ม) → ฝากไว้ให้คัดลอกตอนเกมผูกรูปนั้น (ยังมีชีวิตแน่นอน)
 		std::lock_guard<std::mutex> l(g_fwMtx);
@@ -1901,10 +1931,12 @@ void fetch_tick(device *dev, command_queue *queue) // เรียกตอน�
 void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout layout, uint32_t param, const descriptor_table_update &u)
 {
 	if ((g_repN.load(std::memory_order_relaxed) == 0 && g_roadN.load(std::memory_order_relaxed) == 0 && g_evN.load(std::memory_order_relaxed) == 0 && g_colViewN.load(std::memory_order_relaxed) == 0 && g_pkOn.load(std::memory_order_relaxed) == 0 && !g_pkRecOn.load(std::memory_order_relaxed) && !g_prOn.load(std::memory_order_relaxed) && g_fwN.load(std::memory_order_relaxed) == 0) || t_self || u.type != descriptor_type::texture_shader_resource_view || u.count == 0 || u.descriptors == nullptr) return;
-	g_pushN.fetch_add(1, std::memory_order_relaxed);
+	const bool stat = g_stat.load(std::memory_order_relaxed);
+	if (stat) g_pushN.fetch_add(1, std::memory_order_relaxed);
 	const resource_view *v = static_cast<const resource_view *>(u.descriptors);
-	if (g_prOn.load(std::memory_order_relaxed) && (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0) { // 4.21.07
-		if (t_pr.cmd != cmd) { t_pr.cmd = cmd; t_pr.n = 0; }
+	if (stat && g_prOn.load(std::memory_order_relaxed) && (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0) { // 4.21.07
+		const uint32_t ep = g_statEp.load(std::memory_order_relaxed);
+		if (t_pr.cmd != cmd || t_pr.ep != ep) { t_pr.cmd = cmd; t_pr.ep = ep; t_pr.n = 0; }
 		std::shared_lock<hshared> l(g_prMtx);
 		for (uint32_t i = 0; i < u.count; ++i) if (v[i].handle != 0) pr_bind(cmd, u.binding + i, v[i].handle);
 	}
@@ -1914,7 +1946,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	const uint64_t ps = t_psCmd == cmd ? t_ps : 0;
 	learn.clear();
 	bool any = false;
-	if (g_colViewN.load(std::memory_order_relaxed) != 0) { // 4.20.79 เก็บรูป: นับว่าเกมวาดรูปนี้ตอนไหน
+	if (stat && g_colViewN.load(std::memory_order_relaxed) != 0) { // 4.20.79 เก็บรูป: นับว่าเกมวาดรูปนี้ตอนไหน
 		const bool rtKnown = t_rtCmd == cmd;
 		bool groundPs = false;
 		if (ps != 0) { std::shared_lock<hshared> l2(g_psMtx); groundPs = g_psStrong.count(ps) != 0; }
@@ -1927,12 +1959,14 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			if (groundPs) c->second->ground.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
-	{
+	bool look = stat && (g_roadN.load(std::memory_order_relaxed) != 0 || g_evN.load(std::memory_order_relaxed) != 0);
+	if (g_repN.load(std::memory_order_relaxed) != 0) for (uint32_t i = 0; i < u.count && !look; ++i) look = v[i].handle != 0 && g_viewRep.may(v[i].handle);
+	if (look) {
 		std::shared_lock<hshared> lock(g_repMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
-			if (ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
-			if (!g_evView.empty() && t_rtCmd == cmd) {
+			if (stat && ps != 0) { auto rv = g_roadView.find(v[i].handle); if (rv != g_roadView.end()) learn.push_back(rv->second); }
+			if (stat && !g_evView.empty() && t_rtCmd == cmd) {
 				auto ev = g_evView.find(v[i].handle);
 				if (ev != g_evView.end()) {
 					ev_t &e = *ev->second;
@@ -1959,9 +1993,9 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 		}
 	}
 	thread_local std::vector<char> pkSw; // 4.20.96 ช่องที่สลับเป็นชมพู/เขียวในการผูกครั้งนี้
-	pkSw.assign(u.count, 0);
+	if (g_pkOn.load(std::memory_order_relaxed) != 0 || g_pkRecOn.load(std::memory_order_relaxed)) pkSw.assign(u.count, 0); else pkSw.clear();
 	bool pkAny = false;
-	if (const int pk = (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0 ? g_pkOn.load(std::memory_order_relaxed) : 0) { // 4.20.89 กรอบจดรูป · 4.21.30 เฉพาะรูปที่ใช้ลงสี
+	if (const int pk = !pkSw.empty() && (static_cast<uint32_t>(stages) & static_cast<uint32_t>(shader_stage::pixel)) != 0 ? g_pkOn.load(std::memory_order_relaxed) : 0) { // 4.20.89 กรอบจดรูป · 4.21.30 เฉพาะรูปที่ใช้ลงสี
 		std::shared_lock<hshared> lp(g_pkMtx);
 		for (uint32_t i = 0; i < u.count; ++i) {
 			if (v[i].handle == 0) continue;
@@ -1978,7 +2012,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 			g_pkBinds.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
-	if (g_pkRecOn.load(std::memory_order_relaxed)) { // 4.20.96 จำช่องที่สลับ / ลืมช่องที่เกมผูกรูปอื่นแล้ว
+	if (!pkSw.empty() && g_pkRecOn.load(std::memory_order_relaxed)) { // 4.20.96 จำช่องที่สลับ / ลืมช่องที่เกมผูกรูปอื่นแล้ว
 		if (auto c = pk_cmd_of(cmd, pkAny)) {
 			std::lock_guard<std::mutex> lr(c->m);
 			if (pkAny || !c->r.empty()) for (uint32_t i = 0; i < u.count; ++i) {
@@ -2009,7 +2043,7 @@ void on_push_descriptors(command_list *cmd, shader_stage stages, pipeline_layout
 	descriptor_table_update n = u;
 	n.descriptors = tmp.data();
 	self_scope self;
-	g_swapN.fetch_add(1, std::memory_order_relaxed);
+	if (stat) g_swapN.fetch_add(1, std::memory_order_relaxed);
 	cmd->push_descriptors(stages, layout, param, n);
 }
 
@@ -2158,8 +2192,8 @@ void pk_restore(command_list *cmd)
 	}
 }
 void sky_draw(command_list *cmd, uint32_t n);
-bool on_draw(command_list *cmd, uint32_t vn, uint32_t, uint32_t, uint32_t) { sky_draw(cmd, vn); if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
-bool on_draw_indexed(command_list *cmd, uint32_t in, uint32_t, uint32_t, int32_t, uint32_t) { sky_draw(cmd, in); if (!t_self && g_prOn.load(std::memory_order_relaxed)) pr_draw(cmd); pk_restore(cmd); return false; }
+bool on_draw(command_list *cmd, uint32_t vn, uint32_t, uint32_t, uint32_t) { sky_draw(cmd, vn); if (!t_self && t_pr.n != 0) pr_draw(cmd); pk_restore(cmd); return false; }
+bool on_draw_indexed(command_list *cmd, uint32_t in, uint32_t, uint32_t, int32_t, uint32_t) { sky_draw(cmd, in); if (!t_self && t_pr.n != 0) pr_draw(cmd); pk_restore(cmd); return false; }
 void pk_fail(const char *m)
 {
 	pk_flash({});
@@ -2392,6 +2426,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 {
 	if (t_hold != 0) return;
 	zc_init();
+	stat_tick();
 	gone_drain();
 	std::lock_guard<hmutex> lock(g_mtx);
 	if (g_overlayTick == g_seenTick) {
@@ -2436,7 +2471,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	diag_tick();
 	collect_save();
 	{ static uint64_t lastSave = 0; const uint64_t nowS = GetTickCount64(); if (g_marksDirty && nowS - lastSave > 5000) { lastSave = nowS; g_marksDirty = false; marks_save(); } }
-	{ static uint64_t aurAt = 0; const uint64_t nw = GetTickCount64(); if (g_world && aurora_style(11, g_style[11]) && nw - aurAt >= AUR_MS) { aurAt = nw; g_auroraPh = (g_auroraPh + 1) % AUR_N; ++g_gen; } } // 4.21.00 ออโรร่าไหลช้า ๆ
+	{ static uint64_t aurAt = 0; const uint64_t nw = GetTickCount64(); if (g_world && aurora_style(11, g_style[11]) && nw - aurAt >= AUR_MS) { aurAt = nw; g_auroraPh = (g_auroraPh + 1) % AUR_N; for (auto &e : g_orig) if (e.second->k == 11) { e.second->gen = 0; g_scan = true; } } } // 4.21.00 ออโรร่าไหลช้า ๆ
 	if (!g_scan && g_doneGen == g_gen) return;
 	device *const dev = sc->get_device();
 	const auto t0 = std::chrono::steady_clock::now();
@@ -2445,9 +2480,10 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 		orig_tex &o = *e.second;
 		if (o.gen == g_gen) continue;
 		// ต่อเฟรมทำแค่ ~2 ms (สร้างรูปจากข้อมูลที่ทำเสร็จแล้ว) ที่เหลือเฟรมถัดไป → เกมไม่กระตุก
-		if (std::chrono::steady_clock::now() - t0 > std::chrono::microseconds(2000)) { more = true; break; }
+		if (std::chrono::steady_clock::now() - t0 > std::chrono::microseconds(1200)) { more = true; break; }
 		style_req q;
 		const uint64_t want = want_sig(o.hash, &q, true);
+		o.k = int8_t(kind_of(o.hash));
 		if (want == o.shown) { o.gen = g_gen; continue; }
 		if (want == o.baked) { rep_drop(dev, o); o.shown = o.baked; o.gen = g_gen; continue; }
 		std::shared_ptr<const sub_bufs> ready;
@@ -2478,6 +2514,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	}
 	g_scan = more;
 	if (!more) g_doneGen = g_gen;
+	if (more && g_frameNo % 30 != 0) return;
 	g_live = 0; g_liveRep = 0;
 	for (auto &e : g_orig) if (kind_of(e.second->hash) > 0) { ++g_live; if (e.second->rep.handle != 0) ++g_liveRep; }
 }
@@ -4791,11 +4828,11 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		}
 		world_load();
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Advanced", v, &n)) g_adv = v[0] == '1'; }
-		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '1'; }
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Record", v, &n)) g_record = g_adv && v[0] == '2'; } // 4.21.30 โหมดจดรูปไม่ค้างข้ามรอบ (กินแรมเป็น GB) เปิดใหม่ตอนจะจด
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoRoad", v, &n)) g_autoRoad = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoTree", v, &n)) g_autoTree = v[0] != '0'; }
 		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "AutoMark", v, &n)) g_autoMark = v[0] != '0'; }
-		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Collect", v, &n)) g_collect = v[0] == '1'; } // 4.20.79 เก็บรูปให้ทีมงาน
+		{ char v[8] = {}; size_t n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Collect", v, &n)) g_collect = v[0] == '2'; } // 4.21.30 ปิดแล้ว (1 = ของเดิม เขียนไฟล์ ~100 MB ทุกนาทีตอนเล่น = กระตุก) จะเก็บอีกใส่ 2 // 4.20.79 เก็บรูปให้ทีมงาน
 		{ MEMORYSTATUSEX ms = { sizeof(ms) }; if (GlobalMemoryStatusEx(&ms)) { g_origCap = std::max(size_t(640) << 20, std::min(size_t(1536) << 20, size_t(ms.ullTotalPhys / 8))); g_cacheCap = std::max(size_t(384) << 20, std::min(size_t(1024) << 20, size_t(ms.ullTotalPhys / 12))); } }
 		g_show = 5; // 4.20.41 ถนนทั้งเมืองหาให้เอง → หน้ารูปเปิดมาที่ "ถนนที่หาเจอเอง" ไว้ตรวจ (ไม่เปิดหารูปเอง ประหยัดแรม)
 		reshade::register_event<reshade::addon_event::create_resource>(safe_cb<on_create_resource>::call);
