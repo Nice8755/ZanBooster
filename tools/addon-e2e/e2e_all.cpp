@@ -35,7 +35,7 @@ static LRESULT CALLBACK wp(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindo
 
 int main(int argc, char **argv)
 {
-	const int frames = argc > 1 ? atoi(argv[1]) : 1500;
+	int frames = argc > 1 ? atoi(argv[1]) : 1500;
 	const bool mark = !(argc > 2 && strcmp(argv[2], "nomark") == 0);
 	// รูปทดสอบ: แต่ละช่องสีต่างกัน (ไม่จัด) มีเม็ดลาย ทุกชั้น mip
 	std::vector<std::vector<std::vector<uint8_t>>> data(N);
@@ -233,6 +233,9 @@ int main(int argc, char **argv)
 				o.second->Release(); o.first->Release();
 			}
 		}
+		static const bool moveT = GetEnvironmentVariableA("ZAN_MOVE", nullptr, 0) > 0; // 4.21.34 ถ่ายสองภาพห่างกัน 3 วินาที (shot_a.bmp แล้ว shot.bmp)
+		static int mv = 0; static ULONGLONG mvAt = 0;
+		if (mv == 1 && GetTickCount64() - mvAt >= 3000) { mv = 2; frames = f + 1; }
 		static const bool post = GetEnvironmentVariableA("ZAN_POST", nullptr, 0) > 0; // 4.21.15 อ่านภาพหลัง ReShade วาดเอฟเฟกต์ (ของร่วงบนจอ)
 		if (post && f + 1 == frames) { sc->Present(0, 0); Sleep(8); }
 		static const UINT shotKey = [] { char v[16] = {}; return GetEnvironmentVariableA("ZAN_SHOTKEY", v, 16) > 0 ? UINT(atoi(v)) : 0u; }(); // 4.21.15 กดปุ่มถ่ายรูป (44 = PrintScreen ของ ReShade, อื่น = ปุ่มที่ตั้งเองในตัวเสริม)
@@ -260,6 +263,7 @@ int main(int argc, char **argv)
 				}
 				ctx->Unmap(st, 0);
 			}
+			if (moveT && mv == 0) { MoveFileExA("shot.bmp", "shot_a.bmp", MOVEFILE_REPLACE_EXISTING); mvAt = GetTickCount64(); mv = 1; frames = 0x7FFFFFF0; }
 		}
 		sc->Present(0, 0);
 		Sleep(8);
