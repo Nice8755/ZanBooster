@@ -153,8 +153,7 @@ int main(int argc, char **argv)
 	for (int f = 0; f < frames; ++f) {
 		if (dragT) { // กลางกรอบ (0.50) → ลากขวาลง 60 px · แล้วจับมุมขวาล่าง ลากเข้า 80 px
 			const int CWX = CW * 6, CHY = CW * 5;
-			if (f == 100) { SetForegroundWindow(hwnd); SetActiveWindow(hwnd); PostMessageW(hwnd, WM_KEYDOWN, VK_HOME, 1); }
-			if (f == 106) PostMessageW(hwnd, WM_KEYUP, VK_HOME, 0xC0000001);
+			if (f == 100) { SetForegroundWindow(hwnd); SetActiveWindow(hwnd); }
 			if (f == 300) mouse(CWX / 2, CHY / 2, 0);
 			if (f == 320) mouse(CWX / 2, CHY / 2, MOUSEEVENTF_LEFTDOWN);
 			if (f > 330 && f <= 360) mouse(CWX / 2 + (f - 330) * 2, CHY / 2 + (f - 330) * 2, 0);

@@ -3819,6 +3819,7 @@ void on_reshade_present(effect_runtime *rt)
 	g_rt = rt;
 	if ((g_petalFound != 1 || g_fskyFound != 1) && ++n % 60 == 0) { petal_apply(rt); sky_apply(rt); }
 	lamp_tick(rt);
+	{ static int po = -1, fr = 0; if (po < 0) po = GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0; if (po == 1 && ++fr == 150) rt->open_overlay(true, input_source::keyboard); }
 	device *const dev = rt->get_device();
 	{ const resource bb = rt->get_current_back_buffer(); if (bb.handle != 0) g_bbRes = bb.handle; }
 	g_bbDraw = 0;
@@ -4683,6 +4684,8 @@ void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 	for (uint64_t h : drop) orig_forget(dev, h);
 }
 
+// ทดสอบบน CI (ZAN_PICKOPEN=1): เปิดเมนู ReShade + เลือกแท็บ Zan เอง
+void test_overlay(effect_runtime *rt) { static int n = 0; if (++n >= 2 && n < 6) ImGui::SetWindowFocus("Zan"); (void)rt; }
 void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();
@@ -4862,6 +4865,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID)
 		reshade::register_event<reshade::addon_event::reshade_present>(safe_cb<on_reshade_present>::call);
 		reshade::register_event<reshade::addon_event::reshade_open_overlay>(safe_cb<on_open_overlay>::call);
 		reshade::register_overlay("Zan", safe_cb<draw_overlay>::call);
+		if (GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0) reshade::register_event<reshade::addon_event::reshade_overlay>(safe_cb<test_overlay>::call);
 		break;
 	}
 	case DLL_PROCESS_DETACH:
