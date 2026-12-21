@@ -3,6 +3,8 @@
 // ฟ้า = จุดที่ระยะลึก (depth ของ ReShade) ไกลสุด · อ่านระยะลึกไม่ได้ = ไม่วาดอะไรเลย ภาพเดิมของเกม
 // ฟ้าหมุนตามกล้อง: ทิศกล้องมาจากค่าที่เกมส่งให้การ์ดจออยู่แล้ว (ZsRight/ZsUp/ZsFwd) · หาไม่เจอ = ฟ้านิ่งติดจอ
 // HUD/แชท: เทียบภาพก่อนเกมวาด HUD (ZANSKYPRE) กับภาพจบเฟรม (ZANSKYFIN) จุดที่ต่าง = HUD ไม่ทับ
+// 4.21.34 เจ้าของ: ฟ้าต้องไปตามเวลาในเมือง (SkyAuto): เช้าใช้แบบกลางวันที่เลือก ค่ำแล้วแบบกลางคืนค่อย ๆ โผล่ · เวลา = ความสว่างของท้องฟ้าจริงในเกม
+// ออโรร่า/ทางช้างเผือกตอนนี้ = เติมแสงลงบนฟ้าของเกม เมฆ ดาว พระจันทร์ของเกมยังอยู่ (ไม่ใช่ภาพทับ)
 // uniform ห้ามมีค่าเริ่มต้น (โหมด Performance จะกลายเป็นค่าคงที่ ตัวเสริมตั้งไม่ได้)
 namespace zfsky {
 constexpr const char *FILE_NAME = "ZanSky.fx";
@@ -15,6 +17,7 @@ uniform float4 ZsRight < source = "zan_right"; >; // xyz ขวา · w กว�
 uniform float4 ZsUp < source = "zan_up"; >;       // xyz บน · w สูงครึ่งจอ
 uniform float4 ZsFwd < source = "zan_fwd"; >;     // xyz หน้า · w 1 = รู้ทิศกล้อง
 uniform float4 ZsOpt < source = "zan_opt"; >;     // x แบบ · y ความเข้ม · z 1 = มีภาพก่อน HUD
+uniform float4 ZsDay < source = "zan_sday"; >;     // x 1 = ตามเวลาในเมือง · y แบบกลางวัน · z แบบกลางคืน
 texture ZsBack : COLOR;
 texture ZsDepthT : DEPTH;
 texture ZsPreT : ZANSKYPRE;
@@ -22,11 +25,16 @@ texture ZsFinT : ZANSKYFIN;
 texture ZsStateA { Width = 1; Height = 1; Format = RGBA32F; };
 texture ZsHalfT { Width = BUFFER_WIDTH / 2; Height = BUFFER_HEIGHT / 2; Format = RGBA16F; }; // 4.21.30 ออโรร่า/เมฆ/ทางช้างเผือกคำนวณครึ่งความละเอียด (ภาพนุ่มอยู่แล้ว) ดาวยังเต็ม
 sampler ZsHalf { Texture = ZsHalfT; };
+texture ZsClockA { Width = 1; Height = 1; Format = RGBA32F; };
+texture ZsClockB { Width = 1; Height = 1; Format = RGBA32F; };
 texture ZsStateB { Width = 1; Height = 1; Format = RGBA32F; };
 sampler ZsS { Texture = ZsBack; };
 sampler ZsDepth { Texture = ZsDepthT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZsPre { Texture = ZsPreT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZsFin { Texture = ZsFinT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
+sampler ZsCA { Texture = ZsClockA; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
+sampler ZsCB { Texture = ZsClockB; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
+uniform float ZsFt < source = "frametime"; >;
 sampler ZsA { Texture = ZsStateA; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZsB { Texture = ZsStateB; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 
@@ -131,7 +139,7 @@ float3 ZsMeteor(float3 d, float t)
 	return float3(0.85, 0.93, 1.0) * smoothstep(0.0020, 0.0, abs(y)) * smoothstep(head - 0.15, head, x) * sin(u * 3.1416);
 }
 // ส่วนนุ่ม · w = เห็นดาวแค่ไหน (เมฆบัง)
-float4 ZsSoft(float3 d, int st, float t)
+float4 ZsSoft(float3 d, int st, float t, float add)
 {
 	float ra = t * 0.0090, cr = cos(ra), sr = sin(ra); // ดาวหมุนช้า ๆ ทั้งฟ้า
 	float3 dr = float3(d.x * cr - d.y * sr, d.x * sr + d.y * cr, d.z);
@@ -139,7 +147,7 @@ float4 ZsSoft(float3 d, int st, float t)
 	float z = saturate(d.z), h = pow(1.0 - z, 4.0);
 	if (st == 1) {
 		float3 c = lerp(float3(0.010, 0.020, 0.055), float3(0.030, 0.085, 0.120), h);
-		res = c + ZsAurora(d, t);
+		res = c * (1.0 - add) + ZsAurora(d, t);
 	}
 	else if (st == 2) {
 		float3 c = lerp(float3(0.008, 0.010, 0.035), float3(0.045, 0.045, 0.105), h);
@@ -151,7 +159,7 @@ float4 ZsSoft(float3 d, int st, float t)
 		float band = exp(-g * g * 13.0);
 		float3 neb = lerp(float3(0.16, 0.20, 0.52), float3(0.62, 0.30, 0.58), smoothstep(0.35, 0.65, n));
 		neb = lerp(neb, float3(0.98, 0.82, 0.68), exp(-g * g * 70.0) * 0.45);
-		c += neb * band * smoothstep(0.22, 0.80, n) * (1.0 - 0.75 * smoothstep(0.48, 0.66, m) * exp(-g * g * 45.0)) * 0.85;
+		c = c * (1.0 - add) + neb * band * smoothstep(0.22, 0.80, n) * (1.0 - 0.75 * smoothstep(0.48, 0.66, m) * exp(-g * g * 45.0)) * 0.85;
 		res = c; vis = band;
 	}
 	else if (st == 3) {
@@ -196,24 +204,53 @@ float3 ZsDir(float2 uv)
 	if (ZsFwd.w > 0.5) { r = ZsRight.xyz; u = ZsUp.xyz; f = ZsFwd.xyz; k = float2(ZsRight.w, ZsUp.w); }
 	return normalize(f + r * n.x * k.x + u * n.y * k.y);
 }
+// เวลาในเมืองจากฟ้าจริงของเกม: x ความสว่างของฟ้า ไหลตามช้า ๆ (~4 วินาที) · z เคยเห็นฟ้าแล้ว · ไม่เห็นฟ้า = จำค่าเดิม
+float4 ZsClockPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+	float4 s = tex2Dlod(ZsCB, float4(0.5, 0.5, 0, 0)), a = tex2Dlod(ZsA, float4(0.5, 0.5, 0, 0));
+	float n = 0.0, l = 0.0;
+	[loop] for (int y = 0; y < 14; ++y) [loop] for (int x = 0; x < 24; ++x) {
+		float2 p = float2((x + 0.5) / 24.0, (y + 0.5) / 14.0);
+		if (ZsFar(tex2Dlod(ZsDepth, float4(p, 0, 0)).x, a.y) < 0.5 || ZsDir(p).z < 0.10) continue; // แถวขอบฟ้ามีแสงเมือง ไม่นับ
+		float3 c = ZsOpt.z > 0.5 ? tex2Dlod(ZsPre, float4(p, 0, 0)).rgb : tex2Dlod(ZsS, float4(p, 0, 0)).rgb;
+		n += 1.0; l += dot(c, float3(0.2126, 0.7152, 0.0722));
+	}
+	if (a.x > 0.5 && n > 5.5) {
+		s.x = s.z < 0.5 ? l / n : lerp(s.x, l / n, 1.0 - exp(-clamp(ZsFt, 1.0, 100.0) / 4000.0));
+		s.z = 1.0;
+	}
+	s.w = 1.0;
+	return s;
+}
+float4 ZsClockCopyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target { return tex2Dlod(ZsCA, float4(0.5, 0.5, 0, 0)); }
+// x แบบที่ต้องวาดตอนนี้ · y เห็นแค่ไหน 0-1 · z ความสว่างฟ้าจริง · กลางวัน → เย็น (ฟ้าของเกมเอง) → กลางคืนค่อย ๆ โผล่
+float3 ZsPick()
+{
+	if (ZsDay.x < 0.5) return float3(ZsOpt.x, 1.0, 0.5);
+	float4 k = tex2Dlod(ZsCA, float4(0.5, 0.5, 0, 0));
+	if (k.z < 0.5) return 0.0;
+	return k.x > 0.23 ? float3(ZsDay.y, smoothstep(0.23, 0.42, k.x), k.x) : float3(ZsDay.z, 1.0 - smoothstep(0.07, 0.23, k.x), k.x);
+}
 float ZsTime() { float t = ZsTimer * 0.001; return t - floor(t / 7200.0) * 7200.0; }
 float4 ZsHalfPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
 	float4 s = tex2Dlod(ZsA, float4(0.5, 0.5, 0, 0));
-	int st = int(ZsOpt.x + 0.5);
-	if (s.x < 0.5 || st < 1) return 0.0;
+	float3 pk = ZsPick();
+	int st = int(pk.x + 0.5);
+	if (s.x < 0.5 || st < 1 || pk.y <= 0.002) return 0.0;
 	float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT) * 3.0; // เผื่อขอบตึก ไม่ให้มีขอบดำ
 	float m = 0.0;
 	[loop] for (int y = -1; y <= 1; ++y) [loop] for (int x = -1; x <= 1; ++x) m += ZsFar(tex2Dlod(ZsDepth, float4(uv + px * float2(x, y), 0, 0)).x, s.y);
 	if (m <= 0.0) return 0.0;
-	return ZsSoft(ZsDir(uv), st, ZsTime());
+	return ZsSoft(ZsDir(uv), st, ZsTime(), ZsDay.x);
 }
 float4 ZsSkyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
 	float4 scene = tex2Dlod(ZsS, float4(uv, 0, 0));
 	float4 s = tex2Dlod(ZsA, float4(0.5, 0.5, 0, 0));
-	int st = int(ZsOpt.x + 0.5);
-	if (s.x < 0.5 || st < 1) return scene; // ไม่มีระยะลึก = ไม่แตะภาพ
+	float3 pk = ZsPick();
+	int st = int(pk.x + 0.5);
+	if (s.x < 0.5 || st < 1 || pk.y <= 0.002) return scene; // ไม่มีระยะลึก = ไม่แตะภาพ
 	float2 px = float2(BUFFER_RCP_WIDTH, BUFFER_RCP_HEIGHT) * 0.5;
 	float m = 0.25 * (ZsFar(tex2Dlod(ZsDepth, float4(uv + px, 0, 0)).x, s.y) + ZsFar(tex2Dlod(ZsDepth, float4(uv - px, 0, 0)).x, s.y)
 	                + ZsFar(tex2Dlod(ZsDepth, float4(uv + px * float2(1, -1), 0, 0)).x, s.y) + ZsFar(tex2Dlod(ZsDepth, float4(uv + px * float2(-1, 1), 0, 0)).x, s.y));
@@ -222,7 +259,18 @@ float4 ZsSkyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 	if (m <= 0.0) return scene;
 	float3 d = ZsDir(uv); float t = ZsTime();
 	float4 sf = tex2Dlod(ZsHalf, float4(uv, 0, 0));
-	float3 c = sf.rgb + ZsPoints(d, st, t, sf.w);
+	float3 c = sf.rgb + ZsPoints(d, st, t, sf.w) * (ZsDay.x > 0.5 ? 0.7 : 1.0);
+	if (ZsDay.x > 0.5) {
+		float g = dot(scene.rgb, float3(0.2126, 0.7152, 0.0722)), k = m * pk.y * saturate(ZsOpt.y);
+		if (st < 3) { // แสงออโรร่า/ดาว เติมลงบนฟ้าของเกม อยู่หลังเมฆของเกม
+			c *= 1.0 - 0.80 * smoothstep(0.12, 0.40, g);
+			c = c / (1.0 + max(0.0, max(c.r, max(c.g, c.b)) - 0.8));
+			c = 1.0 - (1.0 - scene.rgb) * (1.0 - saturate(c) * k);
+			return float4(saturate(c + (ZsH2(pos.xy) - 0.5) / 255.0), scene.a);
+		}
+		if (st != 5) c *= lerp(1.0, clamp(pk.z / 0.55, 0.45, 1.05), 0.7); // สว่างเท่าฟ้าจริงตอนนั้น เย็นแล้วหรี่ลงเอง
+		m *= pk.y * lerp(0.40, 1.0, smoothstep(0.0, 0.16, d.z)); // แถวขอบฟ้าปนกับหมอกของเกม ไม่เห็นรอยตัด
+	}
 	c = c / (1.0 + max(0.0, max(c.r, max(c.g, c.b)) - 0.8)); // ไม่ขาวโพลน
 	c += (ZsH2(pos.xy) - 0.5) / 255.0; // ไม่เป็นแถบสี
 	return float4(lerp(scene.rgb, saturate(c), m * saturate(ZsOpt.y)), scene.a);
@@ -232,6 +280,8 @@ technique ZanSky < ui_label = "Zan Sky (Zan Booster)"; >
 {
 	pass { VertexShader = ZsVS; PixelShader = ZsStatePS; RenderTarget = ZsStateA; }
 	pass { VertexShader = ZsVS; PixelShader = ZsCopyPS; RenderTarget = ZsStateB; }
+	pass { VertexShader = ZsVS; PixelShader = ZsClockPS; RenderTarget = ZsClockA; }
+	pass { VertexShader = ZsVS; PixelShader = ZsClockCopyPS; RenderTarget = ZsClockB; }
 	pass { VertexShader = ZsVS; PixelShader = ZsHalfPS; RenderTarget = ZsHalfT; }
 	pass { VertexShader = ZsVS; PixelShader = ZsSkyPS; }
 }

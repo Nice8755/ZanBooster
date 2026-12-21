@@ -287,7 +287,7 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nFullSky=%d\r\n' % st + ('FullSkyAmt=0.5\r\n' if name == 'sky3h' else ''))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nSkyAuto=0\r\nFullSky=%d\r\n' % st + ('FullSkyAmt=0.5\r\n' if name == 'sky3h' else ''))
     env = dict(os.environ, ZAN_POST='1')
     if yaw is not None: env['ZAN_SKYTEST'] = str(yaw)
     if name in ('sky1', 'sky2', 'sky3', 'sky4', 'sky5', 'sky6'): env['ZAN_MOVE'] = '1'
@@ -308,6 +308,24 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
     except Exception as e: print('no shot', name, e, out[-200:])
     print('SKY', name, next((l for l in log.splitlines() if l.startswith('fullsky=')), 'no line'), next((l for l in log.splitlines() if l.startswith('late=')), ''), 'errors', errs[:3])
     if errs: print(''.join('RSLOG ' + l + '\n' for l in rlog.splitlines() if 'Sky' in l or 'rror' in l)[:3000])
+
+# 4.21.34 the sky follows the time in the city: SkyDay by day, the game's own at dusk, SkyNight comes up slowly as it gets dark
+SKYT = [(f't_{t}{s}', lum, d, n) for t, lum in (('day', .55), ('dusk', .23), ('dark', .15), ('night', .04)) for s, d, n in (('0', 0, 0), ('n', 0, 1), ('b', 4, 1))]
+for name, lum, day, ngt in mine(SKYT):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nSkyDay=%d\r\n' % day + ('FullSky=1\r\n' if name.endswith('n') else 'SkyNight=%d\r\n' % ngt))  # ..n: the old setting must move over
+    try: subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_SKYLUM=str(lum)), capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired: pass
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB'); sky[name] = im
+        b = io.BytesIO(); im.crop((0, 0, 768, 262)).save(b, 'JPEG', quality=80); s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e)
 
 # 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
 lamp = {}; lampbad = []
@@ -482,6 +500,19 @@ for name, want in (('sky1', 8), ('sky2', 2), ('sky3', 8), ('sky4', 8), ('sky5', 
     v = sorted((max(abs(p - q) for p, q in zip(c, d)) for c, d in zip(*small)), reverse=True); mv = sum(v[:19]) / 19
     print(f'SKY move {name}: {mv:.2f} max {v[0]}')
     if mv < want: bad.append(f'{name}: sky stands still ({mv:.2f})')
+def glow(a, b):  # strongest fifth of 24 px blocks
+    from PIL import Image
+    if a is None or b is None: return -1
+    q = [list(i.crop((0, 104, 768, 248)).resize((32, 6), Image.BOX).getdata()) for i in (a, b)]
+    v = sorted((max(abs(p - r) for p, r in zip(c, d)) for c, d in zip(*q)), reverse=True); return sum(v[:38]) / 38
+G = {t + s: glow(sky.get(f't_{t}{s}'), sky.get(f't_{t}0')) for t in ('day', 'dusk', 'dark', 'night') for s in 'nb'}
+print('SKY time', {k: round(v, 1) for k, v in G.items()})
+if min(G.values()) < 0: bad.append(f'sky time: no picture {G}')
+if G['dayn'] > 1: bad.append(f'sky time: aurora in daylight ({G["dayn"]:.1f})')
+if G['dayb'] < 15: bad.append(f'sky time: chosen day sky missing ({G["dayb"]:.1f})')
+if max(G['duskn'], G['duskb']) > 3: bad.append(f'sky time: dusk is not the game sky {G}')
+for s in 'nb':
+    if not (G['night' + s] > 8 and 1 < G['dark' + s] < G['night' + s] * .85): bad.append(f'sky time: aurora does not come up slowly {G}')
 h0, h1, h2 = part(sky.get('sky3h'), s0, SKYB), part(sky.get('sky3'), s0, SKYB), part(sky.get('sky3h'), sky.get('sky3'), SKYB)
 print(f'SLIDER sky: half {h0:.1f} full {h1:.1f}')
 if not (3 < h0 < h1 - 3 and h2 > 3): bad.append(f'slider sky does not follow (half {h0:.1f} full {h1:.1f})')
