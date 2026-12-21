@@ -44,7 +44,7 @@ jobs:
       - name: Marking box (freeze and drag)
         shell: powershell
         run: |
-          powershell -File tools/addon-e2e/run.ps1 -GetOnly
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
           python tools/addon-e2e/run_pick.py
   kinds:
     needs: build
@@ -60,7 +60,7 @@ jobs:
         shell: powershell
         env: { ZAN_PART: "${{ matrix.part }}/8" }
         run: |
-          powershell -File tools/addon-e2e/run.ps1 -GetOnly
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
           python tools/addon-e2e/run_all.py
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.part }}", path: parts, retention-days: 3 }
@@ -75,5 +75,5 @@ jobs:
         shell: powershell
         env: { ZAN_PART: check, ZAN_PARTS: '8' }
         run: |
-          python -c "import PIL" 2>$null; if ($LASTEXITCODE) { python -m pip install -q pillow }
+          cmd /c "python -m pip install -q --disable-pip-version-check pillow >nul 2>&1"
           python tools/addon-e2e/run_all.py

@@ -11,7 +11,7 @@ $setup = Join-Path $work 'setup.exe'
 Invoke-WebRequest "https://reshade.me/downloads/ReShade_Setup_${ver}_Addon.exe" -OutFile $setup -UseBasicParsing
 python -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.lower().endswith('reshade64.dll')][0]; open(sys.argv[2],'wb').write(z.read(n))" $setup (Join-Path $work 'ReShade64.dll')
 python (Join-Path $PSScriptRoot 'patch_brd.py') (Join-Path $work 'ReShade64.dll')
-if ($GetOnly) { python -c "import PIL" 2>$null; if ($LASTEXITCODE) { python -m pip install -q pillow }; exit 0 }
+if ($GetOnly) { cmd /c "python -m pip install -q --disable-pip-version-check pillow >nul 2>&1"; python -c "import PIL; print('pillow ok')"; exit $LASTEXITCODE }
 $cases = @(
   @{ name = 'A-noaddon'; addon = $false; zan = '' },
   @{ name = 'B-off'; addon = $true; zan = "World=0`r`nStyle1=6`r`nStyle3=6" },

@@ -4,7 +4,6 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 tmp = os.environ.get('RUNNER_TEMP', '.')
 work = os.path.join(tmp, 'zan-pick'); rs = os.path.join(tmp, 'zan-e2e', 'ReShade64.dll'); bad = []
-SMALL = ','.join(f'[Window][{n}],Pos=4,,{500 + i * 12},Size=40,,40,Collapsed=0' for i, n in enumerate(('home', 'addons', 'settings', 'statistics', 'log', 'about')))
 def run(name, env, frames, ini=''):
     dd = os.path.join(work, name); shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd); shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
@@ -20,7 +19,7 @@ out, rd = run('many', {'ZAN_MANY': '1', 'ZAN_PICKTEST': '0.86,0.03,0.98,0.17'}, 
 p = rd('Zan_Pick.txt'); print('PICK', p); qh = next((l for l in out.splitlines() if l.startswith('E2E qhash')), '').split()[2:]
 if 'STALL' in out or 'TIMEOUT' in out: bad.append('stalled while searching')
 if 'phase=4' not in p or not qh or qh[5] not in p: bad.append('did not find the texture')
-out, rd = run('drag', {'ZAN_PICKOPEN': '1'}, 700, 'Window=' + SMALL + ',[Window][Zan],Pos=20,,30,Size=200,,440,Collapsed=0\r\n')
+out, rd = run('drag', {'ZAN_PICKOPEN': '1'}, 700)
 b = rd('Zan_Box.txt').splitlines(); print('\n'.join(b))
 if not b: bad.append('no box log')
 else:

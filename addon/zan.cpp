@@ -4685,7 +4685,7 @@ void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 }
 
 // ทดสอบบน CI (ZAN_PICKOPEN=1): เปิดเมนู ReShade + เลือกแท็บ Zan เอง
-void test_overlay(effect_runtime *rt) { static int n = 0; if (++n >= 2 && n < 6) ImGui::SetWindowFocus("Zan"); (void)rt; }
+void test_overlay(effect_runtime *rt) { static int n = 0; if (g_overlayOpen && ++n >= 3 && n < 12) ImGui::SetWindowFocus("Zan"); (void)rt; }
 void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();
