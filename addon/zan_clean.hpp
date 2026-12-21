@@ -143,6 +143,7 @@ inline bool lines(uint32_t W, uint32_t H, std::vector<float> &px, std::vector<fl
 	zpave::blur(W, H, a, std::min(W, H) >= 512 ? 2 : std::min(W, H) >= 128 ? 1 : 0, b);
 	for (float &v : b) v = zroad::sstep(.34f, .52f, v);
 	zpave::fill_holes(W, H, b);
+	zpave::drop_specks(W, H, b, .06f); // จุดสีหลุดรอบเส้น
 	for (size_t i = 0; i < n; ++i) { const float w = b[i]; (*al)[i * 4] += (w - (*al)[i * 4]) * amt; }
 	fill();
 	return true;

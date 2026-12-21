@@ -141,12 +141,40 @@ inline void fill_holes(uint32_t W, uint32_t H, std::vector<float> &m)
 	std::vector<float> b; blur(W, H, m, int(std::min(W, H)) / 85 + 1, b);
 	for (size_t i = 0; i < m.size(); ++i) m[i] = std::max(m[i], zroad::sstep(.60f, .74f, b[i]));
 }
+// 4.21.30 ก้อนที่ไม่ใช่เส้นหายไป (ภาพเจ้าของ: จุดสีเส้นกระจายเต็มถนน = เศษขาว/รอยสีเก่าในรูปถนน) · ก้อนต่อข้ามขอบรูปนับเป็นก้อนเดียว
+// rel > 0 = ทิ้งก้อนที่เล็กกว่า rel เท่าของก้อนใหญ่สุด (แผ่นเส้น/ลูกศร) · 0 = เก็บเฉพาะที่ยาวพอเป็นเส้น (เทียบขนาดรูป)
+inline void drop_specks(uint32_t W, uint32_t H, std::vector<float> &m, float rel = 0)
+{
+	struct blob { size_t from, n; int w, h; };
+	const int w = int(W), h = int(H); const size_t all = size_t(W) * H; const float S = float(std::min(W, H));
+	std::vector<uint8_t> seen(all, 0); std::vector<std::pair<int, int>> pt; std::vector<blob> bl; size_t top = 0;
+	for (size_t i = 0; i < all; ++i) {
+		if (seen[i] || m[i] < .12f) continue;
+		blob b = { pt.size(), 0, 0, 0 }; int x0 = int(i % W), x1 = x0, y0 = int(i / W), y1 = y0;
+		seen[i] = 1; pt.emplace_back(x0, y0);
+		for (size_t k = b.from; k < pt.size(); ++k) {
+			const std::pair<int, int> p = pt[k];
+			x0 = std::min(x0, p.first); x1 = std::max(x1, p.first); y0 = std::min(y0, p.second); y1 = std::max(y1, p.second);
+			for (int j = -1; j <= 1; ++j) for (int d = -1; d <= 1; ++d) {
+				const size_t q = size_t(wrap(p.second + j, h)) * W + wrap(p.first + d, w);
+				if (!seen[q] && m[q] >= .12f) { seen[q] = 1; pt.emplace_back(p.first + d, p.second + j); }
+			}
+		}
+		b.n = pt.size() - b.from; b.w = x1 - x0 + 1; b.h = y1 - y0 + 1; top = std::max(top, b.n); bl.push_back(b);
+	}
+	for (const blob &b : bl) {
+		const float lo = float(std::max(b.w, b.h)), sh = float(std::min(b.w, b.h));
+		const bool keep = rel > 0 ? b.n >= rel * top : (lo >= .17f * S && b.n >= .002f * all) || (lo >= .10f * S && sh * 5 <= lo);
+		if (!keep) for (size_t k = b.from; k < b.from + b.n; ++k) m[size_t(wrap(pt[k].second, h)) * W + wrap(pt[k].first, w)] = 0;
+	}
+}
 // 4.21.26 เศษขาว/จุดเล็ก ๆ หายไป รอยสึกในเส้นเต็ม ขอบคม
 inline void tidy(uint32_t W, uint32_t H, std::vector<float> &m)
 {
 	std::vector<float> b; blur(W, H, m, int(std::min(W, H)) >= 1024 ? 4 : int(std::min(W, H)) / 200 + 1, b);
 	for (size_t i = 0; i < m.size(); ++i) m[i] = zroad::sstep(.42f, .58f, b[i]);
 	fill_holes(W, H, m);
+	drop_specks(W, H, m);
 }
 
 // ปูพื้นทั้งรูป · ถนน (paint): สีตีเส้นที่อยู่ในรูปถนนเองยังอยู่ รอยแตก/รอยปะ/คราบหายหมด

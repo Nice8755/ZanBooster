@@ -19,6 +19,8 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e.cpp /Fe:e2e.exe d3d11.lib d3dcompiler.lib user32.lib && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e_all.cpp /Fe:e2e_all.exe d3d11.lib d3dcompiler.lib user32.lib"
           if ($LASTEXITCODE) { throw 'build failed' }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 /utf-8 tools\speck-test.cpp /Fe:speck.exe && speck.exe"
+          if ($LASTEXITCODE) { throw "paint specks stay on the road" }
       - uses: actions/upload-artifact@v4
         with: { name: built, path: "e2e.exe\ne2e_all.exe\napp/assets/addon/zan.addon64", retention-days: 3 }
   basic:
