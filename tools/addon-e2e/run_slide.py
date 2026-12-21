@@ -14,6 +14,11 @@ def lines(): return [l.split() for l in open(f).read().splitlines() if len(l.spl
 def at(x, y, fl=0):
     q = wintypes.POINT(int(x), int(y)); u.ClientToScreen(hw, ctypes.byref(q)); u.SetCursorPos(q.x, q.y)
     u.mouse_event(0x8001 | fl, (q.x * 65536 + 32768) // W, (q.y * 65536 + 32768) // H, 0, 0)
+def snap(n):
+    import base64, io
+    from PIL import ImageGrab
+    b = io.BytesIO(); r = wintypes.RECT(); u.GetWindowRect(hw, ctypes.byref(r)); ImageGrab.grab((r.left, r.top, r.right, r.bottom)).convert('RGB').save(b, 'JPEG', quality=80); s = base64.b64encode(b.getvalue()).decode()
+    for i in range(0, len(s), 3000): print('IMG', n, i, s[i:i + 3000])
 want, got, bad, tries = {}, {}, [], {}; t0 = time.time()
 while time.time() - t0 < 150 and p.poll() is None:
     time.sleep(.25); ls = lines()
@@ -29,8 +34,8 @@ while time.time() - t0 < 150 and p.poll() is None:
     print('DRAG', key, 'x', x0, x1, 'y', y, 'from', v, 'to', t)
     at(k, y); time.sleep(.25); at(k, y, 2); time.sleep(.2)
     for i in range(1, 13): at(k + (e - k) * i / 12, y); time.sleep(.04)
-    time.sleep(.2); at(e, y, 4); time.sleep(1)
-p.kill(); ls = lines(); tabs = [k[0] for k in got]
+    time.sleep(.2); at(e, y, 4); time.sleep(.2); snap('s' + key[0] + key[1] + 'x' + str(tries[key])); time.sleep(.8)
+p.kill(); [print('LOG', l) for l in (open(f).read().splitlines() if os.path.exists(f) else []) if l[:2] != 'sl']; ls = lines(); tabs = [k[0] for k in got]
 for k in want: print('SLIDE', k, 'want', want[k], 'got', got.get(k))
 if not ls or ls[-1][0] != 'end': bad.append('not finished, last ' + str(ls[-1:] or 'nothing logged'))
 for k, t in want.items():

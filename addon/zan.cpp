@@ -3051,7 +3051,7 @@ bool tile(const char *label, bool on, float w, ImU32 accent, float h = 32.f)
 // ทดสอบบน CI (ZAN_SLIDETEST=1): เลื่อนหลอดทีละตัวมาให้เห็น จดตำแหน่งไว้ให้เมาส์จริงลาก แล้วจดค่าที่ได้ลง Zan_Slide.txt
 struct slide_test { int on = -1, tab = 0, want = 0, n = 0, skip = 0, rest = 0, tick = 0; bool held = false; } g_sl;
 inline bool sl_on() { if (g_sl.on < 0) g_sl.on = GetEnvironmentVariableA("ZAN_SLIDETEST", nullptr, 0) > 0; return g_sl.on == 1; }
-void sl_log(const char *what, float a, float b, float c, float d) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Slide.txt", "a") == 0 && f != nullptr) { fprintf(f, "%s %d %d %.1f %.1f %.1f %.4f\n", what, g_sl.tab, g_sl.want, a, b, c, d); fclose(f); } }
+void sl_log(const char *what, float a, float b, float c, float d) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Slide.txt", "a") == 0 && f != nullptr) { const ImVec2 m = mpos(); fprintf(f, "%s %d %d %.1f %.1f %.1f %.4f\n", what, g_sl.tab, g_sl.want, a, b, c, d); if (g_sl.tick % 50 == 0 || what[0] == 'h') fprintf(f, "mouse %.0f %.0f down %d win %.0f %.0f %.0f %.0f scroll %.0f\n", m.x, m.y, int(ImGui::IsMouseDown(0)), ImGui::GetWindowPos().x, ImGui::GetWindowPos().y, ImGui::GetWindowSize().x, ImGui::GetWindowSize().y, ImGui::GetScrollY()); fclose(f); } }
 void sl_mark(float x0, float x1, float cy, bool act, float v)
 {
 	if (!sl_on() || g_sl.n++ != g_sl.want || g_sl.skip > 0) return;
@@ -4226,6 +4226,7 @@ bool draw_world()
 	// ===== หลอดโหลด (เฉพาะตอนกดเปลี่ยน) =====
 	// คิดจาก ทำเสร็จ / (เสร็จ + ค้าง) ของรอบที่กด · เดินหน้าอย่างเดียว ไหลนุ่ม · เกิน 45 วิถือว่าจบ · เสร็จ = เขียว 1.6 วิ แล้วหาย
 	if (g_world) {
+		const float barY = ImGui::GetCursorPos().y;
 		static uint64_t sess = 0; static bool fin = true; static float shown = 0; static double doneAt = -10, startAt = 0;
 		const double now = ImGui::GetTime();
 		if (g_changeAt != sess) { sess = g_changeAt; fin = false; shown = 0; startAt = now; }
@@ -4240,6 +4241,7 @@ bool draw_world()
 			} else { fin = true; doneAt = now; }
 		}
 		if (fin && now - doneAt < 1.6) fancy_bar(1.f, true);
+		if (ImGui::GetCursorPos().y == barY) ImGui::Dummy(ImVec2(1, 32)); // 4.21.32 เว้นที่ไว้เสมอ เมนูไม่ขยับหนีเมาส์ตอนหลอดโหลดโผล่/หาย
 	} else {
 		ImGui::PushStyleColor(ImGuiCol_Text, v4(AMBER));
 		ImGui::TextWrapped("ปิดอยู่ ทุกอย่างเป็นแบบเดิมของเกม · กดเลือกแบบด้านล่าง ตัวเสริมจะเปิดให้เอง");
