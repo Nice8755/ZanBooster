@@ -149,11 +149,11 @@ int main(int argc, char **argv)
 	ID3D11DeviceContext *dc[16] = {}; std::vector<ID3D11ShaderResourceView *> wide;
 	if (many) { for (auto &c : dc) if (FAILED(dev->CreateDeferredContext(0, &c))) { printf("E2E deferred failed\n"); return 2; } for (int i = 0; i < 128; ++i) wide.push_back(srv[i % N]); }
 	LARGE_INTEGER qf, q0; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); double worst = 0, total = 0; int slow = 0;
-	auto mouse = [&](int x, int y, DWORD fl) { POINT p = { x, y }; ClientToScreen(hwnd, &p); SetCursorPos(p.x, p.y); INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_MOVE; SendInput(1, &in, sizeof(in)); if (fl) { in.mi.dwFlags = fl; SendInput(1, &in, sizeof(in)); } };
+	auto mouse = [&](int x, int y, DWORD fl) { POINT p = { x, y }; ClientToScreen(hwnd, &p); INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE; in.mi.dx = MulDiv(p.x, 65536, GetSystemMetrics(SM_CXSCREEN)) + 1; in.mi.dy = MulDiv(p.y, 65536, GetSystemMetrics(SM_CYSCREEN)) + 1; const UINT sent = SendInput(1, &in, sizeof(in)); in.mi.dx = in.mi.dy = 0; if (fl) { POINT c = {}; GetCursorPos(&c); const HWND u = WindowFromPoint(c); printf("E2E time mouse want=%ld,%ld at=%ld,%ld sent=%u over=%d fg=%d\n", p.x, p.y, c.x, c.y, sent, int(u == hwnd), int(GetForegroundWindow() == hwnd)); } if (fl) { in.mi.dwFlags = fl; SendInput(1, &in, sizeof(in)); } };
 	for (int f = 0; f < frames; ++f) {
 		if (dragT) { // กลางกรอบ (0.50) → ลากขวาลง 60 px · แล้วจับมุมขวาล่าง ลากเข้า 80 px
 			const int CWX = CW * 6, CHY = CW * 5;
-			if (f == 100) { SetForegroundWindow(hwnd); SetActiveWindow(hwnd); }
+			if (f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); }
 			if (f == 300) mouse(CWX / 2, CHY / 2, 0);
 			if (f == 320) mouse(CWX / 2, CHY / 2, MOUSEEVENTF_LEFTDOWN);
 			if (f > 330 && f <= 360) mouse(CWX / 2 + (f - 330) * 2, CHY / 2 + (f - 330) * 2, 0);
