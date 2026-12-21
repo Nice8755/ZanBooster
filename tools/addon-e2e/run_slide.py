@@ -25,7 +25,7 @@ while time.time() - t0 < 150 and p.poll() is None:
     time.sleep(.25); ls = lines()
     for l in ls:
         if l[0] == 'done': got[(l[1], l[2])] = float(l[6])
-    if ls and ls[-1][0] == 'end': break
+    if any(l[0] == "end" for l in ls): break  # the add-on may write one more line after it
     if not ls or ls[-1][0] != 'sl': continue
     key = (ls[-1][1], ls[-1][2]); time.sleep(.4); l = lines()[-1]  # the page has finished scrolling
     if l[0] != 'sl' or (l[1], l[2]) != key: continue
@@ -38,7 +38,7 @@ while time.time() - t0 < 150 and p.poll() is None:
     time.sleep(.2); at(e, y, 4); time.sleep(.2); snap('s' + key[0] + key[1] + 'x' + str(tries[key])); time.sleep(.8)
 p.kill(); [print('LOG', l) for l in (open(f).read().splitlines() if os.path.exists(f) else []) if l[:2] != 'sl']; ls = lines(); tabs = [k[0] for k in got]
 for k in want: print('SLIDE', k, 'want', want[k], 'got', got.get(k))
-if not ls or ls[-1][0] != 'end': bad.append('not finished, last ' + str(ls[-1:] or 'nothing logged'))
+if not any(l[0] == "end" for l in ls): bad.append('not finished, last ' + str(ls[-1:] or 'nothing logged'))
 for k, t in want.items():
     if k not in got or abs(got[k] - t) > .04: bad.append(f'slider {k} did not follow the mouse: want {t} got {got.get(k)}')
 if [tabs.count(t) for t in ('1', '3', '7')] != [5, 1, 2]: bad.append(f'sliders found per page {[tabs.count(t) for t in ("1", "3", "7")]}, want 5 1 2')
