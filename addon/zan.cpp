@@ -4687,7 +4687,7 @@ void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 // ทดสอบบน CI (ZAN_PICKOPEN=1): เปิดเมนู ReShade + เลือกแท็บ Zan เอง
 int g_tstOv = 0;
 void test_overlay(effect_runtime *rt) { static int n = 0; ++g_tstOv; if (g_overlayOpen && ++n >= 3 && n < 12) ImGui::SetWindowFocus("Zan"); (void)rt;
-	if (g_tstOv % 50 == 0) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { const ImGuiIO &io = ImGui::GetIO(); fprintf(f, "dbg ov=%d open=%d n=%d mouse=%.0f,%.0f down=%d cap=%d\n", g_tstOv, int(g_overlayOpen), n, io.MousePos.x, io.MousePos.y, int(io.MouseDown[0]), int(io.WantCaptureMouse)); fclose(f); } } }
+	if (g_tstOv % 50 == 0) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { const ImGuiIO &io = ImGui::GetIO(); uint32_t rx = 9999, ry = 9999; rt->get_mouse_cursor_position(&rx, &ry); fprintf(f, "dbg rs=%u,%u key=%d win=%d ov=%d open=%d n=%d mouse=%.0f,%.0f down=%d cap=%d\n", rx, ry, int(rt->is_mouse_button_down(0)), int(rt->get_hwnd() != nullptr), g_tstOv, int(g_overlayOpen), n, io.MousePos.x, io.MousePos.y, int(io.MouseDown[0]), int(io.WantCaptureMouse)); fclose(f); } } }
 void draw_overlay(effect_runtime *rt)
 {
 	device *const dev = rt->get_device();

@@ -153,7 +153,8 @@ int main(int argc, char **argv)
 		if (dragT && f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); } // run_pick.py moves the mouse from outside
 		{ LARGE_INTEGER q1; QueryPerformanceCounter(&q1); const double ms = (q1.QuadPart - q0.QuadPart) * 1000.0 / qf.QuadPart; q0 = q1; if (f > 300) { worst = std::max(worst, ms); total += ms; slow += ms > 200; } if (many && total > 90000) { printf("E2E STALL at frame %d\n", f); break; } }
 		MSG msg;
- while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+ static int mAll = 0, mNull = 0, mMouse = 0; static POINT mPt = {}; if (dragT && f % 100 == 99) printf("E2E time messages all=%d null=%d mouse=%d last=%ld,%ld frame=%d\n", mAll, mNull, mMouse, mPt.x, mPt.y, f);
+		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { ++mAll; mNull += msg.message == WM_NULL; mMouse += msg.message >= WM_MOUSEFIRST && msg.message <= WM_MOUSELAST; mPt = msg.pt; TranslateMessage(&msg); DispatchMessageW(&msg); }
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetSamplers(0, 1, &ss);
