@@ -6,6 +6,16 @@ work = os.path.join(os.environ.get('RUNNER_TEMP', '.'), 'zan-all')
 os.makedirs(work, exist_ok=True)
 rs = os.path.join(os.environ.get('RUNNER_TEMP', '.'), 'zan-e2e', 'ReShade64.dll')
 src = open(os.path.join(root, 'addon', 'zan.cpp'), encoding='utf-8').read()
+# 4.21.30 the same tests split over machines: ZAN_PART=i/n runs every n-th case and saves the results, ZAN_PART=check joins all parts and runs every check
+PART = os.environ.get('ZAN_PART', ''); _no = [0]
+def mine(cases):
+    if not PART: return list(cases)
+    if PART == 'check': return []
+    i, n = map(int, PART.split('/')); out = []
+    for c in cases:
+        if _no[0] % n == i: out.append(c)
+        _no[0] += 1
+    return out
 tables = {}
 for m in re.finditer(r'const style_set (\w+)\[\] = \{(.*?)\n\};', src, re.S):
     rows = [l for l in m.group(2).split('\n') if l.strip().startswith('{ "')]
@@ -36,7 +46,7 @@ for name, col in (('custA', '0.90 0.15 0.15'), ('custB', '0.15 0.30 0.95')):
     cases.append((name, d))
 
 res = {}; mig = {}
-for name, d in cases:
+for name, d in mine(cases):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -63,7 +73,7 @@ for name, d in cases:
 
 # 4.20.89 mark box: box over cell 5 (top row, last column of a 6x4 grid) -> must find texture 5 and outline only that cell
 pick = {}
-for name, box, k in (('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,0.47,0.57', 14)):
+for name, box, k in mine((('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,0.47,0.57', 14))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -83,7 +93,7 @@ for name, box, k in (('pick5', '0.86,0.03,0.98,0.17', 5), ('pick14', '0.37,0.43,
 
 # 4.21.07 same road texture in two sizes, darkness moved while playing: both must end up equally dark (one used to fall back to the game's own road)
 twin = {}
-for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetch', {'ZAN_NOHOLD': '1'}), ('walloff', {'ZAN_WALLDRAW': '1'}), ('wallauto', {'ZAN_WALLDRAW': '1'}), ('wallfetch', {'ZAN_WALLDRAW': '1', 'ZAN_NOHOLD': '1'})):
+for name, env2 in mine((('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetch', {'ZAN_NOHOLD': '1'}), ('walloff', {'ZAN_WALLDRAW': '1'}), ('wallauto', {'ZAN_WALLDRAW': '1'}), ('wallfetch', {'ZAN_WALLDRAW': '1', 'ZAN_NOHOLD': '1'}))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -102,7 +112,7 @@ for name, env2 in (('twin', {}), ('twindark', {'ZAN_DARKTEST': '1'}), ('twinfetc
 
 # 4.21.26 clean roads: litter decal must vanish (alpha 0), a worn line must become one solid colour that follows the line colour slider (cells are drawn over magenta)
 clean = {}
-for name, conf, env2 in (('cleanoff', 'World=0', {}), ('clean', 'World=1\r\nStyle1=14', {}), ('cleanfetch', 'World=1\r\nStyle1=14', {'ZAN_NOHOLD': '1'}), ('cleanhue', 'World=1\r\nStyle1=14\r\nLineHue=0.5', {})):
+for name, conf, env2 in mine((('cleanoff', 'World=0', {}), ('clean', 'World=1\r\nStyle1=14', {}), ('cleanfetch', 'World=1\r\nStyle1=14', {'ZAN_NOHOLD': '1'}), ('cleanhue', 'World=1\r\nStyle1=14\r\nLineHue=0.5', {}))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -124,7 +134,7 @@ for name, conf, env2 in (('cleanoff', 'World=0', {}), ('clean', 'World=1\r\nStyl
 
 # 4.21.19 aurora on while the game keeps loading and dropping textures: the add-on used to lock itself and take the game down (std::system_error)
 churn = {}
-for name, env2 in (('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'})):
+for name, env2 in mine((('churn', {}), ('churnfetch', {'ZAN_NOHOLD': '1'}))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -149,7 +159,7 @@ shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
 shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
 shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
 open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle1=14\r\nStyle2=15\r\n')
-for run, frames in (('first', '1200'), ('second', '60')):
+for run, frames in (('first', '1200'), ('second', '60')) if mine([1]) else ():
     try:
         out = subprocess.run([os.path.join(dd, 'e2e_all.exe'), frames], cwd=dd, capture_output=True, text=True, timeout=240).stdout
     except subprocess.TimeoutExpired:
@@ -164,7 +174,7 @@ for run, frames in (('first', '1200'), ('second', '60')):
 # 4.21.15 falling petals on screen (ReShade effect the add-on writes itself) + PrintScreen saves a picture and copies it
 import ctypes
 petal = {}
-for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own screenshot key F12 (ShotKey=123), the others ReShade's PrintScreen
+for name, pv in mine((('petal0', 0), ('petal1', 1), ('petal3', 3))):  # petal3 = own screenshot key F12 (ShotKey=123), the others ReShade's PrintScreen
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -201,7 +211,7 @@ for name, pv in (('petal0', 0), ('petal1', 1), ('petal3', 3)):  # petal3 = own s
 
 # 4.21.24 screenshot like FiveM: BGRA screen + HUD drawn after the scene -> saved picture has true colours and no HUD
 shotr = {}
-for name, key in (('shotK', 123), ('shotP', 44)):
+for name, key in mine((('shotK', 123), ('shotP', 44))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -238,7 +248,7 @@ for name, key in (('shotK', 123), ('shotP', 44)):
     print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
 
 sky = {}
-for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None)):
+for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -265,7 +275,7 @@ for name, st, yaw in (('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3'
 
 # 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
 lamp = {}; lampbad = []
-for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2)):
+for name, st, night in mine((('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -295,7 +305,7 @@ for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('
 
 # 4.21.30 falling things live in the world and land on the ground (camera 1.6 m above a real floor in the test scene)
 land = {}
-for name, pv, fr in (('land0', 0, 1400), ('land1', 1, 1400), ('land1b', 1, 1700), ('land2', 2, 1400), ('land3', 3, 1400)):
+for name, pv, fr in mine((('land0', 0, 1400), ('land1', 1, 1400), ('land1b', 1, 1700), ('land2', 2, 1400), ('land3', 3, 1400))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -315,6 +325,20 @@ for name, pv, fr in (('land0', 0, 1400), ('land1', 1, 1400), ('land1b', 1, 1700)
     except Exception as e: print('no shot', name, e)
     print('LAND', name, [l for l in log.splitlines() if l.startswith(('campos=', 'petal=', 'late='))], 'errors', errs[:3])
     if errs: lampbad.append(name + ': effect does not compile ' + errs[0][-300:])
+
+NAMES = ('res', 'mig', 'pick', 'twin', 'clean', 'churn', 'disk', 'petal', 'shotr', 'sky', 'lamp', 'lampbad', 'land')
+if PART:
+    import pickle, glob
+    pdir = os.path.join(root, 'parts'); os.makedirs(pdir, exist_ok=True)
+    if PART != 'check':
+        pickle.dump({n: globals()[n] for n in NAMES}, open(os.path.join(pdir, PART.replace('/', '-') + '.pkl'), 'wb')); print('PART', PART, 'saved'); sys.exit(0)
+    files = sorted(glob.glob(os.path.join(pdir, '**', '*.pkl'), recursive=True)); print('PARTS', len(files))
+    for f in files:
+        d = pickle.load(open(f, 'rb'))
+        for n in NAMES:
+            if n == 'lampbad': lampbad += d[n]
+            else: globals()[n].update(d[n])
+    if len(files) != int(os.environ['ZAN_PARTS']): print('E2E FAIL: parts missing', files); sys.exit(1)
 
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
