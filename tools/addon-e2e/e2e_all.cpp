@@ -144,8 +144,30 @@ int main(int argc, char **argv)
 		D3D11_DEPTH_STENCIL_DESC dd = {}; dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL; dev->CreateDepthStencilState(&dd, &dss);
 		D3D11_BUFFER_DESC b = {}; b.ByteWidth = 256; b.Usage = D3D11_USAGE_DYNAMIC; b.BindFlags = D3D11_BIND_CONSTANT_BUFFER; b.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; dev->CreateBuffer(&b, nullptr, &cb);
 	}
+	// 4.21.30 เกมวาดหลายเธรดแบบ GTA: 16 รายการคำสั่ง ผูกรูปครั้งละ 128 ช่อง (ตัวเก่า: กรอบจดรูปไล่รายการช่องยาว ๆ ทุกครั้ง = เกมค้าง)
+	const bool many = GetEnvironmentVariableA("ZAN_MANY", nullptr, 0) > 0, dragT = GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0;
+	ID3D11DeviceContext *dc[16] = {}; std::vector<ID3D11ShaderResourceView *> wide;
+	if (many) { for (auto &c : dc) if (FAILED(dev->CreateDeferredContext(0, &c))) { printf("E2E deferred failed\n"); return 2; } for (int i = 0; i < 128; ++i) wide.push_back(srv[i % N]); }
+	LARGE_INTEGER qf, q0; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); double worst = 0, total = 0; int slow = 0;
+	auto mouse = [&](int x, int y, DWORD fl) { POINT p = { x, y }; ClientToScreen(hwnd, &p); SetCursorPos(p.x, p.y); INPUT in = {}; in.type = INPUT_MOUSE; in.mi.dwFlags = MOUSEEVENTF_MOVE; SendInput(1, &in, sizeof(in)); if (fl) { in.mi.dwFlags = fl; SendInput(1, &in, sizeof(in)); } };
 	for (int f = 0; f < frames; ++f) {
-		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+		if (dragT) { // กลางกรอบ (0.50) → ลากขวาลง 60 px · แล้วจับมุมขวาล่าง ลากเข้า 80 px
+			const int CWX = CW * 6, CHY = CW * 5;
+			if (f == 100) { SetForegroundWindow(hwnd); SetActiveWindow(hwnd); PostMessageW(hwnd, WM_KEYDOWN, VK_HOME, 1); }
+			if (f == 106) PostMessageW(hwnd, WM_KEYUP, VK_HOME, 0xC0000001);
+			if (f == 300) mouse(CWX / 2, CHY / 2, 0);
+			if (f == 320) mouse(CWX / 2, CHY / 2, MOUSEEVENTF_LEFTDOWN);
+			if (f > 330 && f <= 360) mouse(CWX / 2 + (f - 330) * 2, CHY / 2 + (f - 330) * 2, 0);
+			if (f == 370) mouse(CWX / 2 + 60, CHY / 2 + 60, MOUSEEVENTF_LEFTUP);
+			const int x2 = int(CWX * .64f) + 60, y2 = int(CHY * .68f) + 60;
+			if (f == 420) mouse(x2, y2, 0);
+			if (f == 440) mouse(x2, y2, MOUSEEVENTF_LEFTDOWN);
+			if (f > 450 && f <= 490) mouse(x2 - (f - 450) * 2, y2 - (f - 450) * 2, 0);
+			if (f == 500) mouse(x2 - 80, y2 - 80, MOUSEEVENTF_LEFTUP);
+		}
+		{ LARGE_INTEGER q1; QueryPerformanceCounter(&q1); const double ms = (q1.QuadPart - q0.QuadPart) * 1000.0 / qf.QuadPart; q0 = q1; if (f > 300) { worst = std::max(worst, ms); total += ms; slow += ms > 200; } if (many && total > 90000) { printf("E2E STALL at frame %d\n", f); break; } }
+		MSG msg;
+ while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetSamplers(0, 1, &ss);
@@ -182,6 +204,15 @@ int main(int argc, char **argv)
 			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
 		} else
 		ctx->Draw(3, 0);
+		if (many) {
+			const D3D11_VIEWPORT one = { 0, 0, 1, 1, 0, 1 };
+			for (auto *c : dc) {
+				c->OMSetRenderTargets(2, rtv, nullptr); c->RSSetViewports(1, &one); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+				c->VSSetShader(vs, nullptr, 0); c->PSSetShader(ps, nullptr, 0); c->PSSetSamplers(0, 1, &ss);
+				for (int i = 0; i < 20; ++i) { c->PSSetShaderResources(0, 128, wide.data()); c->Draw(3, 0); }
+				ID3D11CommandList *cl = nullptr; c->FinishCommandList(FALSE, &cl); if (cl) { ctx->ExecuteCommandList(cl, TRUE); cl->Release(); }
+			}
+		}
 		// 4.21.19 เกมโหลด/ทิ้งรูปตลอดเวลาแบบขับรถ: รูปถูกปล่อยทั้งที่ยังผูกอยู่และการ์ดจอยังวาดไม่เสร็จ → D3D11 ลบทีหลังในคำสั่งของตัวเสริมเอง (ตัวเก่าเกมล้ม)
 		static const bool churn = GetEnvironmentVariableA("ZAN_CHURN", nullptr, 0) > 0;
 		if (churn) {
@@ -247,6 +278,7 @@ int main(int argc, char **argv)
 	printf("E2E qhash"); // 4.20.89 รหัสรูปแต่ละช่อง (ทดสอบกรอบจดรูป)
 	for (int k = 0; k < N; ++k) printf(" %016llX", (unsigned long long)(hash_level(data[k][2].data(), W >> 2) ^ 0x5A51ull));
 	printf("\n");
+	printf("E2E time worst=%.0f avg=%.1f slow=%d\n", worst, total / std::max(1, frames - 300), slow);
 	printf("E2E done\n");
 	return 0;
 }

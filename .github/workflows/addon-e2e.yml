@@ -21,6 +21,10 @@ jobs:
       - name: Run with ReShade
         shell: powershell
         run: powershell -File tools/addon-e2e/run.ps1
+      - name: Marking box (freeze and drag)
+        if: always()
+        shell: powershell
+        run: python tools/addon-e2e/run_pick.py
       - name: Every kind and style
         if: always()
         shell: powershell
