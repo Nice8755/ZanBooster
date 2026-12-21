@@ -318,7 +318,7 @@ for name, lum, day, ngt in mine(SKYT):
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
     open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nSkyDay=%d\r\n' % day + ('FullSky=1\r\n' if name.endswith('n') else 'SkyNight=%d\r\n' % ngt))  # ..n: the old setting must move over
-    try: subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_SKYLUM=str(lum)), capture_output=True, text=True, timeout=300)
+    try: print('SKYT', name, [l for l in subprocess.run([os.path.join(dd, 'e2e_all.exe'), '1400'], cwd=dd, env=dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_SKYLUM=str(lum), ZAN_ENDAT='40000'), capture_output=True, text=True, timeout=300).stdout.splitlines() if 'endat' in l])
     except subprocess.TimeoutExpired: pass
     try:
         from PIL import Image
