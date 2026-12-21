@@ -49,6 +49,18 @@ jobs:
         run: |
           powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
           python tools/addon-e2e/run_pick.py
+  sliders:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - name: Drag every slider with a real mouse
+        shell: powershell
+        run: |
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
+          python tools/addon-e2e/run_slide.py
   kinds:
     if: ${{ !contains(github.ref, 'only-box') }}
     needs: build

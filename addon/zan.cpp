@@ -588,7 +588,7 @@ void look_apply(const look &l, float amt, float extraDark, float &r, float &g, f
 	zfx::wet(l.wet, r, g, b); zfx::gloss(l.gloss, r, g, b);
 }
 
-inline bool wet_on(int k) { return ((k == 1 || k == 22) && g_wet > 0) || (k == 22 && g_style[1] > 0); } // 4.21.07 ผิวถนนใหม่ = ปรับความเงาให้เท่ากันด้วย
+inline bool wet_on(int k) { return ((k == 1 || k == 22) && g_wet > 0) || (k == 22 && g_style[1] > 0) || (k == 1 && g_roadDark != 0) || (k == 2 && g_walkDark != 0); } // 4.21.32 หลอดความเข้มใช้กับ "ต้นฉบับเกม" ได้ด้วย · // 4.21.07 ผิวถนนใหม่ = ปรับความเงาให้เท่ากันด้วย
 
 // 4.20.76 สี -> 565 · สีเทา (แดง เขียว น้ำเงิน ใกล้กัน) ปัดช่องเขียวให้ตรงกับแดง/น้ำเงิน ไม่งั้นถนนเทาที่ทำให้เข้มออกม่วง/เขียว
 inline uint16_t pack565(float r, float g, float b)
@@ -1047,7 +1047,7 @@ uint64_t want_sig(uint64_t hash, style_req *q, bool live = false)
 	const float extra = !styled ? 0 : k == 1 ? g_roadDark : k == 2 ? g_walkDark : 0;
 	auto mi = g_marks.count(hash) ? g_markInfo.find(hash) : g_markInfo.end(); // 4.21.04 จดเอง (ไม่ใช่จดอัตโนมัติ) หรืออยู่ในรายชื่อถนน = ปูได้เลย ไม่ต้องตรวจหน้าตารูป
 	const bool force = g_marks.count(hash) ? (mi == g_markInfo.end() || mi->second.rfind("auto", 0) != 0) : ((k == 1 || k == 8 || k == 9) && (g_builtin.count(hash) != 0 || clean_of(hash) != 0));
-	const int cl = styled && (k == 1 || k == 8) ? clean_of(hash) : 0; // 4.21.26
+	const int cl = styled && ((k == 1 && g_style[1] > 0) || k == 8) ? clean_of(hash) : 0; // 4.21.26
 	if (q) {
 		q->k = k; q->l = styled ? look_of(k) : KSTY[k].s[0].l; q->amt = g_amount[k]; q->extra = extra; q->surf = styled ? KSTY[k].s[g_style[k]].surf : 0; q->hd = hd;
 		q->force = force;
@@ -1785,7 +1785,7 @@ void pr_dump() // เก็บให้ทีมงานดู (เฉพาะ
 void pr_tick()
 {
 	pr_dump();
-	g_prOn = g_world && (g_wet > 0 || g_style[1] > 0 || g_style[3] > 0 || g_style[6] > 0);
+	g_prOn = g_world && (g_wet > 0 || g_roadDark != 0 || g_style[1] > 0 || g_style[3] > 0 || g_style[6] > 0);
 	static uint64_t last = 0; const uint64_t now = GetTickCount64();
 	static size_t bk = 0, bn = 0; // 4.21.30 ไล่ทีละส่วนทุกเฟรม (เดิมทั้งหมดในเฟรมเดียวทุก 1 วิ = กระตุก)
 	if (!g_prOn || (bk == 0 && now - last < 1000)) return;
@@ -2120,7 +2120,7 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.31 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.32 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);
@@ -2446,7 +2446,7 @@ void on_present(command_queue *queue, swapchain *sc, const rect *, const rect *,
 	}
 	{ // ทดสอบบน CI: ZAN_PICKOPEN=1 เปิดกรอบเองที่เฟรม 200 (ลากด้วยเมาส์จริง) แล้วจดตำแหน่งกรอบ
 		static int po = -1, fr = 0;
-		if (po < 0) { char e[8]; po = GetEnvironmentVariableA("ZAN_PICKOPEN", e, sizeof(e)) > 0; }
+		if (po < 0) { char e[8]; po = GetEnvironmentVariableA("ZAN_PICKOPEN", e, sizeof(e)) > 0 && GetEnvironmentVariableA("ZAN_SLIDETEST", nullptr, 0) == 0; }
 		if (po == 1 && ++fr == 200) g_pk.phase = 5;
 		if (po == 1 && fr > 200 && fr % 50 == 0) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { fprintf(f, "box %d %d %.3f %.3f %.3f %.3f overlay=%llu\n", fr, g_pk.phase, g_pk.box[0], g_pk.box[1], g_pk.box[2], g_pk.box[3], (unsigned long long)g_overlayTick); fclose(f); } }
 	}
@@ -2883,6 +2883,15 @@ bool parse3(char *v, size_t n, float c[3])
 	return sscanf_s(v, "%f %f %f", &c[0], &c[1], &c[2]) == 3;
 }
 
+// 4.21.32 ก่อน 4.21.30 แตะหลอดไหนก็ตกไปซ้ายสุด (ReShade 6.9 ให้ตำแหน่งเมาส์ 0) แล้วค่านั้นถูกบันทึกค้างไว้
+// → ครั้งแรกของรุ่นนี้: ค่าที่อยู่ซ้ายสุดพอดีกลับเป็นค่าปกติ ค่าอื่นไม่แตะ
+bool slider_repair()
+{
+	static int r = -1;
+	if (r < 0) { char v[8] = {}; size_t n = sizeof(v); r = reshade::get_config_value(nullptr, "ZAN", "SliderFix", v, &n) && v[0] == '1' ? 0 : 1; if (r == 1) reshade::set_config_value(nullptr, "ZAN", "SliderFix", "1"); }
+	return r == 1;
+}
+
 void world_load()
 {
 	char k[24], v[32]; size_t n;
@@ -2902,6 +2911,10 @@ void world_load()
 	for (int i = 1; i < KIND_N; ++i) { if (cust_idx(i) == 0) continue; float c[3]; snprintf(k, sizeof(k), "Color%d", i); n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", k, v, &n) && parse3(v, n, c)) for (int j = 0; j < 3; ++j) g_color[i][j] = clamp01(c[j]); }
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "HD", v, &n)) g_hd = clamp01(float(atof(v)));
 	n = sizeof(v); if (reshade::get_config_value(nullptr, "ZAN", "Wet", v, &n)) g_wet = clamp01(float(atof(v)));
+	if (slider_repair()) {
+		if (g_roadDark <= -.495f) { g_roadDark = 0; reshade::set_config_value(nullptr, "ZAN", "RoadDark", "0.00"); }
+		if (g_walkDark <= -.495f) { g_walkDark = 0; reshade::set_config_value(nullptr, "ZAN", "WalkDark", "0.00"); }
+	}
 	lut_build();
 }
 
@@ -3035,6 +3048,32 @@ bool tile(const char *label, bool on, float w, ImU32 accent, float h = 32.f)
 	return click;
 }
 
+// ทดสอบบน CI (ZAN_SLIDETEST=1): เลื่อนหลอดทีละตัวมาให้เห็น จดตำแหน่งไว้ให้เมาส์จริงลาก แล้วจดค่าที่ได้ลง Zan_Slide.txt
+struct slide_test { int on = -1, tab = 0, want = 0, n = 0, skip = 0, rest = 0, tick = 0; bool held = false; } g_sl;
+inline bool sl_on() { if (g_sl.on < 0) g_sl.on = GetEnvironmentVariableA("ZAN_SLIDETEST", nullptr, 0) > 0; return g_sl.on == 1; }
+void sl_log(const char *what, float a, float b, float c, float d) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Slide.txt", "a") == 0 && f != nullptr) { fprintf(f, "%s %d %d %.1f %.1f %.1f %.4f\n", what, g_sl.tab, g_sl.want, a, b, c, d); fclose(f); } }
+void sl_mark(float x0, float x1, float cy, bool act, float v)
+{
+	if (!sl_on() || g_sl.n++ != g_sl.want || g_sl.skip > 0) return;
+	ImGui::SetScrollHereY(.5f);
+	if (act) { g_sl.held = true; g_sl.rest = 0; }
+	else if (g_sl.held && ++g_sl.rest > 40) { sl_log("done", x0, x1, cy, v); g_sl.held = false; g_sl.rest = 0; ++g_sl.want; return; }
+	if (++g_sl.tick % 10 == 0) sl_log(act ? "hold" : "sl", x0, x1, cy, v);
+}
+void sl_frame(int &tab)
+{
+	static const int T[] = { 1, 3, 7 };
+	if (!sl_on() || g_sl.tab < 0) return;
+	if (g_sl.tab == 0) { g_sl.tab = T[0]; g_sl.skip = 5; }
+	else if (g_sl.skip > 0) --g_sl.skip;
+	else if (g_sl.want >= g_sl.n) {
+		int i = 0; while (i < 3 && T[i] != g_sl.tab) ++i;
+		if (++i >= 3) { sl_log("end", 0, 0, 0, 0); g_sl.tab = -1; return; }
+		g_sl.tab = T[i]; g_sl.want = 0; g_sl.skip = 5;
+	}
+	g_sl.n = 0; tab = g_sl.tab;
+}
+
 // แถบเลื่อน: รางมน เติมไล่สีถึงปุ่ม ปุ่มกลมขาวเรืองแสง ตัวเลขชิดขวา · คืน true ตอนค่าเปลี่ยน
 bool slider(const char *id, int &v, int lo, int hi, const char *text)
 {
@@ -3049,8 +3088,8 @@ bool slider(const char *id, int &v, int lo, int hi, const char *text)
 		const float t = (mpos().x - x0) / std::max(1.f, x1 - x0);
 		v = lo + int(lroundf(std::max(0.f, std::min(1.f, t)) * (hi - lo)));
 	}
-	if (hov && !act && mwheel() != 0) v = std::max(lo, std::min(hi, v + (mwheel() > 0 ? 1 : -1)));
 	const float t = hi > lo ? float(v - lo) / float(hi - lo) : 0.f, cy = p.y + h * .5f, kx = x0 + (x1 - x0) * t;
+	sl_mark(x0, x1, cy, act, t);
 	dl->AddRectFilled(ImVec2(x0, cy - 3), ImVec2(x1, cy + 3), IM_COL32(255, 255, 255, 22), 3.f);
 	if (kx > x0 + 1) grad_round(dl, ImVec2(x0, cy - 3), ImVec2(kx, cy + 3), SUN1, SUN2, 3.f);
 	dl->AddCircleFilled(ImVec2(kx, cy), act || hov ? 12.f : 10.f, alpha(SUN1, act ? 80 : 45), 20);
@@ -3252,7 +3291,7 @@ void hue_row(const char *label, float &v, bool road)
 	const float x0 = p.x + 8, x1 = p.x + w - 8, cy = p.y + h * .5f;
 	const float old = v;
 	if (act) v = clamp01((mpos().x - x0) / std::max(1.f, x1 - x0));
-	if (hov && !act && mwheel() != 0) v = clamp01(v + (mwheel() > 0 ? .02f : -.02f));
+	zui::sl_mark(x0, x1, cy, act, v);
 	auto col = [&](float t) {
 		float c[3], s = g_roadHue, l = g_lineHue;
 		if (road) { g_roadHue = t; road_rgb(c); g_roadHue = s; for (float &x : c) x = std::min(1.f, x * 2.2f); } // สีถนนเข้มมาก ทำให้สว่างขึ้นในหลอดให้มองเห็น
@@ -4106,6 +4145,10 @@ void extra_load()
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotLink", v, &n)) g_shotLink = v[0] == '1';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotHud", v, &n)) g_shotHud = v[0] == '1';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotKey", v, &n)) g_shotKey = uint32_t(std::max(0, std::min(atoi(v), 254)));
+	if (slider_repair()) {
+		if (g_fskyAmt <= .205f) { g_fskyAmt = 1; reshade::set_config_value(nullptr, "ZAN", "FullSkyAmt", "1.00"); }
+		if (g_lampAmt <= .005f) { g_lampAmt = 1; reshade::set_config_value(nullptr, "ZAN", "LampLight", "1.00"); }
+	}
 }
 
 bool draw_world()
@@ -4224,6 +4267,7 @@ bool draw_world()
 	if (g_pk.phase > 0) ch |= pick_panel(); // 4.20.89 กรอบจดรูป: หน้าต่างเล็ก เหลือแค่ส่วนกรอบ
 	// ===== เมนูด้านซ้าย (4.20.86 แทนแท็บด้านบน) =====
 	static int tab = 1; // 1 ถนน · 2 ใบไม้ · 5 จดรูป · 7 ท้องฟ้า น้ำ ไฟ · 8 เอฟเฟกต์ ถ่ายรูป (4.21.15) (4.21.04 เอาชุดสำเร็จ ท้องฟ้า เมือง ออก)
+	zui::sl_frame(tab);
 	if (g_pk.phase == 0) {
 		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้ หญ้า", 2 }, { "ผนังตึก", 6 }, { "ท้องฟ้า น้ำ", 7 }, { "เอฟเฟกต์", 8 }, { "จดรูป", 5 } };
 		ImDrawList *dl = ImGui::GetWindowDrawList();

@@ -39,6 +39,15 @@ cases.append(('hd', {'World': 1, 'HD': 1}))
 cases.append(('wet', {'World': 1, 'Wet': 1}))
 cases.append(('dark0', {'World': 1, 'Style1': 1, 'Style2': 1}))
 cases.append(('dark1', {'World': 1, 'Style1': 1, 'Style2': 1, 'RoadDark': 0.6, 'WalkDark': 0.6}))
+# 4.21.32 every slider: three positions must give three different results, also on the look of the game itself
+for nm, st in (('org', {'Style1': 0, 'Style2': 0}), ('zan', {'Style1': 14, 'Style2': 22})):
+    for tag, dk in (('lo', -0.3), ('mid', 0), ('hi', 0.4)):
+        cases.append((f'sl_{nm}_{tag}', dict({'World': 1, 'SliderFix': 1, 'RoadDark': dk, 'WalkDark': dk}, **st)))
+cases.append(('sl_wet', {'World': 1, 'Style1': 14, 'Wet': 0.5}))
+cases.append(('sl_hue', {'World': 1, 'Style1': 14, 'RoadHue': 0.5}))
+cases.append(('sl_hd', {'World': 1, 'HD': 0.5}))
+cases.append(('sl_fix', {'World': 1, 'Style1': 14, 'Style2': 22, 'RoadDark': -0.5, 'WalkDark': -0.5}))
+cases.append(('sl_keep', {'World': 1, 'SliderFix': 1, 'Style1': 14, 'Style2': 22, 'RoadDark': -0.5, 'WalkDark': -0.5}))
 for name, col in (('custA', '0.90 0.15 0.15'), ('custB', '0.15 0.30 0.95')):
     d = {'World': 1}
     for k in range(1, N):
@@ -272,13 +281,13 @@ for name, key in mine((('shotK', 123), ('shotP', 44))):
     print('SHOT', name, 'files', jp, pl, 'means', [[round(v, 1) for v in m] for m in shres] if shres else None)
 
 sky = {}
-for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None))):
+for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('sky3', 3, 30), ('sky4', 4, 30), ('sky4b', 4, 110), ('sky5', 5, 30), ('sky6', 6, 30), ('sky3h', 3, 30), ('sky1m', 1, 30), ('sky2m', 2, 30), ('sky4m', 4, 30), ('skynodepth', 4, None))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nFullSky=%d\r\n' % st)
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nFullSky=%d\r\n' % st + ('FullSkyAmt=0.5\r\n' if name == 'sky3h' else ''))
     env = dict(os.environ, ZAN_POST='1')
     if yaw is not None: env['ZAN_SKYTEST'] = str(yaw)
     try:
@@ -299,13 +308,13 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
 
 # 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
 lamp = {}; lampbad = []
-for name, st, night in mine((('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2))):
+for name, st, night in mine((('lamp0', 0, 1), ('lamp3', 3, 1), ('lamp3h', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
     shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
     shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
-    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle16=%d\r\n' % st)
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=1\r\nStyle16=%d\r\n' % st + ('LampLight=0.4\r\n' if name == 'lamp3h' else ''))
     if name == 'lamp0':  # the colour effect of the program itself: must compile in the real ReShade
         import gzip
         raw = open(os.path.join(root, 'app', 'assets', 'zg.bin'), 'rb').read(); key = b'ZanBooster-fx'
@@ -383,6 +392,7 @@ for name, d in cases[1:]:
     r = res.get(name)
     if not r or len(r) != N: bad.append(f'{name}: no result'); continue
     if moved(r[0], base[0]): bad.append(f'{name}: unmarked texture changed')
+    if name.startswith('sl_'): continue  # checked below
     for k in range(1, N):
         if f'Style{k}' in d and d[f'Style{k}'] > 0:
             ok = moved(r[k], base[k])
@@ -399,6 +409,21 @@ for k in (1, 22):
     if diff(res['wet'][k], base[k]) <= 1: bad.append(f'wet: {kinds[k]} no change')
 for k in (1, 2):
     if diff(res['dark1'][k], res['dark0'][k]) <= 1: bad.append(f'dark: {kinds[k]} no change')
+lum = lambda c: .299 * c[0] + .587 * c[1] + .114 * c[2]
+if all(len(res.get(n, [])) == N for n, d in cases if n.startswith('sl_')):
+    for k in (1, 2):
+        for nm in ('org', 'zan'):
+            v = [lum(res[f'sl_{nm}_{t}'][k]) for t in ('lo', 'mid', 'hi')]; print(f'SLIDER dark {kinds[k]} {nm}: ' + ' > '.join(f'{x:.1f}' for x in v))
+            if not (v[0] > v[1] + 4 and v[1] > v[2] + 4): bad.append(f'slider dark: {kinds[k]} {nm} does not follow {v}')
+        if diff(res['sl_org_mid'][k], base[k]) > 1: bad.append(f'slider dark 100%: {kinds[k]} is not the look of the game')
+        if diff(res['sl_fix'][k], res['sl_zan_mid'][k]) > 1: bad.append(f'slider repair: {kinds[k]} still at 0% {res["sl_fix"][k]}')
+        if lum(res['sl_keep'][k]) < lum(res['sl_zan_mid'][k]) + 8: bad.append(f'slider 0% chosen later is not kept: {kinds[k]}')
+    for n in ('sl_wet', 'sl_hue'):
+        print('SLIDER', n, res[n][1], 'was', res['sl_zan_mid'][1])
+        if diff(res[n][1], res['sl_zan_mid'][1]) <= 1: bad.append(f'{n}: road no change')
+    g = [r[1][3] for r in (base, res['sl_hd'], res['hd'])]; print('SLIDER hd grain', g)
+    if not g[0] + .1 < g[1] < g[2]: bad.append(f'slider hd does not follow {g}')
+else: bad.append('slider cases: no result')
 for k in range(1, N):
     # 4.20.97 เส้นถนน/ลูกศรล็อกเป็นขาวจั๊ว (สีจากหลอดสีเส้น ไม่ใช่วงล้อ) → ไม่ตรวจสีเลือกเอง
     if k not in CAR and k not in (8, 9, 22) and cust[k] >= 0 and diff(res['custA'][k], res['custB'][k]) <= 1: bad.append(f'custom colour: {kinds[k]} no change')
@@ -454,6 +479,9 @@ for name in ('sky1', 'sky2', 'sky4'):  # 4.21.30 the same sky a few seconds late
         mv = max(max(abs(p - q) for p, q in zip(c, d)) for c, d in zip(*(list(i.getdata()) for i in small)))
     print(f'SKY move {name}: {mv:.2f}')
     if mv < {'sky1': 6, 'sky2': 1, 'sky4': 2}[name]: bad.append(f'{name}: sky stands still ({mv:.2f})')
+h0, h1, h2 = part(sky.get('sky3h'), s0, SKYB), part(sky.get('sky3'), s0, SKYB), part(sky.get('sky3h'), sky.get('sky3'), SKYB)
+print(f'SLIDER sky: half {h0:.1f} full {h1:.1f}')
+if not (3 < h0 < h1 - 3 and h2 > 3): bad.append(f'slider sky does not follow (half {h0:.1f} full {h1:.1f})')
 t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
@@ -462,6 +490,8 @@ l0, l3, d0, d3 = (lamp.get(n) for n in ('lamp0', 'lamp3', 'lampday0', 'lampday')
 if not (l0 and l3 and d0 and d3): bad.append('lamp: no picture')
 else:
     if l3[0][2] - l3[0][0] < 40: bad.append(f'lamp: light on the ground keeps its colour {l3[0]}')
+    lh = lamp.get('lamp3h'); b3 = [c[0][2] - c[0][0] for c in (l0, lh or l0, l3)]; print('SLIDER lamp', b3)
+    if not b3[0] + 5 < b3[1] < b3[2] - 5: bad.append(f'slider lamp does not follow {b3}')
     if diff(l3[1], l0[1]) > 12: bad.append(f'lamp: strong colours touched {l0[1]} {l3[1]}')
     if diff(l3[2], l0[2]) > 3: bad.append(f'lamp: dark ground touched {l0[2]} {l3[2]}')
     if diff(l3[3], l0[3]) > 3: bad.append(f'lamp: HUD touched {l0[3]} {l3[3]}')
