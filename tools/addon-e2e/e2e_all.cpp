@@ -197,6 +197,11 @@ int main(int argc, char **argv)
 				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 }, r3 = { 260, 470, 420, 560 }, r4 = { 640, 380, 740, 460 };
 				c1->ClearView(rtv[0], all, nullptr, 0); if (night == 3) { const float day[4] = { .6f, .65f, .7f, 1 }; const D3D11_RECT top = { 0, 0, CW * 6, 180 }; c1->ClearView(rtv[0], day, &top, 1); } /* กลางวัน ถนนดำ */ c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->ClearView(rtv[0], lit, &r3, 1); c1->ClearView(rtv[0], lit, &r4, 1); c1->Release();
 			}
+			static const float skyLum = [] { char b[16] = {}; return GetEnvironmentVariableA("ZAN_SKYLUM", b, 16) > 0 ? float(atof(b)) : -1.f; }(); // 4.21.34 ฟ้าของเกมตามเวลาในเมือง
+			if (skyLum >= 0) {
+				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
+				const float sc4[4] = { skyLum, skyLum, skyLum * 1.1f, 1 }; const D3D11_RECT top = { 0, 0, CW * 6, CW * 2 }; c1->ClearView(rtv[0], sc4, &top, 1); c1->Release();
+			}
 			const D3D11_VIEWPORT hud = { 150, 40, 60, 60, 0, 1 }; // HUD บนฟ้า (ช่อง 1 ได้สีของช่อง 5)
 			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
 			if (night == 4) { // 4.21.33 หน้าจอตอนตายของเซิร์ฟ: บังทั้งจอ เหลือช่องเดียวที่แสงบนพื้น

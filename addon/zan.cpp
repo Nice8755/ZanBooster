@@ -3599,10 +3599,12 @@ void petal_write(const std::wstring &plugins) { fx_write(plugins, L"ZanPetals.fx
 
 // ===== 4.21.20 เปลี่ยนทั้งท้องฟ้า (zan_fullsky.hpp) =====
 std::atomic<int> g_fsky{ 0 }; // [ZAN] FullSky · 0 ของเกม
+std::atomic<int> g_skyAuto{ 1 }, g_skyDay{ 0 }, g_skyNight{ 0 }; // 4.21.34 [ZAN] SkyAuto ตามเวลาในเมือง · SkyDay SkyNight แบบ (เลขเดียวกับ FullSky)
+inline int sky_on() { return g_skyAuto > 0 ? (g_skyDay > 0 ? g_skyDay.load() : g_skyNight.load()) : g_fsky.load(); }
 float g_fskyAmt = 1.f;        // [ZAN] FullSkyAmt
 int g_fskyFound = -1;
 std::atomic<bool> g_lampOn{ false }; // 4.21.27 แสงไฟถนนตามสีหลอด (ไฟถนนเลือกแบบที่มีสี)
-inline bool fx_live() { return g_petal > 0 || g_fsky.load(std::memory_order_relaxed) > 0 || g_lampOn.load(std::memory_order_relaxed); }
+inline bool fx_live() { return g_petal > 0 || sky_on() > 0 || g_lampOn.load(std::memory_order_relaxed); }
 std::atomic<uint64_t> g_bbRes{ 0 };          // back buffer ที่ ReShade วาดลง (รู้จากเฟรมก่อน)
 std::atomic<uint32_t> g_bbDraw{ 0 }, g_bbVerts[6] = {}; // ลำดับการวาดลง back buffer ในเฟรมนี้
 std::atomic<bool> g_preOk{ false };          // คัดลอกภาพก่อน HUD แล้วในเฟรมนี้
@@ -3776,7 +3778,7 @@ void lamp_tick(effect_runtime *rt)
 // ก่อน ReShade วาดเอฟเฟกต์ทุกเฟรม: เตรียมภาพ + ส่งทิศกล้องให้ ZanSky.fx
 void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, resource_view)
 {
-	const int st = g_fsky.load();
+	const int st = sky_on();
 	if (!fx_live()) { if (g_skyDev != nullptr) { rt->update_texture_bindings("ZANSKYPRE", { 0 }, { 0 }); rt->update_texture_bindings("ZANSKYFIN", { 0 }, { 0 }); sky_free(); } return; }
 	device *const dev = rt->get_device();
 	const resource bb = dev->get_resource_from_view(rtv);
@@ -3805,6 +3807,8 @@ void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, 
 	set("ZsRight", c.r); set("ZsUp", c.u); set("ZsFwd", c.f);
 	const float o[4] = { float(st), g_fskyAmt, pre ? 1.f : 0.f, c.p[3] > .5f && c.z[1] > 0.f ? 1.f / c.z[1] : 0.f };
 	set("ZsOpt", o);
+	const float sd[4] = { g_skyAuto > 0 ? 1.f : 0.f, float(g_skyDay.load()), float(g_skyNight.load()), 0.f };
+	set("ZsDay", sd);
 	if (g_petal > 0) {
 		auto setp = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zpetal::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
 		const float pj[4] = { c.z[0], c.z[1], pre ? 1.f : 0.f, 0.f };
@@ -3821,7 +3825,7 @@ void sky_apply(effect_runtime *rt)
 	const effect_technique t = rt->find_technique(zfsky::FILE_NAME, zfsky::TECH);
 	g_fskyFound = t.handle != 0 ? 1 : 0;
 	if (t.handle == 0) return;
-	const bool want = g_fsky.load() > 0;
+	const bool want = sky_on() > 0;
 	if (rt->get_technique_state(t) != want) rt->set_technique_state(t, want);
 	if (!want) return;
 	std::vector<effect_technique> all; // ฟ้าต้องวาดก่อนอย่างอื่น (สีภาพ/ของร่วงจะได้อยู่บนฟ้า)
@@ -3836,7 +3840,7 @@ void sky_diag(FILE *f)
 	float r[3]; { std::lock_guard<std::mutex> l(g_camMtx); for (int i = 0; i < 3; ++i) r[i] = g_cam.f[i]; }
 	{ std::lock_guard<std::mutex> l(g_camMtx); fprintf(f, "campos=%.1f,%.1f,%.1f ok=%d depth=%g,%g\n", g_cam.p[0], g_cam.p[1], g_cam.p[2], int(g_cam.p[3]), g_cam.z[0], g_cam.z[1]); }
 	fprintf(f, "lamplight=%d found=%d amt=%.2f\n", int(g_lampOn), g_lampFound, g_lampAmt);
-	fprintf(f, "fullsky=%d found=%d cam=%u age=%d fwd=%.2f,%.2f,%.2f pre=%d bbdraw=%u,%u,%u,%u,%u,%u\n", g_fsky.load(), g_fskyFound, g_camN, g_camAge, r[0], r[1], r[2], int(g_skyTex[0].handle != 0), g_bbVerts[0].load(), g_bbVerts[1].load(), g_bbVerts[2].load(), g_bbVerts[3].load(), g_bbVerts[4].load(), g_bbVerts[5].load());
+	fprintf(f, "fullsky=%d found=%d cam=%u age=%d fwd=%.2f,%.2f,%.2f pre=%d bbdraw=%u,%u,%u,%u,%u,%u\n", sky_on(), g_fskyFound, g_camN, g_camAge, r[0], r[1], r[2], int(g_skyTex[0].handle != 0), g_bbVerts[0].load(), g_bbVerts[1].load(), g_bbVerts[2].load(), g_bbVerts[3].load(), g_bbVerts[4].load(), g_bbVerts[5].load());
 }
 void on_destroy_runtime(effect_runtime *rt) { sky_free(); if (g_rt == rt) g_rt = nullptr; }
 
@@ -4138,6 +4142,11 @@ void extra_load()
 	if (reshade::get_config_value(nullptr, "ZAN", "Petal", v, &n)) g_petal = std::max(0, std::min(atoi(v), 3));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSky", v, &n)) g_fsky = std::max(0, std::min(atoi(v), zfsky::N - 1));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "FullSkyAmt", v, &n) && v[0]) g_fskyAmt = std::max(.2f, std::min(float(atof(v)), 1.f));
+	auto sky_i = [](const char *key, int hi, int def) { char b[8] = {}; size_t k = sizeof(b); return reshade::get_config_value(nullptr, "ZAN", key, b, &k) && b[0] ? std::max(0, std::min(atoi(b), hi)) : def; };
+	const int fs = g_fsky; // ยังไม่เคยตั้งแบบใหม่ = ย้ายจากแบบเดิมที่เลือกไว้
+	g_skyAuto = sky_i("SkyAuto", 1, 1);
+	g_skyDay = sky_i("SkyDay", zfsky::N - 1, fs == 3 || fs == 4 || fs == 6 ? fs : 0);
+	g_skyNight = sky_i("SkyNight", zfsky::N - 1, fs == 1 || fs == 2 || fs == 5 ? fs : 0);
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpCur", v, &n)) g_upCur = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "LampLight", v, &n) && v[0]) g_lampAmt = clamp01(float(atof(v)));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
@@ -4338,8 +4347,29 @@ bool draw_world()
 		// ----- ท้องฟ้า น้ำ ไฟถนน (4.21.15) -----
 		if (tab == 7) {
 			// 4.21.20 เปลี่ยนทั้งท้องฟ้า
-			card_begin("เปลี่ยนทั้งท้องฟ้า", IM_COL32(120, 190, 255, 255), g_fsky > 0 ? zfsky::NAMES[g_fsky] : "ของเกม", g_fsky > 0 ? CYAN : GREY);
-			for (int i = 0; i < zfsky::N; ++i) {
+			card_begin("เปลี่ยนทั้งท้องฟ้า", IM_COL32(120, 190, 255, 255), sky_on() == 0 ? "ของเกม" : g_skyAuto > 0 ? "ตามเวลา" : zfsky::NAMES[g_fsky], sky_on() > 0 ? CYAN : GREY);
+			bool byTime = g_skyAuto > 0;
+			if (toggle("##skyauto", &byTime)) { g_skyAuto = byTime ? 1 : 0; reshade::set_config_value(nullptr, "ZAN", "SkyAuto", byTime ? "1" : "0"); sky_apply(g_rt); }
+			ImGui::SameLine(0, 10);
+			ImGui::TextUnformatted("เปลี่ยนตามเวลาในเมือง");
+			if (byTime) {
+				static const int DAY[4] = { 0, 4, 3, 6 }, NIGHT[4] = { 0, 1, 2, 5 };
+				for (int part = 0; part < 2; ++part) {
+					std::atomic<int> &g = part == 0 ? g_skyDay : g_skyNight;
+					ImGui::TextDisabled(part == 0 ? "กลางวัน" : "กลางคืน");
+					for (int i = 0; i < 4; ++i) {
+						const int s = part == 0 ? DAY[i] : NIGHT[i];
+						if (i % 2 != 0) ImGui::SameLine(0, 6);
+						ImGui::PushID(780 + part * 10 + i);
+						if (tile(zfsky::NAMES[s], g == s, 150, CYAN, 32) && g != s) {
+							g = s;
+							char v[4]; snprintf(v, sizeof(v), "%d", s); reshade::set_config_value(nullptr, "ZAN", part == 0 ? "SkyDay" : "SkyNight", v);
+							sky_apply(g_rt);
+						}
+						ImGui::PopID();
+					}
+				}
+			} else for (int i = 0; i < zfsky::N; ++i) {
 				if (i % 2 != 0) ImGui::SameLine(0, 6);
 				ImGui::PushID(760 + i);
 				if (tile(zfsky::NAMES[i], g_fsky == i, 150, CYAN, 32) && g_fsky != i) {
@@ -4349,14 +4379,14 @@ bool draw_world()
 				}
 				ImGui::PopID();
 			}
-			if (g_fsky > 0) {
+			if (sky_on() > 0) {
 				const float was = g_fskyAmt;
 				pct_row("ความเข้ม", "##fsky", g_fskyAmt, .2f, 1, "", "ลดลง = เห็นฟ้าเดิมของเกมปนอยู่");
 				if (g_fskyAmt != was) { char v[16]; snprintf(v, sizeof(v), "%.2f", g_fskyAmt); reshade::set_config_value(nullptr, "ZAN", "FullSkyAmt", v); }
 			}
 			ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
-			ImGui::TextDisabled("ไม่ต้องจดรูป · แสงบนถนนและตึกยังเป็นของเกม แบบกลางคืนสวยสุดตอนในเกมมืด");
-			if (g_fsky > 0 && g_fskyFound == 0) ImGui::TextColored(v4(AMBER), "ยังไม่เจอเอฟเฟกต์ ZanSky · ออกเกมแล้วเข้าใหม่");
+			ImGui::TextDisabled(g_skyAuto > 0 ? "เช้าใช้แบบกลางวัน เย็นเป็นฟ้าของเกม พอมืดแบบกลางคืนค่อย ๆ โผล่ขึ้นมาเอง" : "ใช้แบบเดียวทั้งวันทั้งคืน · แบบกลางคืนสวยสุดตอนในเกมมืด");
+			if (sky_on() > 0 && g_fskyFound == 0) ImGui::TextColored(v4(AMBER), "ยังไม่เจอเอฟเฟกต์ ZanSky · ออกเกมแล้วเข้าใหม่");
 			ImGui::PopTextWrapPos();
 			card_end();
 			tab_hint("เปลี่ยนรูปของเกมโดยตรง ไม่ซ้อนจอ · ต้องจดรูปก่อน (เมนูซ้าย จดรูป → เปิดกรอบจดรูป ลากคลุมเมฆ ดาว น้ำ หรือโคมไฟ) · ทีมงานจดแล้วทุกคนได้เอง");
