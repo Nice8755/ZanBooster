@@ -930,6 +930,7 @@ func (a *app) zanWatch(dir string) {
 		zanDataDir = a.dataDir
 	}
 	zanWatchO.Do(func() {
+		go zanLinkLoop() // 4.21.31 ถ่ายรูปแล้ววางเป็นลิงก์
 		if b, err := os.ReadFile(filepath.Join(zanDataDir, "zan_eco.txt")); err == nil {
 			zanEco = strings.TrimSpace(string(b)) == "1"
 		}

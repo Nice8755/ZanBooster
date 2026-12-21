@@ -2091,6 +2091,9 @@ std::string g_upCur, g_upReq; // [ZAN] UpCur (โปรแกรมเขีย�
 bool g_shotClip = true; // [ZAN] ShotClip · ถ่ายรูปแล้วคัดลอกไว้ด้วย
 std::atomic<int> g_shotState{ 0 }; // 0 ยังไม่ถ่าย · 1 กำลังคัดลอก · 2 คัดลอกแล้ว · 3 คัดลอกไม่ได้
 std::atomic<bool> g_shotBusy{ false };
+bool g_shotLink = false; // [ZAN] ShotLink · 4.21.31 วางเป็นลิงก์ได้ด้วย (โปรแกรม Zan Booster ส่งรูปขึ้นเน็ตให้ ค่าเริ่ม = ปิด)
+std::atomic<int> g_linkState{ 0 }; // 0 ไม่มี · 1 กำลังทำลิงก์ · 2 ได้ลิงก์แล้ว · 3 ทำไม่ได้
+std::atomic<uint32_t> g_linkNo{ 0 }; // รอบล่าสุด (ถ่ายใหม่ = เลิกรอรูปเก่า)
 uint32_t g_shotKey = 0; // [ZAN] ShotKey · 0 = ปุ่มถ่ายรูปของ ReShade (PrintScreen) · อื่น = ปุ่มที่ลูกค้าตั้งเอง ตัวเสริมถ่ายเอง
 bool g_shotBind = false; // กำลังรอให้กดปุ่มใหม่
 bool g_overlayOpen = false;
@@ -2117,11 +2120,11 @@ void diag_tick()
 	for (auto &e : g_orig) { const int k = kind_of(e.second->hash); if (k > 0 && k < KIND_N) { ++live[k]; if (e.second->rep.handle != 0 || e.second->baked != 0) ++rep[k]; } }
 	FILE *f = nullptr;
 	if (_wfopen_s(&f, g_logFile.c_str(), L"w") != 0 || f == nullptr) return;
-	fprintf(f, "Zan 4.21.30 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
+	fprintf(f, "Zan 4.21.31 diag collect=%d/%zu ", int(g_collect), g_col.size()); fprintf(f, " t=%llu\nWorld=%d AutoRoad=%d AutoTree=%d Exact=%d Record=%d\n", (unsigned long long)now / 1000, g_world, g_autoRoad, g_autoTree, g_exact, g_record);
 	fprintf(f, "orig=%zu origMB=%zu cap=%zu marks=%zu builtin=%zu shared=%zu\n", g_orig.size(), g_origBytes >> 20, g_origCap >> 20, g_marks.size(), g_builtin.size(), g_sharedN);
 	{ size_t zn; uint64_t zb; { std::lock_guard<std::mutex> lock(g_cacheMtx); zn = g_zcKeys.size(); zb = g_zcBytes; } fprintf(f, "late=%u err=%u %s\n", g_lateN.load(), g_errN.load(), g_errWhat); fprintf(f, "disk hit=%d saved=%d files=%zu MB=%llu\n", g_zcHit.load(), g_zcSaved.load(), zn, (unsigned long long)(zb >> 20)); } // 4.21.14 ลายที่เก็บในเครื่อง
 	sky_diag(f);
-	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d nohud=%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load(), g_shotLast); // 4.21.15
+	fprintf(f, "petal=%d found=%d up=%s/%s shotclip=%d shot=%d nohud=%d link=%d/%d\n", g_petal, g_petalFound, g_upCur.c_str(), g_upReq.c_str(), int(g_shotClip), g_shotState.load(), g_shotLast, int(g_shotLink), g_linkState.load()); // 4.21.15
 	fprintf(f, "push=%u swap=%u repViews=%d roadViews=%d rtSeen=%d gatePass=%u gateBlock=%u gateOff=%d psOk=%zu\n", g_pushN.load(), g_swapN.load(), g_repN.load(), g_roadN.load(), int(g_rtSeen.load()), g_gatePass.load(), g_gateBlock.load(), int(g_gateOff.load()), g_psOk.size());
 	pk_diag(f);
 	fprintf(f, "jobs done=%d repFail=%d scan=%d gen=%llu doneGen=%llu\n", g_jobsDone.load(), g_repFail, int(g_scan), (unsigned long long)g_gen, (unsigned long long)g_doneGen);
@@ -3870,7 +3873,7 @@ bool on_open_overlay(effect_runtime *, bool open, input_source) { g_overlayOpen 
 
 // ReShade บันทึกรูปแล้ว → อ่านไฟล์ (WIC) ใส่คลิปบอร์ด ให้วางใน X / Discord ได้เลย (ทำในเธรดแยก ไม่หน่วงเกม)
 // ใส่รูป (BGRX 32 บิต เรียงบนลงล่าง) ลงคลิปบอร์ด
-bool clip_set(const uint8_t *bgrx, UINT w, UINT h)
+bool clip_set(const uint8_t *bgrx, UINT w, UINT h, const std::string &link = std::string())
 {
 	const size_t stride = size_t(w) * 4, bytes = stride * h;
 	HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPINFOHEADER) + bytes);
@@ -3882,11 +3885,59 @@ bool clip_set(const uint8_t *bgrx, UINT w, UINT h)
 	GlobalUnlock(g);
 	bool set = false;
 	for (int i = 0; i < 10 && !set; ++i) {
-		if (OpenClipboard(nullptr)) { EmptyClipboard(); set = SetClipboardData(CF_DIB, g) != nullptr; CloseClipboard(); }
+		if (OpenClipboard(nullptr)) { 
+			EmptyClipboard();
+			if (!link.empty()) { // ช่องข้อความ = ได้ลิงก์ · ที่รับรูป = ยังได้รูป
+				if (HGLOBAL t = GlobalAlloc(GMEM_MOVEABLE, (link.size() + 1) * sizeof(wchar_t))) {
+					wchar_t *p = static_cast<wchar_t *>(GlobalLock(t));
+					for (size_t k = 0; k <= link.size(); ++k) p[k] = k < link.size() ? wchar_t(uint8_t(link[k])) : 0; // ลิงก์มีแต่อักษรอังกฤษ
+					GlobalUnlock(t);
+					if (SetClipboardData(CF_UNICODETEXT, t) == nullptr) GlobalFree(t);
+				}
+			}
+			set = SetClipboardData(CF_DIB, g) != nullptr;
+			CloseClipboard();
+		}
 		if (!set) Sleep(100);
 	}
 	if (!set) GlobalFree(g);
 	return set;
+}
+
+// ขอลิงก์จากโปรแกรม Zan Booster (app/zanlink.go) แล้วใส่คลิปบอร์ดซ้ำพร้อมลิงก์ · เธรดแยก ปุ่มถ่ายรูปใช้ต่อได้ระหว่างรอ
+void shot_link(const std::vector<uint8_t> &bgrx, UINT w, UINT h, const std::wstring &path, DWORD seq)
+{
+	const uint32_t no = ++g_linkNo;
+	g_linkState = 1;
+	const std::string id = std::to_string(GetCurrentProcessId()) + "-" + std::to_string(no);
+	const std::wstring base = g_logFile.substr(0, g_logFile.find_last_of(L"\\/") + 1), req = base + L"Zan_Shot.req", tmp = base + L"Zan_Shot.rq", res = base + L"Zan_Shot.res";
+	const int n = WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, nullptr, 0, nullptr, nullptr);
+	std::string p(n > 0 ? n - 1 : 0, 0);
+	if (n > 1) WideCharToMultiByte(CP_UTF8, 0, path.c_str(), -1, &p[0], n, nullptr, nullptr);
+	std::string link;
+	FILE *f = _wfopen(tmp.c_str(), L"wb");
+	if (f != nullptr) {
+		fprintf(f, "%s\n%s\n", id.c_str(), p.c_str()); fclose(f);
+		if (MoveFileExW(tmp.c_str(), req.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+			for (int i = 0; i < 125 && link.empty() && g_linkNo == no; ++i) { // ไม่เกิน 25 วิ
+				Sleep(200);
+				FILE *r = _wfopen(res.c_str(), L"rb");
+				if (r == nullptr) continue;
+				char b[512] = {}; fread(b, 1, sizeof(b) - 1, r); fclose(r);
+				const std::string t = b; const size_t e = t.find('\n');
+				if (e == std::string::npos || t.compare(0, e, id) != 0) continue;
+				link = t.substr(e + 1, t.find('\n', e + 1) - e - 1);
+				DeleteFileW(res.c_str());
+			}
+			if (g_linkNo == no && link.empty()) DeleteFileW(req.c_str());
+		}
+	}
+	if (g_linkNo != no) return; // ถ่ายรูปใหม่แล้ว
+	bool ok = link.compare(0, 8, "https://") == 0;
+	for (char c : link) if (c <= 32 || c > 126) ok = false;
+	if (ok && GetClipboardSequenceNumber() == seq) ok = clip_set(bgrx.data(), w, h, link); // ลูกค้าคัดลอกอย่างอื่นไปแล้ว = ไม่ทับ
+	else ok = false;
+	if (g_linkNo == no) g_linkState = ok ? 2 : 3;
 }
 
 // ชื่อปุ่มสำหรับโชว์ในเมนู
@@ -3993,9 +4044,13 @@ void shot_save(std::vector<uint8_t> bgrx, UINT w, UINT h, std::wstring path)
 	}
 	if (bag) bag->Release(); if (fr) fr->Release(); if (enc) enc->Release(); if (str) str->Release(); if (fac) fac->Release();
 	if (SUCCEEDED(co)) CoUninitialize();
-	if (g_shotClip) ok = clip_set(bgrx.data(), w, h) && ok;
+	const bool saved = ok;
+	bool clip = false;
+	if (g_shotClip) { clip = clip_set(bgrx.data(), w, h); ok = clip && ok; }
+	const DWORD seq = GetClipboardSequenceNumber();
 	g_shotState = ok ? 2 : 3;
 	g_shotBusy = false;
+	if (saved && clip && g_shotLink) shot_link(bgrx, w, h, path, seq);
 }
 
 void shot_to_clip(std::wstring path)
@@ -4009,16 +4064,19 @@ void shot_to_clip(std::wstring path)
 		if (FAILED(fac->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &dec))) { dec = nullptr; Sleep(150); }
 	}
 	UINT w = 0, h = 0;
+	std::vector<uint8_t> px;
 	if (dec != nullptr && SUCCEEDED(dec->GetFrame(0, &fr)) && SUCCEEDED(fac->CreateFormatConverter(&cv)) &&
 	    SUCCEEDED(cv->Initialize(fr, GUID_WICPixelFormat32bppBGR, WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)) &&
 	    SUCCEEDED(cv->GetSize(&w, &h)) && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
-		std::vector<uint8_t> px(size_t(w) * 4 * h);
+		px.resize(size_t(w) * 4 * h);
 		if (SUCCEEDED(cv->CopyPixels(nullptr, w * 4, UINT(px.size()), px.data()))) ok = clip_set(px.data(), w, h);
 	}
 	if (cv) cv->Release(); if (fr) fr->Release(); if (dec) dec->Release(); if (fac) fac->Release();
 	if (SUCCEEDED(co)) CoUninitialize();
+	const DWORD seq = GetClipboardSequenceNumber();
 	g_shotState = ok ? 2 : 3;
 	g_shotBusy = false;
+	if (ok && g_shotLink) shot_link(px, w, h, path, seq);
 }
 // PrintScreen ของ ReShade: บันทึกเสร็จแล้ว (ในเธรดวาด) → เฟรมถัดไปถ่ายใหม่ก่อน HUD แล้วเขียนทับไฟล์เดิม
 bool ends_with(const std::wstring &a, const wchar_t *b) { const size_t n = wcslen(b); return a.size() >= n && a.compare(a.size() - n, n, b) == 0; }
@@ -4045,6 +4103,7 @@ void extra_load()
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "LampLight", v, &n) && v[0]) g_lampAmt = clamp01(float(atof(v)));
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "UpReq", v, &n)) g_upReq = v;
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotClip", v, &n)) g_shotClip = v[0] != '0';
+	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotLink", v, &n)) g_shotLink = v[0] == '1';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotHud", v, &n)) g_shotHud = v[0] == '1';
 	n = sizeof(v); v[0] = 0; if (reshade::get_config_value(nullptr, "ZAN", "ShotKey", v, &n)) g_shotKey = uint32_t(std::max(0, std::min(atoi(v), 254)));
 }
@@ -4330,6 +4389,19 @@ bool draw_world()
 				ImGui::AlignTextToFramePadding();
 				ImGui::TextDisabled(g_shotClip ? "ถ่ายแล้วเปิด X / Discord กด Ctrl+V ได้เลย" : "ไม่คัดลอก");
 				if (g_shotState == 3) ImGui::TextColored(v4(AMBER), "รูปล่าสุดคัดลอกไม่ได้ เปิดจากโฟลเดอร์แทน");
+				if (g_shotClip) { // 4.21.31
+					row_label("วางเป็นลิงก์");
+					if (toggle("##shotlink", &g_shotLink)) { reshade::set_config_value(nullptr, "ZAN", "ShotLink", g_shotLink ? "1" : "0"); g_linkState = 0; }
+					ImGui::SameLine(0, 10);
+					ImGui::AlignTextToFramePadding();
+					ImGui::TextDisabled(g_shotLink ? "วางในช่องลิงก์รูปของมือถือในเกมได้" : "ปิดอยู่ วางได้เฉพาะรูป");
+					ImGui::PushTextWrapPos(ImGui::GetCursorPos().x + row_w());
+					ImGui::TextDisabled("รูปจะขึ้นเน็ต ใครมีลิงก์เปิดดูได้ เก็บไว้ไม่เกิน 30 วัน ต้องเปิดโปรแกรม Zan Booster ไว้ด้วย");
+					if (g_shotLink && g_linkState == 1) ImGui::TextColored(v4(GOLD), "กำลังทำลิงก์...");
+					if (g_shotLink && g_linkState == 2) ImGui::TextColored(v4(GREEN), "ลิงก์พร้อมแล้ว กด Ctrl+V ได้เลย");
+					if (g_shotLink && g_linkState == 3) ImGui::TextColored(v4(AMBER), "ทำลิงก์ไม่ได้ เช็กว่าเปิด Zan Booster อยู่และเน็ตใช้ได้ แล้วถ่ายใหม่");
+					ImGui::PopTextWrapPos();
+				}
 			}
 			card_end();
 		}
