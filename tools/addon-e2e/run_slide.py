@@ -12,7 +12,8 @@ p = subprocess.Popen([os.path.join(dd, 'e2e_all.exe'), '20000'], cwd=dd, env=dic
 u = ctypes.windll.user32; f = os.path.join(dd, 'Zan_Slide.txt'); W, H = u.GetSystemMetrics(0), u.GetSystemMetrics(1); hw = None
 def lines(): return [l.split() for l in open(f).read().splitlines() if len(l.split()) == 7] if os.path.exists(f) else []
 def at(x, y, fl=0):
-    q = wintypes.POINT(int(x), int(y)); u.ClientToScreen(hw, ctypes.byref(q)); u.SetCursorPos(q.x, q.y)
+    c = wintypes.RECT(); u.GetClientRect(hw, ctypes.byref(c))  # picture 768 x 640 stretched to the window
+    q = wintypes.POINT(round(x * c.right / 768), round(y * c.bottom / 640)); u.ClientToScreen(hw, ctypes.byref(q)); u.SetCursorPos(q.x, q.y)
     u.mouse_event(0x8001 | fl, (q.x * 65536 + 32768) // W, (q.y * 65536 + 32768) // H, 0, 0)
 def snap(n):
     import base64, io

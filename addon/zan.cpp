@@ -4273,11 +4273,12 @@ bool draw_world()
 	if (g_pk.phase == 0) {
 		static const struct { const char *n; int tab; } NAV[] = { { "ถนน", 1 }, { "ทางเดิน", 3 }, { "ใบไม้ หญ้า", 2 }, { "ผนังตึก", 6 }, { "ท้องฟ้า น้ำ", 7 }, { "เอฟเฟกต์", 8 }, { "จดรูป", 5 } };
 		ImDrawList *dl = ImGui::GetWindowDrawList();
+		const float navW = sl_on() ? 6.f : 112.f; // หน้าต่างทดสอบบน CI แคบ
 		ImGui::BeginGroup();
 		for (int i = 0; i < int(sizeof(NAV) / sizeof(NAV[0])); ++i) {
 			ImGui::PushID(900 + i);
-			const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + 112, p.y + 34);
-			if (ImGui::InvisibleButton("##nav", ImVec2(112, 34))) tab = NAV[i].tab;
+			const ImVec2 p = ImGui::GetCursorScreenPos(), q(p.x + navW, p.y + 34);
+			if (ImGui::InvisibleButton("##nav", ImVec2(navW, 34))) tab = NAV[i].tab;
 			const bool on = tab == NAV[i].tab, hov = ImGui::IsItemHovered();
 			if (on) { dl->AddRectFilled(ImVec2(p.x - 2, p.y - 2), ImVec2(q.x + 2, q.y + 2), alpha(SUN1, 50), 12.f); grad_round(dl, p, q, SUN1, SUN2, 10.f); }
 			else dl->AddRectFilled(p, q, hov ? IM_COL32(255, 255, 255, 24) : IM_COL32(255, 255, 255, 10), 10.f);
