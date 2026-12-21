@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.33",
-    "sha256": "4cbc90f5370002992d29e7759e2bb79c38cc6b38650d3ec115a8162404289630",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/87c64029ba48a888e4a4d1337d31c5c3b5f71c7e/ZanBooster.exe",
-    "notes": "แก้วงสีแดงกลางจอและสีกะพริบจากแสงไฟถนนของ Zan · หลอดปรับทุกหลอดในเมนู Zan ลากแล้วเปลี่ยนตามจริง"
+    "version": "4.21.34",
+    "sha256": "136a90e6e47ba3c785b903e80df58d3de2f6bfece49a0f48df91d94aadfbb1c7",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/13254659463e347251d67c7aa8be460ea8fcce75/ZanBooster.exe",
+    "notes": "ท้องฟ้าเปลี่ยนตามเวลาในเมือง เช้าเป็นฟ้าที่เลือก พอค่ำออโรร่าค่อย ๆ โผล่ และขยับให้เห็นจริงทุกแบบ"
   },
   "vip": {
     "version": "4.21.33",
