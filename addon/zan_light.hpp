@@ -2,6 +2,9 @@
 // 4.21.27 แสงไฟถนนเปลี่ยนสีตามหลอด (เจ้าของสั่ง) · เอฟเฟกต์ ReShade ที่ตัวเสริมเขียนเอง ไม่แตะแสงของเกม
 // 4.21.30 ภาพเจ้าของ: รถ เสื้อ ตึก ป้าย แดงไปหมด → ย้อมเฉพาะแสงที่ตกบนพื้นเท่านั้น (ดูทิศผิวจากระยะลึก + ของที่สูงกว่าพื้นรอบ ๆ ไม่นับ) ตัวหลอดเปลี่ยนด้วยรูปอยู่แล้ว
 // ไม่รู้ระยะลึกหรือทิศกล้อง = ไม่ทำอะไร
+// 4.21.33 ภาพเจ้าของ: วงแดงกลางจอตอนตาย + สีกะพริบ + เงาคนละสี (กลางวันแสก ๆ) → เดิมดูกลางคืนจากความสว่างรวมของจอ
+// ถนนดำ/ในเงา/จอตอนตายทำให้มืดเอง = นึกว่ากลางคืน → ดูจากท้องฟ้าจริงเท่านั้น (ZlNight) ยังไม่เห็นฟ้า = ไม่ทำอะไร
+// หน้าจอของเซิร์ฟบังเกินหนึ่งในสาม หรือไม่มีภาพก่อน HUD = ปิดทันที แล้วค่อย ๆ กลับมา (กันกะพริบ)
 // uniform ห้ามมีค่าเริ่มต้น (โหมด Performance จะกลายเป็นค่าคงที่)
 namespace zlight {
 constexpr const char *FILE_NAME = "ZanLight.fx";
@@ -19,12 +22,16 @@ texture ZlPreT : ZANSKYPRE;
 texture ZlFinT : ZANSKYFIN;
 texture ZlStateA { Width = 1; Height = 1; Format = RGBA32F; };
 texture ZlStateB { Width = 1; Height = 1; Format = RGBA32F; };
+texture ZlNightA { Width = 1; Height = 1; Format = RGBA32F; };
+texture ZlNightB { Width = 1; Height = 1; Format = RGBA32F; };
 sampler ZlS { Texture = ZlBack; };
 sampler ZlDepth { Texture = ZlDepthT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZlPre { Texture = ZlPreT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZlFin { Texture = ZlFinT; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZlA { Texture = ZlStateA; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 sampler ZlB { Texture = ZlStateB; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
+sampler ZlNA { Texture = ZlNightA; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
+sampler ZlNB { Texture = ZlNightB; MagFilter = POINT; MinFilter = POINT; MipFilter = POINT; };
 
 void ZlVS(in uint id : SV_VertexID, out float4 pos : SV_Position, out float2 uv : TEXCOORD)
 {
@@ -55,6 +62,30 @@ float4 ZlStatePS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 	s.w = 1.0;
 	return s;
 }
+// x กลางคืน 0-1 (จากสีท้องฟ้าจริง) · y โดนหน้าจอของเซิร์ฟบัง 0-1 · z เคยเห็นฟ้าแล้ว
+float4 ZlNightPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
+{
+	float4 s = tex2Dlod(ZlNB, float4(0.5, 0.5, 0, 0)), t = tex2Dlod(ZlA, float4(0.5, 0.5, 0, 0));
+	float ft = clamp(ZlFt, 1.0, 100.0);
+	if (ZlOpt.z < 0.5) { s.y = 1.0; return s; }
+	float n = 0.0, l = 0.0, all = 0.0, cover = 0.0;
+	[loop] for (int y = 0; y < 14; ++y) [loop] for (int x = 0; x < 24; ++x) {
+		float2 p = float2((x + 0.5) / 24.0, (y + 0.5) / 14.0);
+		float d = tex2Dlod(ZlDepth, float4(p, 0, 0)).x, v = dot(tex2Dlod(ZlPre, float4(p, 0, 0)).rgb, float3(0.2126, 0.7152, 0.0722));
+		if ((t.y > 0.5 ? d : 1.0 - d) <= 0.0000015) { n += 1.0; l += v; }
+		all += v / 336.0;
+		if (ZlDiff(p) > 0.03) cover += 1.0 / 336.0;
+	}
+	s.y = cover > 0.35 ? 1.0 : saturate(s.y - ft / 1500.0);
+	if (t.z > 0.5 && n > 7.5) {
+		float now = 1.0 - smoothstep(0.16, 0.30, l / n);
+		s.x = s.z < 0.5 ? now : lerp(s.x, now, 1.0 - exp(-ft / 2500.0));
+		s.z = 1.0;
+	} else if (all > 0.42) s.x = lerp(s.x, 0.0, 1.0 - exp(-ft / 2500.0)); // ไม่เห็นฟ้าแต่สว่างทั้งจอ = เช้าแล้ว
+	s.w = 1.0;
+	return s;
+}
+float4 ZlNightCopyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target { return tex2Dlod(ZlNA, float4(0.5, 0.5, 0, 0)); }
 float4 ZlCopyPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target { return tex2Dlod(ZlA, float4(0.5, 0.5, 0, 0)); }
 
 float3 ZlDir(float2 uv) { return ZlFwd.xyz + ZlRight.xyz * ((uv.x * 2.0 - 1.0) * ZlRight.w) + ZlUp.xyz * ((1.0 - uv.y * 2.0) * ZlUp.w); }
@@ -78,7 +109,7 @@ float ZlRaised(float3 p, float3 n, float rev)
 		if (any(v < 0.0) || any(v > 1.0)) continue;
 		float3 g = ZlDir(v) * ZlZ(v, rev);
 		float h = dot(g - p, n) / M;
-		if (h < -0.24 && h > -3.0) low += 1.0;
+		if (h > -3.0) low += 1.0 - smoothstep(-0.32, -0.18, h); // ค่อย ๆ เปลี่ยน ไม่สลับไปมา
 	}
 	return saturate(low - 0.5);
 }
@@ -86,10 +117,11 @@ float4 ZlLightPS(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target
 {
 	float4 scene = tex2Dlod(ZlS, float4(uv, 0, 0));
 	float4 s = tex2Dlod(ZlA, float4(0.5, 0.5, 0, 0));
-	float amt = saturate(ZlLamp.w) * (1.0 - smoothstep(0.24, 0.40, s.x)); // กลางวันไม่เปลี่ยน
+	float4 ng = tex2Dlod(ZlNA, float4(0.5, 0.5, 0, 0));
+	float amt = saturate(ZlLamp.w) * ng.z * ng.x * (1.0 - ng.y); // กลางวัน หรือหน้าจอเซิร์ฟบังอยู่ = ไม่เปลี่ยน
 	if (amt <= 0.001 || s.z < 0.5 || ZlFwd.w < 0.5) return scene;
 	float3 c = scene.rgb;
-	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 0.001), lo = max(0.15, s.x * 1.25);
+	float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), sat = (mx - mn) / max(mx, 0.001), lo = 0.22; // คงที่ ไม่ขึ้นกับว่าหันไปทางไหน
 	float a = smoothstep(lo, lo + 0.45, mx) * (1.0 - smoothstep(0.45, 0.80, sat));
 	if (a <= 0.004) return scene;
 	float z = ZlZ(uv, s.y);
@@ -113,6 +145,8 @@ technique ZanLight < ui_label = "Zan Light (Zan Booster)"; >
 {
 	pass { VertexShader = ZlVS; PixelShader = ZlStatePS; RenderTarget = ZlStateA; }
 	pass { VertexShader = ZlVS; PixelShader = ZlCopyPS; RenderTarget = ZlStateB; }
+	pass { VertexShader = ZlVS; PixelShader = ZlNightPS; RenderTarget = ZlNightA; }
+	pass { VertexShader = ZlVS; PixelShader = ZlNightCopyPS; RenderTarget = ZlNightB; }
 	pass { VertexShader = ZlVS; PixelShader = ZlLightPS; }
 }
 )FX";

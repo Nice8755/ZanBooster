@@ -308,7 +308,7 @@ for name, st, yaw in mine((('sky0', 0, 30), ('sky1', 1, 30), ('sky2', 2, 30), ('
 
 # 4.21.27 street light colour: the light itself (not only the bulb) follows the lamp style at night
 lamp = {}; lampbad = []
-for name, st, night in mine((('lamp0', 0, 1), ('lamp3', 3, 1), ('lamp3h', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2))):
+for name, st, night in mine((('lamp0', 0, 1), ('lamp3', 3, 1), ('lamp3h', 3, 1), ('lampday0', 0, 2), ('lampday', 3, 2), ('lampshade0', 0, 3), ('lampshade', 3, 3), ('lampdead0', 0, 4), ('lampdead', 3, 4))):
     dd = os.path.join(work, name)
     shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
     shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
@@ -486,6 +486,10 @@ t = part(sky.get('sky4'), sky.get('sky4b'), SKYB)
 print(f'SKY turn: {t:.1f}')
 if t < 2: bad.append(f'sky does not turn with the camera ({t:.1f})')
 bad += lampbad
+for n, what in (('lampshade', 'day with a dark road'), ('lampdead', 'full screen of the server')):  # 4.21.33 must stay as the game draws it
+    a, b = lamp.get(n), lamp.get(n + '0'); print('LAMP', what, b, a)
+    if not (a and b): bad.append(n + ': no picture'); continue
+    if max(diff(x, y) for x, y in zip(a, b)) > 3: bad.append(f'{n}: {what} coloured {b} {a}')
 l0, l3, d0, d3 = (lamp.get(n) for n in ('lamp0', 'lamp3', 'lampday0', 'lampday'))
 if not (l0 and l3 and d0 and d3): bad.append('lamp: no picture')
 else:
