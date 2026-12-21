@@ -3057,7 +3057,7 @@ void sl_mark(float x0, float x1, float cy, bool act, float v)
 	if (!sl_on() || g_sl.n++ != g_sl.want || g_sl.skip > 0) return;
 	ImGui::SetScrollHereY(.5f);
 	if (act) { g_sl.held = true; g_sl.rest = 0; }
-	else if (g_sl.held && ++g_sl.rest > 40) { sl_log("done", x0, x1, cy, v); g_sl.held = false; g_sl.rest = 0; ++g_sl.want; return; }
+	else if (g_sl.held && ++g_sl.rest > 12) { sl_log("done", x0, x1, cy, v); g_sl.held = false; g_sl.rest = 0; ++g_sl.want; return; }
 	if (++g_sl.tick % 10 == 0) sl_log(act ? "hold" : "sl", x0, x1, cy, v);
 }
 void sl_frame(int &tab)
