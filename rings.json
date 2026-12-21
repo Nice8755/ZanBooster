@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.28",
-    "sha256": "76a079cef06ac095c913c120399e01cfe05dcdab2c982e1d523ee9fe7dfd3995",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/9abe4db027912d0a25308e50e28758d067a86d33/ZanBooster.exe",
-    "notes": "ไมค์ร้องเพลงใหม่ ดีเลย์น้อยลงมาก ไม่ใช้ Voicemeeter แล้ว ออโต้จูนเลือกคีย์ได้ เสียงร้อง 7 แบบ"
+    "version": "4.21.29",
+    "sha256": "b737c2b2e141dd9a09ab8efad7bbea61ea6175322e93ce267556c4d8431fb4f4",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/fdae31374be56543ec8e61392552391b8d338542/ZanBooster.exe",
+    "notes": "ไมค์ร้องเพลงติดป้าย ทดสอบ ไว้ เพราะยังอยู่ในช่วงทดสอบ"
   },
   "vip": {
     "version": "4.21.28",
