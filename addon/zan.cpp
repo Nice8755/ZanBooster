@@ -2917,6 +2917,9 @@ void changed() // เรียกตอนถือ g_mtx · เฟรมถั�
 // ===== 4.20.69 หน้าตัวเสริมแบบใหม่: แท็บตามหมวด · การ์ดต่อหมวด (ชื่อ + สถานะ + แบบ + สี) · สวิตช์เปิด/ปิด · หลอดโหลดแบบไฮเทค =====
 // ReShade ไม่มีคำสั่งแบ่งชั้นวาด (ChannelsSplit) → พื้นการ์ดวาดก่อนด้วยความสูงที่จำไว้จากเฟรมก่อน
 namespace zui {
+// 4.21.30 ReShade 6.9: ImGui::GetIO() ให้ตำแหน่งเมาส์/ล้อเป็น 0 เสมอ (กรอบจดรูปลากไม่ได้) → ถามด้วยฟังก์ชัน ห้ามอ่าน io.Mouse* ตรง ๆ
+inline ImVec2 mpos() { return ImGui::GetMousePos(); }
+inline float mwheel() { int16_t d = 0; if (g_rt != nullptr) g_rt->get_mouse_cursor_position(nullptr, nullptr, &d); return float(d); }
 // 4.20.86 ธีมพระอาทิตย์ตก (เจ้าของเลือกแบบ 8): ม่วงเข้มไล่ส้มชมพู · เมนูอยู่ด้านซ้าย
 ImU32 SUN1 = IM_COL32(255, 94, 138, 255), SUN2 = IM_COL32(255, 179, 90, 255); // สีหลักสองสี (ตามธีมของโปรแกรม: [ZAN] UiA / UiB)
 constexpr ImU32 CREAM = IM_COL32(255, 241, 232, 255), SUB = IM_COL32(201, 162, 184, 255), INK = IM_COL32(42, 10, 24, 255);
@@ -3040,10 +3043,10 @@ bool slider(const char *id, int &v, int lo, int hi, const char *text)
 	const int old = v;
 	const float x0 = p.x + 8, x1 = p.x + w - 8;
 	if (act) {
-		const float t = (ImGui::GetIO().MousePos.x - x0) / std::max(1.f, x1 - x0);
+		const float t = (mpos().x - x0) / std::max(1.f, x1 - x0);
 		v = lo + int(lroundf(std::max(0.f, std::min(1.f, t)) * (hi - lo)));
 	}
-	if (hov && !act && ImGui::GetIO().MouseWheel != 0) v = std::max(lo, std::min(hi, v + (ImGui::GetIO().MouseWheel > 0 ? 1 : -1)));
+	if (hov && !act && mwheel() != 0) v = std::max(lo, std::min(hi, v + (mwheel() > 0 ? 1 : -1)));
 	const float t = hi > lo ? float(v - lo) / float(hi - lo) : 0.f, cy = p.y + h * .5f, kx = x0 + (x1 - x0) * t;
 	dl->AddRectFilled(ImVec2(x0, cy - 3), ImVec2(x1, cy + 3), IM_COL32(255, 255, 255, 22), 3.f);
 	if (kx > x0 + 1) grad_round(dl, ImVec2(x0, cy - 3), ImVec2(kx, cy + 3), SUN1, SUN2, 3.f);
@@ -3245,8 +3248,8 @@ void hue_row(const char *label, float &v, bool road)
 	const bool act = ImGui::IsItemActive(), hov = ImGui::IsItemHovered();
 	const float x0 = p.x + 8, x1 = p.x + w - 8, cy = p.y + h * .5f;
 	const float old = v;
-	if (act) v = clamp01((ImGui::GetIO().MousePos.x - x0) / std::max(1.f, x1 - x0));
-	if (hov && !act && ImGui::GetIO().MouseWheel != 0) v = clamp01(v + (ImGui::GetIO().MouseWheel > 0 ? .02f : -.02f));
+	if (act) v = clamp01((mpos().x - x0) / std::max(1.f, x1 - x0));
+	if (hov && !act && mwheel() != 0) v = clamp01(v + (mwheel() > 0 ? .02f : -.02f));
 	auto col = [&](float t) {
 		float c[3], s = g_roadHue, l = g_lineHue;
 		if (road) { g_roadHue = t; road_rgb(c); g_roadHue = s; for (float &x : c) x = std::min(1.f, x * 2.2f); } // สีถนนเข้มมาก ทำให้สว่างขึ้นในหลอดให้มองเห็น
@@ -3353,7 +3356,7 @@ void pk_box_ui()
 	if (W < 64 || H < 64) return;
 	ImDrawList *fg = ImGui::GetForegroundDrawList();
 	float *b = g_pk.box;
-	const ImVec2 a(b[0] * W, b[1] * H), c(b[2] * W, b[3] * H), m = io.MousePos;
+	const ImVec2 a(b[0] * W, b[1] * H), c(b[2] * W, b[3] * H), m = mpos();
 	const bool busy = g_pk.phase >= 1 && g_pk.phase <= 3;
 	static int drag = 0; // 1 ย้าย · 2 มุมซ้ายบน 3 ขวาบน 4 ซ้ายล่าง 5 ขวาล่าง · 6 ขอบซ้าย 7 ขวา 8 บน 9 ล่าง
 	static ImVec2 from; static float b0[4]; // จุดที่เริ่มจับ + กรอบตอนนั้น (คิดจากระยะรวม เฟรมตกก็ไม่หลุดมือ)
@@ -3374,7 +3377,8 @@ void pk_box_ui()
 	if (drag != 0 && !ImGui::IsMouseDown(0)) drag = 0;
 	if (drag != 0) {
 		const float dx = (m.x - from.x) / W, dy = (m.y - from.y) / H, mw = 32.f / W, mh = 32.f / H;
-		if (io.MouseDelta.x != 0 || io.MouseDelta.y != 0) {
+		static ImVec2 last; const bool moved = m.x != last.x || m.y != last.y; last = m;
+		if (moved && (dx != 0 || dy != 0)) {
 			if (busy) pk_fail(nullptr);
 			if (drag == 1) {
 				const float ddx = std::max(-b0[0], std::min(1.f - b0[2], dx)), ddy = std::max(-b0[1], std::min(1.f - b0[3], dy));
@@ -4687,6 +4691,7 @@ void orig_trim(device *dev) // เรียกตอนถือ g_mtx
 // ทดสอบบน CI (ZAN_PICKOPEN=1): เปิดเมนู ReShade + เลือกแท็บ Zan เอง
 int g_tstOv = 0;
 void test_overlay(effect_runtime *rt) { static int n = 0; ++g_tstOv; if (g_overlayOpen && ++n >= 3 && n < 12) ImGui::SetWindowFocus("Zan"); (void)rt;
+	if (g_overlayOpen && g_tstOv % 50 == 0) { const ImVec2 q = zui::mpos(); FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { fprintf(f, "dbg rs fixed mouse=%.0f,%.0f\n", q.x, q.y); fclose(f); } }
 	if (g_tstOv % 50 == 0) { FILE *f = nullptr; if (fopen_s(&f, "Zan_Box.txt", "a") == 0 && f != nullptr) { const ImGuiIO &io = ImGui::GetIO(); uint32_t rx = 9999, ry = 9999; rt->get_mouse_cursor_position(&rx, &ry); fprintf(f, "dbg rs=%u,%u key=%d win=%d ov=%d open=%d n=%d mouse=%.0f,%.0f down=%d cap=%d\n", rx, ry, int(rt->is_mouse_button_down(0)), int(rt->get_hwnd() != nullptr), g_tstOv, int(g_overlayOpen), n, io.MousePos.x, io.MousePos.y, int(io.MouseDown[0]), int(io.WantCaptureMouse)); fclose(f); } } }
 void draw_overlay(effect_runtime *rt)
 {
