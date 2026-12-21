@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.30",
-    "sha256": "6f2c3086134b4f924babdb0370abde7039cd7fb42fedaa7d59bba5dcd67d3839",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/02a0647cfabae5370520d458a9e3f89273ac48c3/ZanBooster.exe",
-    "notes": "แก้กรอบจดรูปลากไม่ได้และเกมค้าง ถนนไม่มีจุดสีแล้ว ท้องฟ้าขยับจริง ของร่วงตกถึงพื้น ไฟถนนไม่ย้อมรถและตึก ตัวเสริมเบาลง และเปลี่ยนเพลงประจำโปรแกรม"
+    "version": "4.21.31",
+    "sha256": "04f17cf4ab0471d3cc3283ec86e1a2c0793484311a5187dd5a851a980bab3b8b",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/03fc8da057cd82180178a8e8834436f16d003c13/ZanBooster.exe",
+    "notes": "ถ่ายรูปในเกมแล้ววางเป็นลิงก์ได้ ใช้กับช่องลิงก์รูปในมือถือของเกม เปิดที่เมนู Zan > เอฟเฟกต์ > วางเป็นลิงก์"
   },
   "vip": {
     "version": "4.21.30",
