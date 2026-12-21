@@ -3519,7 +3519,7 @@ std::atomic<int> g_fsky{ 0 }; // [ZAN] FullSky · 0 ของเกม
 float g_fskyAmt = 1.f;        // [ZAN] FullSkyAmt
 int g_fskyFound = -1;
 std::atomic<bool> g_lampOn{ false }; // 4.21.27 แสงไฟถนนตามสีหลอด (ไฟถนนเลือกแบบที่มีสี)
-inline bool fx_live() { return g_fsky.load(std::memory_order_relaxed) > 0 || g_lampOn.load(std::memory_order_relaxed); }
+inline bool fx_live() { return g_petal > 0 || g_fsky.load(std::memory_order_relaxed) > 0 || g_lampOn.load(std::memory_order_relaxed); }
 std::atomic<uint64_t> g_bbRes{ 0 };          // back buffer ที่ ReShade วาดลง (รู้จากเฟรมก่อน)
 std::atomic<uint32_t> g_bbDraw{ 0 }, g_bbVerts[6] = {}; // ลำดับการวาดลง back buffer ในเฟรมนี้
 std::atomic<bool> g_preOk{ false };          // คัดลอกภาพก่อน HUD แล้วในเฟรมนี้
@@ -3527,7 +3527,7 @@ resource g_skyTex[2] = {}; resource_view g_skyView[2] = {}; // 0 ก่อน HU
 uint32_t g_skyW = 0, g_skyH = 0; format g_skyF = format::unknown; device *g_skyDev = nullptr;
 thread_local command_list *t_bbCmd = nullptr;
 // ทิศกล้อง: ชุดค่า 4 เมทริกซ์ (256 ไบต์) ที่เกมส่งให้การ์ดจอทุกการวาด · อ่านอย่างเดียว ตอนวาดฉาก (G-buffer) เฟรมละครั้งเดียวพอ
-struct cam_t { float r[4], u[4], f[4]; };
+struct cam_t { float r[4], u[4], f[4], p[4], z[2]; }; // p ตำแหน่ง (เมตร) w 1 = ใช้ได้ · z ระยะลึก = z[0] + z[1] / เมตร
 std::mutex g_camMtx; cam_t g_cam = {}; // ล็อกสั้น
 std::atomic<bool> g_camGot{ false };
 std::atomic<int> g_camTry{ 0 };
@@ -3561,6 +3561,12 @@ bool cam_parse(const float *s, float aspect, cam_t &o)
 	if (std::fabs(std::fabs(ky / kx) / aspect - 1.f) > .03f) return false; // สัดส่วนไม่เท่าจอ = เงา / กระจก
 	for (int i = 0; i < 3; ++i) { o.r[i] = vi[i]; o.u[i] = vi[4 + i]; o.f[i] = kw < 0 ? -vi[8 + i] : vi[8 + i]; }
 	o.r[3] = 1.f / kx; o.u[3] = 1.f / ky; o.f[3] = 1.f;
+	{ // 4.21.30 ตำแหน่งกล้อง + ระยะลึกเป็นเมตร (ของร่วงตกถึงพื้น)
+		const float a[3] = { wvp[2], wvp[6], wvp[10] }, b[3] = { wv[2], wv[6], wv[10] }, k = dot3(a, b) / dot3(b, b), B = wvp[14] - k * wv[14];
+		for (int i = 0; i < 3; ++i) o.p[i] = vi[12 + i];
+		o.z[0] = k / kw; o.z[1] = B; // clip.z = k*vz + B, w = kw*vz = เมตร
+		o.p[3] = std::isfinite(B) && std::isfinite(k) && std::fabs(B) > .005f && std::fabs(B) < 5.f && std::fabs(o.p[0]) < 1e5f && std::fabs(o.p[1]) < 1e5f && std::fabs(o.p[2]) < 1e5f ? 1.f : 0.f;
+	}
 	return true;
 }
 inline bool cam_want() { return fx_live() && t_rtN >= 2 && !t_self && !g_camGot.load(std::memory_order_relaxed) && g_camTry.load(std::memory_order_relaxed) < 600 && g_skyH != 0; }
@@ -3714,8 +3720,13 @@ void on_begin_effects(effect_runtime *rt, command_list *cmd, resource_view rtv, 
 	if (g_camAge > 120) c.f[3] = 0.f;
 	auto set = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zfsky::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
 	set("ZsRight", c.r); set("ZsUp", c.u); set("ZsFwd", c.f);
-	const float o[4] = { float(st), g_fskyAmt, pre ? 1.f : 0.f, 0.f };
+	const float o[4] = { float(st), g_fskyAmt, pre ? 1.f : 0.f, c.p[3] > .5f && c.z[1] > 0.f ? 1.f / c.z[1] : 0.f };
 	set("ZsOpt", o);
+	if (g_petal > 0) {
+		auto setp = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zpetal::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
+		const float pj[4] = { c.z[0], c.z[1], pre ? 1.f : 0.f, 0.f };
+		setp("ZpRight", c.r); setp("ZpUp", c.u); setp("ZpFwd", c.f); setp("ZpPos", c.p); setp("ZpProj", pj);
+	}
 	if (!g_lampOn) return;
 	auto setl = [rt](const char *n, const float *v) { const effect_uniform_variable u = rt->find_uniform_variable(zlight::FILE_NAME, n); if (u.handle != 0) rt->set_uniform_value_float(u, v, 4); };
 	float lc[4] = {}; lamp_rgb(lc); lc[3] = g_lampAmt;
@@ -3740,6 +3751,7 @@ void sky_apply(effect_runtime *rt)
 void sky_diag(FILE *f)
 {
 	float r[3]; { std::lock_guard<std::mutex> l(g_camMtx); for (int i = 0; i < 3; ++i) r[i] = g_cam.f[i]; }
+	{ std::lock_guard<std::mutex> l(g_camMtx); fprintf(f, "campos=%.1f,%.1f,%.1f ok=%d depth=%g,%g\n", g_cam.p[0], g_cam.p[1], g_cam.p[2], int(g_cam.p[3]), g_cam.z[0], g_cam.z[1]); }
 	fprintf(f, "lamplight=%d found=%d amt=%.2f\n", int(g_lampOn), g_lampFound, g_lampAmt);
 	fprintf(f, "fullsky=%d found=%d cam=%u age=%d fwd=%.2f,%.2f,%.2f pre=%d bbdraw=%u,%u,%u,%u,%u,%u\n", g_fsky.load(), g_fskyFound, g_camN, g_camAge, r[0], r[1], r[2], int(g_skyTex[0].handle != 0), g_bbVerts[0].load(), g_bbVerts[1].load(), g_bbVerts[2].load(), g_bbVerts[3].load(), g_bbVerts[4].load(), g_bbVerts[5].load());
 }

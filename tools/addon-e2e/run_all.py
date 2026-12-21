@@ -293,6 +293,29 @@ for name, st, night in (('lamp0', 0, 1), ('lamp3', 3, 1), ('lampday0', 0, 2), ('
     except Exception as e: print('no shot', name, e)
     print('LAMP', name, lamp.get(name), [l for l in log.splitlines() if l.startswith(('lamplight=', 'fullsky=', 'late='))], 'errors', errs[:3])
 
+# 4.21.30 falling things live in the world and land on the ground (camera 1.6 m above a real floor in the test scene)
+land = {}
+for name, pv, fr in (('land0', 0, 1400), ('land1', 1, 1400), ('land1b', 1, 1700), ('land2', 2, 1400), ('land3', 3, 1400)):
+    dd = os.path.join(work, name)
+    shutil.rmtree(dd, ignore_errors=True); os.makedirs(dd)
+    shutil.copy(os.path.join(root, 'e2e_all.exe'), dd)
+    shutil.copy(rs, os.path.join(dd, 'd3d11.dll'))
+    shutil.copy(os.path.join(root, 'app', 'assets', 'addon', 'zan.addon64'), os.path.join(dd, 'Zan.addon64'))
+    open(os.path.join(dd, 'ReShade.ini'), 'w').write('[GENERAL]\r\nEffectSearchPaths=.\\**\r\nPerformanceMode=1\r\n[OVERLAY]\r\nTutorialProgress=4\r\n[ZAN]\r\nWorld=0\r\nPetal=%d\r\n' % pv)
+    try: subprocess.run([os.path.join(dd, 'e2e_all.exe'), str(fr)], cwd=dd, env=dict(os.environ, ZAN_POST='1', ZAN_SKYTEST='30', ZAN_NIGHT='2'), capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired: pass
+    lg = os.path.join(dd, 'Zan_Log.txt'); log = open(lg, encoding='utf-8', errors='replace').read() if os.path.exists(lg) else ''
+    rl = os.path.join(dd, 'ReShade.log'); rlog = open(rl, encoding='utf-8', errors='replace').read() if os.path.exists(rl) else ''
+    errs = [l for l in rlog.splitlines() if 'ZanPetals' in l and ('rror' in l or 'ailed' in l)]
+    try:
+        from PIL import Image
+        im = Image.open(os.path.join(dd, 'shot.bmp')).convert('RGB'); land[name] = im
+        b = io.BytesIO(); im.save(b, 'JPEG', quality=88); s64 = base64.b64encode(b.getvalue()).decode()
+        for i in range(0, len(s64), 3000): print('IMG', name, i, s64[i:i + 3000])
+    except Exception as e: print('no shot', name, e)
+    print('LAND', name, [l for l in log.splitlines() if l.startswith(('campos=', 'petal=', 'late='))], 'errors', errs[:3])
+    if errs: lampbad.append(name + ': effect does not compile ' + errs[0][-300:])
+
 def diff(a, b): return max(abs(x - y) for x, y in zip(a[:3], b[:3]))
 def moved(a, b): return diff(a, b) > 1 or abs(a[3] - b[3]) > 1.5  # colour or grain (small stars barely move the average)
 bad = []
@@ -396,6 +419,13 @@ def pxdiff(a, b):
     from PIL import ImageChops
     d = ImageChops.difference(a, b).convert('L').point(lambda v: 255 if v > 24 else 0)
     return sum(1 for v in d.getdata() if v) / (a.size[0] * a.size[1])
+for name in ('land1', 'land2', 'land3'):
+    a, b = land.get(name), land.get('land0')
+    if a is None or b is None: bad.append(f'{name}: no picture'); continue
+    W, H = b.size
+    gr = pxdiff(a.crop((0, H // 2, W, H)), b.crop((0, H // 2, W, H))); al = pxdiff(a, b)
+    print(f'LAND {name}: ground {gr * 100:.2f}% all {al * 100:.2f}%')
+    if not 0.002 < gr < 0.2: bad.append(f'{name}: ground cover {gr * 100:.2f}% (want 0.2-20%)')
 p0 = petal.get('petal0', (None,) * 6)
 for name in ('petal1', 'petal3'):
     px, clip, fx, jp, pl, errs = petal.get(name, (None, False, False, [], '', ['no run']))

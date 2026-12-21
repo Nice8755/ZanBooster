@@ -92,7 +92,7 @@ float3 ZsClouds(float3 sky, float3 d, float t, float cover, float3 lit, float3 d
 	float s = ZsFbm(p + float2(0.10, 0.07) + e * 0.6); // หนาไปทางแสงไหม = เงาในก้อนเมฆ
 	float3 c = lerp(lit, dark, saturate((s - cover) * 2.1));
 	return lerp(sky, c, m * smoothstep(0.01, 0.16, z) * 0.94);
-}
+})FX" R"FX(
 float3 ZsAurora(float3 d, float t)
 {
 	// 4.21.30 เจ้าของ: ต้องเห็นว่าขยับ ไม่ใช่ภาพนิ่ง (4.21.25 ลดจนแทบมองไม่ออก) · ม่านพลิ้วราว 2 องศาต่อวินาที เห็นชัดใน 3-5 วินาที

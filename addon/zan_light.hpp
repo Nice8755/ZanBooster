@@ -67,7 +67,7 @@ float3 ZlEdge(float2 uv, float2 o, float3 p, float z, float rev)
 // หลังคารถ ฝากระโปรง ไหล่คน ก็หงายขึ้นเหมือนพื้น: ถ้ารอบ ๆ ในระยะ ~2 เมตรมีผิวที่ต่ำกว่าชัดเจน = เป็นของที่ตั้งอยู่บนพื้น
 float ZlRaised(float3 p, float3 n, float rev)
 {
-	static const float M = 8.3; // หน่วยต่อเมตร (ระยะใกล้สุดของกล้องเกมราว 0.12 เมตร)
+	float M = ZlOpt.w > 0.0 ? ZlOpt.w : 8.3; // หน่วยต่อเมตร (จากค่ากล้องของเกม · ไม่รู้ = ราว 0.12 เมตร)
 	float low = 0.0;
 	[loop] for (int k = 0; k < 18; ++k) {
 		float a = (k % 6) * 1.0472 + (k / 6) * 0.35, rad = (k < 6 ? 0.7 : k < 12 ? 1.3 : 2.2) * M;
