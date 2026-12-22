@@ -1,6 +1,6 @@
 {
-  "version": "4.21.37",
-  "sha256": "2b89fbc7adaaa70dc39345f4e9c144fa97c0164433db9414c7249387ae83c7d2",
+  "version": "4.21.38",
+  "sha256": "699f0e6c107258965d9b6145db4ecebb45e4439f8b4a507afd9f10c60bb2c4c7",
   "file": "release/ZanBooster.exe",
-  "notes": "เพลงประจำโปรแกรมใหม่: Late Night Drive · Chill Hip-Hop & R&B"
+  "notes": "แก้ฉากเปิดโปรแกรมไม่เปลี่ยนตามธีม"
 }
