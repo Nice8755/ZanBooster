@@ -29,6 +29,9 @@ jobs:
       - name: Open it (window + WebView2 must come up and stay)
         shell: powershell
         run: ./tools/newexe-smoke.ps1 -Exe "$PWD\ZanBooster-new.exe" -Shot "$PWD\screen.png"
+      - name: Opening scene follows the theme (pictures)
+        shell: powershell
+        run: ./tools/splash-shot.ps1 -Exe "$PWD\ZanBooster-new.exe" -Out "$PWD\scenes"
       - name: VirusTotal
         continue-on-error: true
         shell: pwsh
@@ -45,4 +48,4 @@ jobs:
           $a.data.attributes.results.PSObject.Properties | Where-Object { $_.Value.category -in 'malicious', 'suspicious' } | ForEach-Object { "VT flag: $($_.Name) = $($_.Value.result)" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: ZanBooster-new, path: "ZanBooster-new.exe\nscreen.png", retention-days: 14, if-no-files-found: ignore }
+        with: { name: ZanBooster-new, path: "ZanBooster-new.exe\nscreen.png\nscenes", retention-days: 14, if-no-files-found: ignore }

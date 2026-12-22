@@ -209,6 +209,7 @@ func main() {
 	must(w.Bind("about", a.about))
 	must(w.Bind("loadSettings", a.loadSettings))
 	must(w.Bind("saveSettings", a.saveSettings))
+	must(w.Bind("splashSave", a.splashSave)) // 4.21.38 ฉากเปิดตามธีม
 	must(w.Bind("prevVersion", a.prevVersion))
 	must(w.Bind("sendReport", a.sendReport))
 	must(w.Bind("zanDiag", a.zanDiag))
@@ -258,6 +259,9 @@ func main() {
 	go a.licRecheck()
 	go registerLinkScheme()
 	zanDataDir = a.dataDir
+	if js := a.splashInit(); js != "" {
+		w.Init(js)
+	}
 	w.SetHtml(uiHTML)
 	w.Run()
 	zanExitCleanup() // ปิดโปรแกรมตอนเกมไม่ได้เปิด: เอาไฟล์ Zan ออก
