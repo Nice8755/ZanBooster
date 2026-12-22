@@ -282,6 +282,12 @@ func (s *shifter) match(per float64, dir int) float64 {
 }
 
 func (s *shifter) run(x, ratio, per float64) float64 {
+	if ratio == 1 && s.xf == 0 && s.d > 4.5 { // ไม่ได้เลื่อนเสียง: ไม่ต้องหน่วงเผื่อ
+		s.d2, s.xf, s.d = s.d, s.xn, 4
+		if per == 0 {
+			s.xf = 0
+		}
+	}
 	s.w++
 	s.buf[(s.w+2)&(shLen-1)] = 0
 	s.buf[s.w&(shLen-1)] = x
@@ -296,7 +302,7 @@ func (s *shifter) run(x, ratio, per float64) float64 {
 		s.xf--
 	}
 	s.d += 1 - ratio
-	if s.xf == 0 && per > 8 {
+	if s.xf == 0 && per > 8 && ratio != 1 {
 		if s.d < s.min {
 			s.d2, s.xf = s.d, s.xn
 			s.d += s.match(per, 1)
@@ -722,7 +728,9 @@ func (v *vocal) tune() {
 			v.voiced = false
 		}
 		if v.offT > 2 {
-			v.semi *= .85
+			if v.semi *= .85; math.Abs(v.semi) < .005 {
+				v.semi = 0
+			}
 		}
 		v.ratio = math.Pow(2, v.semi/12)
 		v.Hz, v.Note = 0, 0
@@ -733,7 +741,9 @@ func (v *vocal) tune() {
 	v.per = v.sr / f
 	v.Hz = f
 	if v.p.Key == tuneOffKey {
-		v.semi *= .8
+		if v.semi *= .8; math.Abs(v.semi) < .005 {
+			v.semi = 0
+		}
 		v.ratio = math.Pow(2, v.semi/12)
 		v.Note = math.Round(hzMidi(f))
 		return

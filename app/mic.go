@@ -109,6 +109,9 @@ func (a *app) micSave(c micCfg) {
 // virtualDev อุปกรณ์เสมือนที่ไม่ใช่ไมค์/หูฟังจริง
 var virtualDev = regexp.MustCompile(`(?i)VB-Audio|Voicemeeter|Voicemod|Steam Streaming|Virtual Audio`)
 
+// cableOut ปลายสายฝั่งที่เกมเห็นเป็นไมค์
+func cableOut() string { return micFind(cableOutName) }
+
 // cableIn ปลายสายฝั่งที่เราส่งเสียงเข้า (ชื่อหน้าอาจเป็น CABLE Input หรือ Speakers)
 func cableIn() string {
 	for _, d := range audioList(0) {

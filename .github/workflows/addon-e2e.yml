@@ -4,8 +4,9 @@ on:
     branches: ['ccr-*', 'claude/addon-e2e*']
     paths: ['tools/addon-e2e/**', 'addon/**', '.github/workflows/addon-e2e.yml']
   workflow_dispatch:
+# สร้างครั้งเดียว แล้วทดสอบหลายเครื่องพร้อมกัน (ทดสอบครบเท่าเดิม)
 jobs:
-  e2e:
+  build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,15 +19,78 @@ jobs:
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e.cpp /Fe:e2e.exe d3d11.lib d3dcompiler.lib user32.lib && cl /nologo /O2 /EHsc /std:c++17 tools\addon-e2e\e2e_all.cpp /Fe:e2e_all.exe d3d11.lib d3dcompiler.lib user32.lib"
           if ($LASTEXITCODE) { throw 'build failed' }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && cl /nologo /O2 /EHsc /std:c++17 /utf-8 tools\speck-test.cpp /Fe:speck.exe && speck.exe"
+          if ($LASTEXITCODE) { throw "paint specks stay on the road" }
+      - uses: actions/upload-artifact@v4
+        with: { name: built, path: "e2e.exe\ne2e_all.exe\napp/assets/addon/zan.addon64", retention-days: 3 }
+  basic:
+    if: ${{ !contains(github.ref, 'only-box') }}
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: built }
       - name: Run with ReShade
         shell: powershell
         run: powershell -File tools/addon-e2e/run.ps1
-      - name: Every kind and style
-        if: always()
-        shell: powershell
-        run: python tools/addon-e2e/run_all.py
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: addon-e2e
-          path: ${{ runner.temp }}/zan-e2e/*/*.txt
+        with: { name: addon-e2e, path: "${{ runner.temp }}/zan-e2e/*/*.txt" }
+  box:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - name: Marking box (freeze and drag)
+        shell: powershell
+        run: |
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
+          python tools/addon-e2e/run_pick.py
+  sliders:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - name: Drag every slider with a real mouse
+        shell: powershell
+        run: |
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
+          python tools/addon-e2e/run_slide.py
+  kinds:
+    if: ${{ !contains(github.ref, 'only-box') }}
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - name: Every kind and style (part)
+        shell: powershell
+        env: { ZAN_PART: "${{ matrix.part }}/8" }
+        run: |
+          powershell -File tools/addon-e2e/run.ps1 -GetOnly; if ($LASTEXITCODE) { throw "setup" }
+          python tools/addon-e2e/run_all.py
+      - uses: actions/upload-artifact@v4
+        with: { name: "part-${{ matrix.part }}", path: parts, retention-days: 3 }
+  check:
+    if: ${{ !contains(github.ref, 'only-box') }}
+    needs: kinds
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'part-*', path: parts }
+      - name: Every check
+        shell: powershell
+        env: { ZAN_PART: check, ZAN_PARTS: '8' }
+        run: |
+          cmd /c "python -m pip install -q --disable-pip-version-check pillow >nul 2>&1"
+          python tools/addon-e2e/run_all.py

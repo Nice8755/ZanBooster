@@ -190,6 +190,7 @@ type wsStream struct {
 	ev   windows.Handle
 	buf  uint32
 	per  float64 // ms
+	on   bool    // เริ่มเล่นแล้ว
 	excl bool    // ถืออุปกรณ์คนเดียว: 16 บิต เขียนเต็มบัฟเฟอร์ทุกรอบ
 }
 
@@ -341,18 +342,22 @@ func pcm16(x float32) int16 {
 type wsOut struct {
 	q    *ring
 	excl bool
+	tail func() string // ปลายสายเสมือน: ถือไว้ตลอดและเลือกจังหวะที่ดีเลย์ต่ำสุด
+	cab  atomic.Uint64 // float64 ms ที่วัดได้ในสาย
 	stop atomic.Bool
 	ok   atomic.Bool
 	per  atomic.Uint64 // float64 ms
 	err  atomic.Value
 	done chan struct{}
+	hold *wsStream
 }
 
-func newOut(q *ring, excl bool, id func() string) *wsOut {
-	o := &wsOut{q: q, excl: excl, done: make(chan struct{})}
+func newOut(q *ring, excl bool, id, tail func() string) *wsOut {
+	o := &wsOut{q: q, excl: excl, tail: tail, done: make(chan struct{})}
 	go func() {
 		defer close(o.done)
 		defer audioThread()()
+		defer func() { o.hold.close() }()
 		for !o.stop.Load() {
 			err := o.run(id)
 			o.ok.Store(false)
@@ -375,6 +380,107 @@ func (o *wsOut) close() {
 	<-o.done
 }
 
+// openCable เปิดสายเสียงเสมือนให้ดีเลย์ต่ำสุด (วัดบนเครื่องเจ้าของ 4.21.29)
+// VB-CABLE ได้ดีเลย์สุ่มใหม่ทุกครั้งที่เปิด (24-35 ms แล้วคงที่ตลอดรอบนั้น) และทุกครั้งที่มีโปรแกรมเปิดไมค์ CABLE Output ใหม่ จะค้างเพิ่มทีละ ~10 ms ถึง 90
+// จึงถือปลายสายไว้เองตลอด (โปรแกรมอื่นเปิดปิดแล้วไม่ขยับ) แล้วเปิดต้นสายซ้ำจนได้จังหวะที่ดี วัดด้วยสัญญาณเบามาก (-44 dB) ก่อนเริ่มส่งเสียงจริง
+func (o *wsOut) openCable(id string) (*wsStream, error) {
+	if o.hold != nil && o.hold.c.call(4, uintptr(unsafe.Pointer(&o.hold.buf))) != 0 { // อุปกรณ์หลุดไปแล้ว
+		o.hold.close()
+		o.hold = nil
+	}
+	if o.hold == nil && o.tail != nil {
+		if t := o.tail(); t != "" {
+			if h, err := wsOpen(t, 1); err == nil {
+				h.c.call(10)
+				o.hold = h
+			}
+		}
+	}
+	best := 1e9
+	for try := 0; ; try++ {
+		w, err := wsOpenExcl(id)
+		if err != nil || o.hold == nil || o.stop.Load() {
+			return w, err
+		}
+		ms, err := cableProbe(w, o.hold)
+		if err != nil {
+			w.close()
+			return nil, err
+		}
+		o.cab.Store(math.Float64bits(ms))
+		best = math.Min(best, ms)
+		// วัดไม่ได้ = 0 ใช้เลย · เครื่องที่พื้นสูงกว่านี้: ลองพอแล้วเอาค่าที่ใกล้ดีที่สุดที่เคยได้
+		if ms <= 25.5+float64(try*try)/40 || (try >= 8 && ms <= best+1.5) || try >= 20 {
+			w.on = true
+			return w, nil
+		}
+		w.close()
+	}
+}
+
+// qpcMs นาฬิกาเดียวกับที่ WASAPI ใช้บอกเวลาของเสียง
+func qpcMs() float64 {
+	var c, f int64
+	pQPC.Call(uintptr(unsafe.Pointer(&c)))
+	pQPF.Call(uintptr(unsafe.Pointer(&f)))
+	return float64(c) * 1000 / float64(f)
+}
+
+// cableProbe เริ่มเล่น w แล้ววัดว่ากี่ ms ถึงโผล่ที่ h (เทียบนาฬิกาของอุปกรณ์ ไม่ใช่เวลาที่เราอ่าน ไม่งั้นแกว่ง 10 ms) · 0 = ไม่เจอสัญญาณ
+func cableProbe(w, h *wsStream) (float64, error) {
+	var l, r [1024]float32
+	_ = h.read(l[:], r[:], func(a, b []float32, _ uint64) {}) // ทิ้งของค้าง
+	ev := []windows.Handle{w.ev, h.ev}
+	var at, sum float64
+	got := 0
+	n, wait := 0, false
+	put := func() error {
+		var p unsafe.Pointer
+		if err := hrErr("GetBuffer", w.s.call(3, uintptr(w.buf), uintptr(unsafe.Pointer(&p)))); err != nil || p == nil {
+			return err
+		}
+		b := unsafe.Slice((*[2]int16)(p), int(w.buf))
+		clear(b)
+		if n++; n%20 == 10 { // ทุก ~60 ms
+			for i := 0; i < 6; i++ {
+				b[i] = [2]int16{200, 200}
+			}
+			at, wait = qpcMs(), true
+		}
+		return hrErr("ReleaseBuffer", w.s.call(4, uintptr(w.buf), 0))
+	}
+	if err := put(); err != nil {
+		return 0, err
+	}
+	if err := hrErr("Start", w.c.call(10)); err != nil {
+		return 0, err
+	}
+	for t0 := time.Now(); got < 3 && time.Since(t0) < 500*time.Millisecond; {
+		s, _ := windows.WaitForMultipleObjects(ev, false, 300)
+		switch s {
+		case windows.WAIT_OBJECT_0:
+			if err := put(); err != nil {
+				return 0, err
+			}
+		case windows.WAIT_OBJECT_0 + 1:
+			_ = h.read(l[:], r[:], func(a, b []float32, qpc uint64) {
+				for i, x := range a {
+					if wait && math.Abs(float64(x)) > .0006 {
+						sum += float64(qpc)/1e4 + float64(i)*1000/wsRate - at
+						got, wait = got+1, false
+					}
+				}
+			})
+		default:
+			return 0, errors.New("สายเสียงเสมือนไม่ตอบ")
+		}
+	}
+	if got < 2 {
+		return 0, nil
+	}
+	return sum / float64(got), nil
+}
+
 func (o *wsOut) run(id func() string) error {
 	cur := id()
 	if cur == "" {
@@ -383,7 +489,7 @@ func (o *wsOut) run(id func() string) error {
 	var w *wsStream
 	err := errors.New("")
 	if o.excl {
-		w, err = wsOpenExcl(cur)
+		w, err = o.openCable(cur)
 	}
 	if err != nil { // แอปอื่นใช้อยู่ = แบบปกติ ช้ากว่านิดหนึ่ง
 		w, err = wsOpen(cur, 0)
@@ -394,14 +500,13 @@ func (o *wsOut) run(id func() string) error {
 	defer w.close()
 	o.per.Store(math.Float64bits(w.per))
 	l, r := make([]float32, w.buf), make([]float32, w.buf)
-	// ค้างในอุปกรณ์แค่พอหนึ่งรอบกว่า ๆ ไม่เติมจนเต็ม = ดีเลย์ต่ำ
 	keep := uint32(w.per*wsRate/1000 + .5)
 	fill := func() error {
 		var pad uint32
 		if err := hrErr("Padding", w.c.call(6, uintptr(unsafe.Pointer(&pad)))); err != nil {
 			return err
 		}
-		want := 2 * keep
+		want := keep // เก็บไว้ก้อนเดียว ก้อนถัดไปเติมตอน Windows หยิบไปแล้ว
 		if want > w.buf {
 			want = w.buf
 		}
@@ -433,11 +538,13 @@ func (o *wsOut) run(id func() string) error {
 		}
 		return hrErr("ReleaseBuffer", w.s.call(4, uintptr(n), 0))
 	}
-	if err := fill(); err != nil {
-		return err
-	}
-	if err := hrErr("Start", w.c.call(10)); err != nil {
-		return err
+	if !w.on {
+		if err := fill(); err != nil {
+			return err
+		}
+		if err := hrErr("Start", w.c.call(10)); err != nil {
+			return err
+		}
 	}
 	o.ok.Store(true)
 	chk := time.Now()

@@ -35,7 +35,7 @@ static LRESULT CALLBACK wp(HWND h, UINT m, WPARAM w, LPARAM l) { return DefWindo
 
 int main(int argc, char **argv)
 {
-	const int frames = argc > 1 ? atoi(argv[1]) : 1500;
+	int frames = argc > 1 ? atoi(argv[1]) : 1500;
 	const bool mark = !(argc > 2 && strcmp(argv[2], "nomark") == 0);
 	// รูปทดสอบ: แต่ละช่องสีต่างกัน (ไม่จัด) มีเม็ดลาย ทุกชั้น mip
 	std::vector<std::vector<std::vector<uint8_t>>> data(N);
@@ -144,8 +144,17 @@ int main(int argc, char **argv)
 		D3D11_DEPTH_STENCIL_DESC dd = {}; dd.DepthEnable = TRUE; dd.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL; dd.DepthFunc = D3D11_COMPARISON_GREATER_EQUAL; dev->CreateDepthStencilState(&dd, &dss);
 		D3D11_BUFFER_DESC b = {}; b.ByteWidth = 256; b.Usage = D3D11_USAGE_DYNAMIC; b.BindFlags = D3D11_BIND_CONSTANT_BUFFER; b.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE; dev->CreateBuffer(&b, nullptr, &cb);
 	}
+	// 4.21.30 เกมวาดหลายเธรดแบบ GTA: 16 รายการคำสั่ง ผูกรูปครั้งละ 128 ช่อง (ตัวเก่า: กรอบจดรูปไล่รายการช่องยาว ๆ ทุกครั้ง = เกมค้าง)
+	const bool many = GetEnvironmentVariableA("ZAN_MANY", nullptr, 0) > 0, dragT = GetEnvironmentVariableA("ZAN_PICKOPEN", nullptr, 0) > 0;
+	ID3D11DeviceContext *dc[16] = {}; std::vector<ID3D11ShaderResourceView *> wide;
+	if (many) { for (auto &c : dc) if (FAILED(dev->CreateDeferredContext(0, &c))) { printf("E2E deferred failed\n"); return 2; } for (int i = 0; i < 128; ++i) wide.push_back(srv[i % N]); }
+	LARGE_INTEGER qf, q0; QueryPerformanceFrequency(&qf); QueryPerformanceCounter(&q0); double worst = 0, total = 0; int slow = 0;
 	for (int f = 0; f < frames; ++f) {
-		MSG msg; while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+		if (dragT && f == 100) { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE); SetForegroundWindow(hwnd); SetActiveWindow(hwnd); } // run_pick.py moves the mouse from outside
+		{ LARGE_INTEGER q1; QueryPerformanceCounter(&q1); const double ms = (q1.QuadPart - q0.QuadPart) * 1000.0 / qf.QuadPart; q0 = q1; if (f > 300) { worst = std::max(worst, ms); total += ms; slow += ms > 200; } if (many && total > 90000) { printf("E2E STALL at frame %d\n", f); break; } }
+		MSG msg;
+ static int mAll = 0, mNull = 0, mMouse = 0; static POINT mPt = {}; if (dragT && f % 100 == 99) printf("E2E time messages all=%d null=%d mouse=%d last=%ld,%ld frame=%d\n", mAll, mNull, mMouse, mPt.x, mPt.y, f);
+		while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) { ++mAll; mNull += msg.message == WM_NULL; mMouse += msg.message >= WM_MOUSEFIRST && msg.message <= WM_MOUSELAST; mPt = msg.pt; TranslateMessage(&msg); DispatchMessageW(&msg); }
 		ctx->OMSetRenderTargets(2, rtv, nullptr); ctx->RSSetViewports(1, &vp);
 		ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 		ctx->VSSetShader(vs, nullptr, 0); ctx->PSSetShader(ps, nullptr, 0); ctx->PSSetSamplers(0, 1, &ss);
@@ -155,7 +164,8 @@ int main(int argc, char **argv)
 		if (skyT) {
 			const float zero[4] = {}; ctx->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH, 0.f, 0);
 			ctx->OMSetDepthStencilState(dss, 0); ctx->OMSetRenderTargets(2, grt, dsv);
-			const float cp = std::cos(.35f), sp = std::sin(.35f), F[3] = { std::sin(yaw) * cp, std::cos(yaw) * cp, sp }, R[3] = { std::cos(yaw), -std::sin(yaw), 0 };
+			static const bool nightT = GetEnvironmentVariableA("ZAN_NIGHT", nullptr, 0) > 0; const float pit = nightT ? -.2f : .35f;
+			const float cp = std::cos(pit), sp = std::sin(pit), F[3] = { std::sin(yaw) * cp, std::cos(yaw) * cp, sp }, R[3] = { std::cos(yaw), -std::sin(yaw), 0 };
 			const float U[3] = { R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0] }, pos[3] = { 120.f, -340.f, 30.f };
 			const float ty = .47f, tx = ty * 6.f / 5.f;
 			float m[4][4][4] = {};
@@ -168,20 +178,48 @@ int main(int argc, char **argv)
 			ctx->VSSetConstantBuffers(1, 1, &cb);
 			const D3D11_VIEWPORT ground = { 0, float(CW * 2), float(CW * 6), float(CW * 3), .01f, .01f };
 			ctx->RSSetViewports(1, &vp); { D3D11_VIEWPORT far0 = vp; far0.MaxDepth = 0; ctx->RSSetViewports(1, &far0); ctx->Draw(3, 0); }
-			ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0);
+			if (nightT) { // 4.21.30 พื้นจริง (กล้องสูง 1.6 ม.) + รถ (ฝากระโปรงสูง 1 ม.) + ผนัง: ระยะลึกเขียนจาก shader
+				static ID3D11PixelShader *gps = nullptr;
+				if (!gps) {
+					char b[1200]; snprintf(b, sizeof(b), "float4 main(float4 p : SV_Position, out float d : SV_Depth) : SV_Target { float x = p.x / %d.0 * 2 - 1, y = 1 - p.y / %d.0 * 2; float dz = %f + y * %f * %f; float h = p.x > 260 && p.x < 420 && p.y > 470 && p.y < 560 ? 0.6 : 1.6; d = dz < 0 ? 0.1 * -dz / h : 0; if (p.x > 640 && p.x < 740 && p.y > 380 && p.y < 460) d = 0.03; return 0.2; }", CW * 6, CW * 5, sp, ty, cp);
+					ID3DBlob *o = nullptr, *e = nullptr; if (FAILED(D3DCompile(b, strlen(b), nullptr, nullptr, nullptr, "main", "ps_4_0", 0, 0, &o, &e))) { printf("E2E ground shader failed %s\n", e ? (char *)e->GetBufferPointer() : ""); return 2; }
+					dev->CreatePixelShader(o->GetBufferPointer(), o->GetBufferSize(), nullptr, &gps);
+				}
+				ctx->RSSetViewports(1, &vp); ctx->PSSetShader(gps, nullptr, 0); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0); ctx->PSSetShader(ps, nullptr, 0);
+			} else { ctx->RSSetViewports(1, &ground); for (int i = 0; i < 8; ++i) ctx->Draw(3, 0); }
+
 			ctx->OMSetRenderTargets(1, rtv, nullptr); ctx->RSSetViewports(1, &vp); ctx->Draw(3, 0);
 			// 4.21.27 แสงไฟถนน: ฉากมืด (1) / กลางวัน (2) + แสงขาวบนพื้น + ของสีแดงจัด
 			static const int night = [] { char b[8] = {}; GetEnvironmentVariableA("ZAN_NIGHT", b, 8); return atoi(b); }();
 			if (night > 0) {
 				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
-				const float bg = night == 1 ? .05f : .60f, all[4] = { bg, bg, bg, 1 }, lit[4] = { .78f, .78f, .76f, 1 }, red[4] = { .85f, .06f, .05f, 1 };
-				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 };
-				c1->ClearView(rtv[0], all, nullptr, 0); c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->Release();
+				const float bg = night == 2 ? .60f : .05f, all[4] = { bg, bg, bg, 1 }, lit[4] = { .78f, .78f, .76f, 1 }, red[4] = { .85f, .06f, .05f, 1 };
+				const D3D11_RECT r1 = { 80, 380, 280, 460 }, r2 = { 420, 380, 620, 460 }, r3 = { 260, 470, 420, 560 }, r4 = { 640, 380, 740, 460 };
+				c1->ClearView(rtv[0], all, nullptr, 0); if (night == 3) { const float day[4] = { .6f, .65f, .7f, 1 }; const D3D11_RECT top = { 0, 0, CW * 6, 180 }; c1->ClearView(rtv[0], day, &top, 1); } /* กลางวัน ถนนดำ */ c1->ClearView(rtv[0], lit, &r1, 1); c1->ClearView(rtv[0], red, &r2, 1); c1->ClearView(rtv[0], lit, &r3, 1); c1->ClearView(rtv[0], lit, &r4, 1); c1->Release();
+			}
+			static const float skyLum = [] { char b[16] = {}; return GetEnvironmentVariableA("ZAN_SKYLUM", b, 16) > 0 ? float(atof(b)) : -1.f; }(); // 4.21.34 ฟ้าของเกมตามเวลาในเมือง
+			if (skyLum >= 0) {
+				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
+				const float sc4[4] = { skyLum, skyLum, skyLum * 1.1f, 1 }; const D3D11_RECT top = { 0, 0, CW * 6, CW * 2 }; c1->ClearView(rtv[0], sc4, &top, 1); c1->Release();
 			}
 			const D3D11_VIEWPORT hud = { 150, 40, 60, 60, 0, 1 }; // HUD บนฟ้า (ช่อง 1 ได้สีของช่อง 5)
 			ctx->PSSetShaderResources(1, 1, &srv[5]); ctx->RSSetViewports(1, &hud); ctx->Draw(3, 0);
+			if (night == 4) { // 4.21.33 หน้าจอตอนตายของเซิร์ฟ: บังทั้งจอ เหลือช่องเดียวที่แสงบนพื้น
+				ID3D11DeviceContext1 *c1 = nullptr; ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), (void **)&c1);
+				const float dark[4] = { .15f, .18f, .22f, 1 }; const D3D11_RECT r[4] = { { 0, 0, CW * 6, 370 }, { 0, 470, CW * 6, CW * 5 }, { 0, 370, 70, 470 }, { 290, 370, CW * 6, 470 } };
+				c1->ClearView(rtv[0], dark, r, 4); c1->Release();
+			}
 		} else
 		ctx->Draw(3, 0);
+		if (many) {
+			const D3D11_VIEWPORT one = { 0, 0, 1, 1, 0, 1 };
+			for (auto *c : dc) {
+				c->OMSetRenderTargets(2, rtv, nullptr); c->RSSetViewports(1, &one); c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+				c->VSSetShader(vs, nullptr, 0); c->PSSetShader(ps, nullptr, 0); c->PSSetSamplers(0, 1, &ss);
+				for (int i = 0; i < 20; ++i) { c->PSSetShaderResources(0, 128, wide.data()); c->Draw(3, 0); }
+				ID3D11CommandList *cl = nullptr; c->FinishCommandList(FALSE, &cl); if (cl) { ctx->ExecuteCommandList(cl, TRUE); cl->Release(); }
+			}
+		}
 		// 4.21.19 เกมโหลด/ทิ้งรูปตลอดเวลาแบบขับรถ: รูปถูกปล่อยทั้งที่ยังผูกอยู่และการ์ดจอยังวาดไม่เสร็จ → D3D11 ลบทีหลังในคำสั่งของตัวเสริมเอง (ตัวเก่าเกมล้ม)
 		static const bool churn = GetEnvironmentVariableA("ZAN_CHURN", nullptr, 0) > 0;
 		if (churn) {
@@ -200,6 +238,9 @@ int main(int argc, char **argv)
 				o.second->Release(); o.first->Release();
 			}
 		}
+		static const bool moveT = GetEnvironmentVariableA("ZAN_MOVE", nullptr, 0) > 0; // 4.21.34 ถ่ายสองภาพห่างกัน 3 วินาที (shot_a.bmp แล้ว shot.bmp)
+		static int mv = 0; static ULONGLONG mvAt = 0;
+		if (mv == 1 && GetTickCount64() - mvAt >= 3000) { mv = 2; frames = f + 1; }
 		static const bool post = GetEnvironmentVariableA("ZAN_POST", nullptr, 0) > 0; // 4.21.15 อ่านภาพหลัง ReShade วาดเอฟเฟกต์ (ของร่วงบนจอ)
 		if (post && f + 1 == frames) { sc->Present(0, 0); Sleep(8); }
 		static const UINT shotKey = [] { char v[16] = {}; return GetEnvironmentVariableA("ZAN_SHOTKEY", v, 16) > 0 ? UINT(atoi(v)) : 0u; }(); // 4.21.15 กดปุ่มถ่ายรูป (44 = PrintScreen ของ ReShade, อื่น = ปุ่มที่ตั้งเองในตัวเสริม)
@@ -227,6 +268,7 @@ int main(int argc, char **argv)
 				}
 				ctx->Unmap(st, 0);
 			}
+			if (moveT && mv == 0) { MoveFileExA("shot.bmp", "shot_a.bmp", MOVEFILE_REPLACE_EXISTING); mvAt = GetTickCount64(); mv = 1; frames = 0x7FFFFFF0; }
 		}
 		sc->Present(0, 0);
 		Sleep(8);
@@ -247,6 +289,7 @@ int main(int argc, char **argv)
 	printf("E2E qhash"); // 4.20.89 รหัสรูปแต่ละช่อง (ทดสอบกรอบจดรูป)
 	for (int k = 0; k < N; ++k) printf(" %016llX", (unsigned long long)(hash_level(data[k][2].data(), W >> 2) ^ 0x5A51ull));
 	printf("\n");
+	printf("E2E time worst=%.0f avg=%.1f slow=%d\n", worst, total / std::max(1, frames - 300), slow);
 	printf("E2E done\n");
 	return 0;
 }
