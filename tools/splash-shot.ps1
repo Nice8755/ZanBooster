@@ -4,9 +4,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $d = Join-Path $env:ProgramData 'ZanBooster'
 New-Item -ItemType Directory -Force $d, $Out | Out-Null
+# inferno: Christmas scene in season; the others have it turned off
 foreach ($t in 'none', 'sakura', 'ice', 'inferno') {
   Remove-Item "$d\splash.json" -ErrorAction SilentlyContinue
-  $s = if ($t -eq 'none') { '{"guideSeen":true}' } else { "{`"guideSeen`":true,`"theme`":`"$t`"}" }
+  $s = if ($t -eq 'none') { '{"guideSeen":true}' } else { "{`"guideSeen`":true,`"theme`":`"$t`",`"xmasOpen`":$(if ($t -eq 'inferno') { 'true' } else { 'false' })}" }
   [IO.File]::WriteAllText("$d\settings.json", $s)
   $p = Start-Process -FilePath $Exe -PassThru
   foreach ($n in 1..2) {

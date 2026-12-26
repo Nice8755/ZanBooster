@@ -62,6 +62,7 @@ func (a *app) splashInit() string {
 	var set struct {
 		Theme string `json:"theme"`
 		Snd   *bool  `json:"snd"`
+		Xmas  *bool  `json:"xmasOpen"`
 	}
 	if b, err := os.ReadFile(filepath.Join(a.dataDir, "settings.json")); err == nil {
 		_ = json.Unmarshal(b, &set)
@@ -81,6 +82,9 @@ func (a *app) splashInit() string {
 	}
 	if set.Snd != nil && !*set.Snd {
 		js += "window.__zbSnd=0;"
+	}
+	if set.Xmas != nil && !*set.Xmas {
+		js += "window.__zbXmas=0;"
 	}
 	return js
 }

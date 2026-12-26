@@ -14,8 +14,8 @@ func TestSplashFollowsTheme(t *testing.T) {
 		t.Fatal("no settings: must stay default")
 	}
 	set := filepath.Join(a.dataDir, "settings.json")
-	os.WriteFile(set, []byte(`{"theme":"sakura","snd":false}`), 0o644)
-	if js := a.splashInit(); !strings.Contains(js, `"fx":"sakura"`) || !strings.Contains(js, "__zbSnd=0") {
+	os.WriteFile(set, []byte(`{"theme":"sakura","snd":false,"xmasOpen":false}`), 0o644)
+	if js := a.splashInit(); !strings.Contains(js, `"fx":"sakura"`) || !strings.Contains(js, "__zbSnd=0") || !strings.Contains(js, "__zbXmas=0") {
 		t.Fatal(js)
 	}
 	var m map[string]json.RawMessage
