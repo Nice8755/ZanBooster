@@ -6,6 +6,9 @@ name: Publish
 # premium  = offer the SAME exe the owner has to Premium customers
 # everyone = release the SAME exe to all customers (asks for confirm = YES)
 #
+# exe = "reviewed" (push only, owner stage): publish the exact exe an antivirus vendor cleared, taken from the
+# flagged-exe artifact of an earlier Publish run ("run") and pinned by "sha256". It goes through the same scan gate.
+#
 # Cloud sessions publish by pushing publish-request.json on their own claude/* branch
 # (only after the owner typed the order in chat): {"stage","version","notes","confirm","at"}
 on:
@@ -73,9 +76,13 @@ jobs:
             $age = ([datetime]::UtcNow - $at).TotalMinutes
             if ($age -gt 30 -or $age -lt -5) { throw "order is $([math]::Round($age)) minutes old, ask the owner again" }
             $s = "$($o.stage)"; $v = "$($o.version)"; $n = "$($o.notes)"; $c = "$($o.confirm)"; $x = "$($o.exe)"
+            if ($x -eq 'reviewed') {
+              if ("$($o.run)" -notmatch '^\d{6,20}$' -or "$($o.sha256)" -notmatch '^[0-9a-f]{64}$') { throw 'reviewed needs run and sha256' }
+              "REV_RUN=$($o.run)" >> $env:GITHUB_ENV; "REV_SHA=$($o.sha256)" >> $env:GITHUB_ENV
+            }
             [IO.File]::WriteAllText("$env:RUNNER_TEMP/discord.txt", "$($o.discord)", [Text.UTF8Encoding]::new($false))
           } else { $s = $env:I_STAGE; $v = $env:I_VERSION; $n = $env:I_NOTES; $c = $env:I_CONFIRM; $x = $env:I_EXE }
-          if (-not $x) { $x = 'new' }; if ($x -notin 'old', 'new') { throw 'exe must be old or new' }
+          if (-not $x) { $x = 'new' }; if ($x -notin 'old', 'new', 'reviewed') { throw 'exe must be old, new or reviewed' }
           if ($s -notin 'test', 'owner', 'premium', 'everyone') { throw "bad stage" }
           $n = ($n -replace '[\r\n]+', ' ').Trim(); if ($n.Length -gt 500) { $n = $n.Substring(0, 500) }
           $c = $c -replace '[^A-Za-z]', ''; if ($v -notmatch '^\d\.\d\d\.\d\d$') { throw 'version must look like 4.11.30' }
@@ -112,6 +119,16 @@ jobs:
             Copy-Item recovered/ui.html, recovered/engine.ps1 app/ -Force
             go test -mod=vendor ./app; if ($LASTEXITCODE) { throw 'new exe tests failed' }
             ./tools/build-new.ps1 -Version $env:VERSION -Out "$env:RUNNER_TEMP\ZanBooster.exe"
+            ./tools/newexe-smoke.ps1 -Exe "$env:RUNNER_TEMP\ZanBooster.exe"
+          } elseif ($env:EXE -eq 'reviewed') {
+            "using the reviewed exe from run $env:REV_RUN"
+            $made = gh run view $env:REV_RUN --repo $env:REPO --json headSha,workflowName | ConvertFrom-Json
+            if ($LASTEXITCODE -or $made.workflowName -ne 'Publish') { throw 'the reviewed exe must come from a Publish run' }
+            git diff --quiet $made.headSha HEAD -- app recovered i18n; if ($LASTEXITCODE) { throw 'the program code changed since that build, build a new exe instead' }
+            gh run download $env:REV_RUN --repo $env:REPO --name flagged-exe --dir "$env:RUNNER_TEMP\reviewed"; if ($LASTEXITCODE) { throw 'reviewed exe not found' }
+            $h = (Get-FileHash "$env:RUNNER_TEMP\reviewed\ZanBooster.exe").Hash.ToLower()
+            if ($h -ne $env:REV_SHA) { throw "reviewed exe sha is $h" }
+            Copy-Item "$env:RUNNER_TEMP\reviewed\ZanBooster.exe" "$env:RUNNER_TEMP\ZanBooster.exe" -Force
             ./tools/newexe-smoke.ps1 -Exe "$env:RUNNER_TEMP\ZanBooster.exe"
           } else {
             ./tools/build-release.ps1 -Version $env:VERSION -Out "$env:RUNNER_TEMP\ZanBooster.exe"
@@ -177,9 +194,11 @@ jobs:
 
       # ตัว exe ใหม่: ถ้าแอนติไวรัสที่ลูกค้าส่วนใหญ่ใช้จับ ห้ามส่งให้เครื่องเจ้าของ (ลูกค้าจะเปิดไม่ได้)
       - name: Stop if a major antivirus flags the new exe
-        if: steps.q.outputs.exe == 'new' && (steps.q.outputs.stage == 'test' || steps.q.outputs.stage == 'owner')
+        if: steps.q.outputs.exe != 'old' && (steps.q.outputs.stage == 'test' || steps.q.outputs.stage == 'owner')
         run: |
-          $f = "$env:RUNNER_TEMP/vt-big.txt"; $t = if (Test-Path $f) { [IO.File]::ReadAllText($f).Trim().Trim(',') } else { '' }
+          $f = "$env:RUNNER_TEMP/vt-big.txt"
+          if ($env:EXE -eq 'reviewed' -and -not (Test-Path $f)) { throw 'no scan result, not published' }
+          $t = if (Test-Path $f) { [IO.File]::ReadAllText($f).Trim().Trim(',') } else { '' }
           if ($t) { throw "flagged by $t, not published (rebuild or report a false positive first)" }
           'no major antivirus flags'
 
