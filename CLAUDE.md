@@ -10,6 +10,7 @@
 - ทำงานบนสาขา `rebuild-4x` เท่านั้น: `recovered/ui.html` (หน้าจอ), `recovered/engine.ps1` (ปรับเครื่อง, Windows PowerShell 5.1) และ `app/` (ตัวโปรแกรม Go)
 - ตั้งแต่ 4.20.01 ตัวปล่อยคือ exe ตัวใหม่ที่สร้างจาก `app/` ด้วย `tools/build-new.ps1` (ใส่ ui.html + engine.ps1 เข้าไปตอนสร้าง) ไม่มีขีดจำกัดพื้นที่แล้ว · Publish ใช้ตัวใหม่เป็นค่าเริ่มต้น
 - `"exe":"old"` = ตัวเก่า (ใส่ไฟล์เข้า exe 4.11.15 `beta/ZanBooster.exe` ด้วย `tools/build-release.ps1`) เก็บไว้เป็นทางสำรองฉุกเฉินเท่านั้น มีขีดจำกัด ui 1,055,130 / engine 117,970 ไบต์ · ห้ามแก้ `beta/ZanBooster.exe` (เครื่องมือถอดโค้ดใน `tools/re/` ใช้ไฟล์นี้)
+- `"exe":"reviewed","run":"เลข run ของ Publish","sha256":"…"` (ขั้น owner เท่านั้น) = ปล่อยไฟล์ตัวเดิมที่บริษัทแอนติไวรัสตรวจผ่านแล้ว จาก artifact flagged-exe (อยู่ 14 วัน) ไม่สร้างใหม่ · โค้ดใน app recovered i18n ต้องไม่เปลี่ยนจากตอนสร้าง · ยังต้องผ่านด่านสแกนเดิม
 - สาขา `main` = ไฟล์ปล่อยให้ลูกค้า โค้ด Go ในสาขานี้เก่า (v2.6) ห้าม build จากสาขานี้
 - สาขา `rings` = ช่องเครื่องเจ้าของและ Premium (`rings.json`)
 - คำแปลอังกฤษอยู่ที่ `i18n/en.json` (ไม่อยู่ใน ui.html แล้ว) ข้อความใหม่ใน ui.html ให้เพิ่มคำแปลที่ไฟล์นี้ · ธีมจากเน็ตอยู่ที่ `themes/themes.json` รูปธีมสร้างด้วย `tools/make-theme-art.py` · โปรแกรมโหลดสองอย่างนี้จาก raw.githubusercontent สาขา rebuild-4x
