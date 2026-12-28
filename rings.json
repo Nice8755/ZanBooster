@@ -3,10 +3,10 @@
     "machines": [
       "ZB-M6SWR-KZ37U"
     ],
-    "version": "4.21.38",
-    "sha256": "699f0e6c107258965d9b6145db4ecebb45e4439f8b4a507afd9f10c60bb2c4c7",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/dad9e8419efc371b359a4c4062c7f98e68b15c3e/ZanBooster.exe",
-    "notes": "แก้ฉากเปิดโปรแกรมไม่เปลี่ยนตามธีม"
+    "version": "4.21.39",
+    "sha256": "9763b184b92d4f4108b28d09689b2b924e4f78de2a861920d4a2298fd1443cca",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c588fcd14125762778157c64bf5def011824a311/ZanBooster.exe",
+    "notes": "ฉากเปิดคริสต์มาส บ้านไม้กลางหิมะกับต้นคริสต์มาส พร้อมเสียงกระดิ่ง"
   },
   "vip": {
     "version": "4.21.38",
