@@ -1,4 +1,7 @@
 {
+"ผลวัดครั้งล่าสุดในเซิร์ฟนี้ · 1% low %s · กระตุก %s/นาที · ต่ำกว่าเซิร์ฟอื่นของคุณ (%s) ดูสคริปต์ที่กินเครื่อง: F8 พิมพ์ resmon 1": "Last measured on this server · 1% low %s · %s stutters/min · lower than your other servers (%s). See which scripts cost FPS: press F8 and type resmon 1",
+"ผลวัดครั้งล่าสุดในเซิร์ฟนี้ · 1% low %s · ต่ำกว่าเซิร์ฟอื่นของคุณ (%s) ดูสคริปต์ที่กินเครื่อง: F8 พิมพ์ resmon 1": "Last measured on this server · 1% low %s · lower than your other servers (%s). See which scripts cost FPS: press F8 and type resmon 1",
+"เซิร์ฟนี้ FPS ต่ำกว่าเซิร์ฟอื่นที่คุณเล่น (%d เทียบกับ %d) น่าจะมาจากสคริปต์ แมพ หรือเสื้อผ้าของเซิร์ฟ ไม่ใช่เครื่อง · ดูว่าสคริปต์ไหนกินเครื่อง: กด F8 พิมพ์ resmon 1": "This server runs at lower FPS than your other servers (%d vs %d). That usually comes from the server's scripts, maps or clothing, not your PC · To see which scripts cost FPS: press F8 and type resmon 1",
 "ทดสอบ": "BETA",
 "ส่วนนี้ยังอยู่ในช่วงทดสอบ บางเครื่องอาจตั้งค่าไม่ครบหรือเสียงไม่ออกตามที่ควร ถ้าเจอปัญหาแจ้งในดิสได้เลย กดคืนค่าเสียง Windows ได้ทุกเมื่อ": "This part is still in testing. On some PCs setup may not finish or the sound may not come out right. Tell us on Discord if you hit a problem. You can restore Windows sound at any time.",
 "ใช้อยู่ตอนนี้": "online now",
