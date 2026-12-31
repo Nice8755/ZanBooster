@@ -9,9 +9,9 @@
     "notes": "วัด FPS แล้วบอกได้ว่าเซิร์ฟไหน FPS ต่ำเพราะตัวเซิร์ฟ ไม่ใช่เครื่อง พร้อมวิธีดูสคริปต์ที่กินเครื่อง"
   },
   "vip": {
-    "version": "4.21.39",
-    "sha256": "9763b184b92d4f4108b28d09689b2b924e4f78de2a861920d4a2298fd1443cca",
-    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/c588fcd14125762778157c64bf5def011824a311/ZanBooster.exe",
-    "notes": "ฉากเปิดคริสต์มาส บ้านไม้กลางหิมะกับต้นคริสต์มาส พร้อมเสียงกระดิ่ง"
+    "version": "4.21.40",
+    "sha256": "a55bce13b92f128f1484d760ade6ca3a634899cc922ee4e7ec883bc31796c661",
+    "url": "https://raw.githubusercontent.com/Nice8755/ZanBooster/acc2abf802aadf8dd160421717719cf01871d06a/ZanBooster.exe",
+    "notes": "วัด FPS แล้วบอกได้ว่าเซิร์ฟไหน FPS ต่ำเพราะตัวเซิร์ฟ ไม่ใช่เครื่อง พร้อมวิธีดูสคริปต์ที่กินเครื่อง"
   }
 }
